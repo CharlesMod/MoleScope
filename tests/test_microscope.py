@@ -40,22 +40,24 @@ def test_webgl2_shaders_compile_cleanly():
     compiler = shutil.which("glslangValidator") or str(Path.home() / ".local/bin/glslangValidator")
     html = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
 
-    stage_map = {
-        "GEOM_VS": "vert",
-        "GEOM_FS": "frag",
-        "POST_VS": "vert",
-        "POST_FS": "frag",
-    }
-    for name, ext in stage_map.items():
-        m = re.search(rf"const {name} = `([\s\S]*?)`;", html)
-        assert m is not None, f"Missing shader {name} in index.html"
-        src = m.group(1).strip() + "\n"
-        # WebGL2 / ANGLE strictly requires GLSL ES 3.00 source (including comments) to be pure ASCII
-        assert src.isascii(), f"Non-ASCII characters in WebGL2 shader {name} (rejected by ANGLE)"
-        with tempfile.NamedTemporaryFile(suffix=f".{ext}", mode="w", encoding="utf-8") as f:
-            f.write(src)
-            f.flush()
-            res = subprocess.run([compiler, f.name], capture_output=True, text=True)
+    stage_pairs = [
+        ("GEOM_VS", "GEOM_FS"),
+        ("POST_VS", "POST_FS"),
+    ]
+    for vs_name, fs_name in stage_pairs:
+        m_vs = re.search(rf"const {vs_name} = `([\s\S]*?)`;", html)
+        m_fs = re.search(rf"const {fs_name} = `([\s\S]*?)`;", html)
+        assert m_vs is not None and m_fs is not None
+        vs_src = m_vs.group(1).strip() + "\n"
+        fs_src = m_fs.group(1).strip() + "\n"
+        assert vs_src.isascii() and fs_src.isascii(), f"Non-ASCII in {vs_name}/{fs_name}"
+        with tempfile.TemporaryDirectory() as td:
+            p_vs = Path(td) / "s.vert"
+            p_fs = Path(td) / "s.frag"
+            p_vs.write_text(vs_src, encoding="utf-8")
+            p_fs.write_text(fs_src, encoding="utf-8")
+            # -l performs full cross-stage ES 3.00 link validation (catches precision mismatches!)
+            res = subprocess.run([compiler, "-l", str(p_vs), str(p_fs)], capture_output=True, text=True)
             assert res.returncode == 0, (
-                f"GLSL ES 3.00 compile error in {name}:\nSTDOUT:\n{res.stdout}\nSTDERR:\n{res.stderr}"
+                f"GLSL ES 3.00 link error in {vs_name}+{fs_name}:\nSTDOUT:\n{res.stdout}\nSTDERR:\n{res.stderr}"
             )
