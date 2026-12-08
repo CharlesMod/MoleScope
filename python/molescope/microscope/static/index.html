@@ -341,18 +341,18 @@
 </div>
 
 <!-- Live Mitochondrial Crista Chemiosmotic Telemetry Bar (pinned to very bottom edge) -->
-<div class="agtc-bar" id="mito-bar" style="gap:9px;display:none;">
+<div class="agtc-bar" id="mito-bar" style="gap:8px;display:none;">
   <span id="mt-regime" style="background:rgba(45,212,191,0.22);color:#5eead4;border:1px solid rgba(45,212,191,0.45);padding:2px 8px;border-radius:6px;font-weight:700;">STATE 3 OXPHOS</span>
   <span>PMF <b id="mt-pmf" style="color:#fbbf24;">192</b> mV</span>
   <span>&Delta;&psi; <b id="mt-psi" style="color:#38bdf8;">155</b></span>
   <span>&Delta;pH <b id="mt-dph" style="color:#4ade80;">0.60</b></span>
   <span style="color:#64748b;">|</span>
   <span>NADH <b id="mt-nadh" style="color:#38bdf8;">68%</b></span>
-  <span>Succ <b id="mt-succ" style="color:#fb923c;">33%</b></span>
   <span>QH<sub>2</sub> <b id="mt-qh2" style="color:#4ade80;">40%</b></span>
   <span>Cyt c<sup>2+</sup> <b id="mt-cytc" style="color:#fb7185;">26%</b></span>
-  <span>ATP <b id="mt-atp" style="color:#fde047;">55%</b></span>
-  <span>F<sub>0</sub>F<sub>1</sub> <b id="mt-rpm" style="color:#2dd4bf;">+0.0</b> rad/s</span>
+  <span>ROS <b id="mt-ros" style="color:#f43f5e;">0</b></span>
+  <span>mPTP <b id="mt-mptp" style="color:#a78bfa;">CLOSED</b></span>
+  <span>F<sub>0</sub>F<sub>1</sub> <b id="mt-rpm" style="color:#2dd4bf;">+0.0</b></span>
   <span style="color:#64748b;">|</span>
   <span id="mt-stage" style="color:#93c5fd;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;flex:1;">Causal double-membrane coupling active</span>
 </div>
@@ -429,6 +429,9 @@
       <button class="chip" data-mito="oligomycin">+ Oligomycin (F0)</button>
       <button class="chip" data-mito="fccp">+ FCCP Uncoupler</button>
       <button class="chip" data-mito="anoxia">Anoxia (0% O2)</button>
+      <button class="chip" data-mito="antimycin">+ Antimycin A (ROS)</button>
+      <button class="chip" data-mito="ca_overload">+ Ca2+ Overload (mPTP)</button>
+      <button class="chip" data-mito="csa_protect">Ca2+ + Cyclosporin A</button>
     </div>
     <div style="font-size:10.5px;color:#94a3b8;line-height:1.35;" id="mt-desc">Cytosol Pyruvate/ADP -> VDAC1 -> MPC/ANT -> PDH &amp; TCA -> CI/CII -> CIII -> CIV -> PMF -> F0F1 ATP!</div>
     <button class="chip" id="btn-mt-reset">Reset Organelle Pools</button>
@@ -649,7 +652,7 @@ layout(location = 2) in vec2 a_charge_meta;
 
 uniform mat4 u_view;
 uniform mat4 u_proj;
-uniform mat4 u_domain_xform[9];
+uniform mat4 u_domain_xform[10];
 uniform vec3 u_copy_offset;
 uniform float u_copy_yaw;
 uniform int u_color_mode;
@@ -688,11 +691,14 @@ vec3 paletteSubunit(int dom, int flags) {
       else if (isReact) base = vec3(0.46, 0.78, 0.38);  // MDH (1MLD) spring-green
     } else if (dom == 7) {
       base = vec3(0.30, 0.36, 0.48);
-      if (isPocket) base = vec3(0.18, 0.82, 0.88);      // MPC Pyruvate Carrier pore
-      else if (isReact) base = vec3(0.92, 0.74, 0.26);  // ANT ATP/ADP Translocase pore
+      if (isPocket && isReact) base = vec3(0.76, 0.44, 0.96); // MCU Ca2+ Uniporter pore
+      else if (isPocket) base = vec3(0.18, 0.82, 0.88);       // MPC Pyruvate Carrier pore
+      else if (isReact) base = vec3(0.92, 0.74, 0.26);        // ANT ATP/ADP Translocase pore
     } else if (dom == 8) {
       base = vec3(0.24, 0.30, 0.42);                    // OMM outer phospholipid bilayer
       if (isPocket) base = vec3(0.34, 0.78, 0.94);      // Real 2JK4 Human VDAC1 beta-barrel porin!
+    } else if (dom == 9) {
+      base = vec3(0.86, 0.36, 0.76);                    // Human MnSOD / SOD2 (1N0J) Matrix ROS scavenger!
     }
     return base;
   } else if (u_scene_kind == 2) {
@@ -826,6 +832,7 @@ void main() {
     else if (dom == 6) dx = u_domain_xform[6];
     else if (dom == 7) dx = u_domain_xform[7];
     else if (dom == 8) dx = u_domain_xform[8];
+    else if (dom == 9) dx = u_domain_xform[9];
     vec3 dom_p = (dx * vec4(p_flex, 1.0)).xyz;
     float cy = cos(u_copy_yaw), sy = sin(u_copy_yaw);
     world_p = vec3(cy * dom_p.x - sy * dom_p.z, dom_p.y, sy * dom_p.x + cy * dom_p.z) + u_copy_offset;
@@ -1393,21 +1400,24 @@ function createReplisomeSim() {
 //   -> 140 conserved H+ protons -> live emergent dPsi, dpH & PMF -> spins 5ARA F0F1 c8-ring & gamma shaft -> ATP -> ANT -> VDAC1 -> Cytosol!
 function createMitoCristaSim(mitoMeta) {
   const lm = mitoMeta.landmarks;
-  const MAX_SPHERES = 2400;
+  const MAX_SPHERES = 2800;
   const buf = new Float32Array(MAX_SPHERES * 6);
 
   const PRESETS = {
-    normal:      { badge: "STATE 3 OXPHOS", c1Block: 0.0, c2Block: 0.0, c4Block: 0.0, f0Block: 0.0, pdhBlock: 0.0, mpcBlock: 0.0, vdacBlock: 0.0, fccp: 0.0, o2: 1.0, demand: 1.0, desc: "Cytosol Pyruvate/ADP -> VDAC1 -> MPC/ANT -> PDH & TCA -> CI/CII -> CIII -> CIV -> PMF -> F0F1 ATP!" },
-    pdh_block:   { badge: "ARSENITE (PDH BLOCK)", c1Block: 0.0, c2Block: 0.0, c4Block: 0.0, f0Block: 0.0, pdhBlock: 1.0, mpcBlock: 0.0, vdacBlock: 0.0, fccp: 0.0, o2: 1.0, demand: 1.0, desc: "Arsenite locks PDH (1NI4) lipoamide -> Matrix Pyruvate piles up, Acetyl-CoA hits 0 -> TCA stalls at OAA -> NADH, QH2, Cyt c, PMF & F0F1 collapse!" },
-    state4:      { badge: "STATE 4 RESTING", c1Block: 0.0, c2Block: 0.0, c4Block: 0.0, f0Block: 0.0, mpcBlock: 0.0, vdacBlock: 0.0, fccp: 0.0, o2: 1.0, demand: 0.06, desc: "Low cytosolic ATP demand -> ADP depletes -> F0F1 slows -> PMF hyperpolarizes -> back-pressure throttles ETC!" },
-    malonate:    { badge: "MALONATE (CII/TCA)", c1Block: 0.0, c2Block: 1.0, c4Block: 0.0, f0Block: 0.0, mpcBlock: 0.0, vdacBlock: 0.0, fccp: 0.0, o2: 1.0, demand: 1.0, desc: "Malonate plugs Complex II (1ZOY) -> Succinate piles up -> TCA ring deadlocks -> NADH & FADH2->QH2 crash!" },
-    uk5099:      { badge: "UK5099 (MPC BLOCK)", c1Block: 0.0, c2Block: 0.0, c4Block: 0.0, f0Block: 0.0, mpcBlock: 1.0, vdacBlock: 0.0, fccp: 0.0, o2: 1.0, demand: 1.0, desc: "UK5099 locks IMM Pyruvate Carrier -> Pyruvate traps in IMS -> PDH & TCA starve -> NADH & PMF collapse!" },
-    vdac_closed: { badge: "VDAC1 CLOSED (OMM)", c1Block: 0.0, c2Block: 0.0, c4Block: 0.0, f0Block: 0.0, mpcBlock: 0.0, vdacBlock: 1.0, fccp: 0.0, o2: 1.0, demand: 1.0, desc: "OMM VDAC1 beta-barrels closed -> Cytosolic Pyruvate & ADP locked out, ATP trapped in IMS -> ANT & F0F1 choke!" },
-    cyanide:     { badge: "KCN BLOCKS CIV", c1Block: 0.0, c2Block: 0.0, c4Block: 1.0, f0Block: 0.0, mpcBlock: 0.0, vdacBlock: 0.0, fccp: 0.0, o2: 1.0, demand: 1.0, desc: "Cyanide locks heme a3-CuB in Complex IV -> Cyt c & QH2 jam 100% reduced -> H+ pumping dies -> PMF collapses!" },
-    rotenone:    { badge: "ROTENONE (CI BLOCK)", c1Block: 1.0, c2Block: 0.0, c4Block: 0.0, f0Block: 0.0, mpcBlock: 0.0, vdacBlock: 0.0, fccp: 0.0, o2: 1.0, demand: 1.0, desc: "Rotenone plugs Complex I -> NADH backs up, while Complex II (Succinate) partially bypasses CI into QH2!" },
-    oligomycin:  { badge: "OLIGOMYCIN JAMS F0", c1Block: 0.0, c2Block: 0.0, c4Block: 0.0, f0Block: 1.0, mpcBlock: 0.0, vdacBlock: 0.0, fccp: 0.0, o2: 1.0, demand: 1.0, desc: "Oligomycin mechanically locks F0 c8-ring -> H+ cannot return -> PMF spikes (>220 mV) -> stalls ETC via back-pressure!" },
-    fccp:        { badge: "FCCP UNCOUPLER", c1Block: 0.0, c2Block: 0.0, c4Block: 0.0, f0Block: 0.0, mpcBlock: 0.0, vdacBlock: 0.0, fccp: 1.0, o2: 1.0, demand: 1.0, desc: "Protonophore punches H+ leak holes straight across IMM -> PMF collapses -> TCA & ETC burn fuel as heat, 0 ATP/s!" },
-    anoxia:      { badge: "ANOXIA (0% O2)", c1Block: 0.0, c2Block: 0.0, c4Block: 0.0, f0Block: 0.0, mpcBlock: 0.0, vdacBlock: 0.0, fccp: 0.0, o2: 0.0, demand: 1.0, desc: "Zero terminal O2 -> Complex IV jams -> Cyt c & QH2 saturate 100% -> PMF drops & F0F1 reverses as an ATPase!" },
+    normal:      { badge: "STATE 3 OXPHOS", c1Block: 0.0, c2Block: 0.0, c3Block: 0.0, c4Block: 0.0, f0Block: 0.0, pdhBlock: 0.0, mpcBlock: 0.0, vdacBlock: 0.0, fccp: 0.0, caLoad: 0.0, csaBlock: 0.0, o2: 1.0, demand: 1.0, desc: "Cytosol Pyruvate/ADP -> VDAC1 -> MPC/ANT -> PDH & TCA -> CI/CII -> CIII -> CIV -> PMF -> F0F1 ATP!" },
+    pdh_block:   { badge: "ARSENITE (PDH BLOCK)", c1Block: 0.0, c2Block: 0.0, c3Block: 0.0, c4Block: 0.0, f0Block: 0.0, pdhBlock: 1.0, mpcBlock: 0.0, vdacBlock: 0.0, fccp: 0.0, caLoad: 0.0, csaBlock: 0.0, o2: 1.0, demand: 1.0, desc: "Arsenite locks PDH (1NI4) lipoamide -> Matrix Pyruvate piles up, Acetyl-CoA hits 0 -> TCA stalls at OAA -> NADH, QH2, Cyt c, PMF & F0F1 collapse!" },
+    state4:      { badge: "STATE 4 RESTING", c1Block: 0.0, c2Block: 0.0, c3Block: 0.0, c4Block: 0.0, f0Block: 0.0, pdhBlock: 0.0, mpcBlock: 0.0, vdacBlock: 0.0, fccp: 0.0, caLoad: 0.0, csaBlock: 0.0, o2: 1.0, demand: 0.06, desc: "Low cytosolic ATP demand -> ADP depletes -> F0F1 slows -> PMF hyperpolarizes -> back-pressure throttles ETC!" },
+    malonate:    { badge: "MALONATE (CII/TCA)", c1Block: 0.0, c2Block: 1.0, c3Block: 0.0, c4Block: 0.0, f0Block: 0.0, pdhBlock: 0.0, mpcBlock: 0.0, vdacBlock: 0.0, fccp: 0.0, caLoad: 0.0, csaBlock: 0.0, o2: 1.0, demand: 1.0, desc: "Malonate plugs Complex II (1ZOY) -> Succinate piles up -> TCA ring deadlocks -> NADH & FADH2->QH2 crash!" },
+    uk5099:      { badge: "UK5099 (MPC BLOCK)", c1Block: 0.0, c2Block: 0.0, c3Block: 0.0, c4Block: 0.0, f0Block: 0.0, pdhBlock: 0.0, mpcBlock: 1.0, vdacBlock: 0.0, fccp: 0.0, caLoad: 0.0, csaBlock: 0.0, o2: 1.0, demand: 1.0, desc: "UK5099 locks IMM Pyruvate Carrier -> Pyruvate traps in IMS -> PDH & TCA starve -> NADH & PMF collapse!" },
+    vdac_closed: { badge: "VDAC1 CLOSED (OMM)", c1Block: 0.0, c2Block: 0.0, c3Block: 0.0, c4Block: 0.0, f0Block: 0.0, pdhBlock: 0.0, mpcBlock: 0.0, vdacBlock: 1.0, fccp: 0.0, caLoad: 0.0, csaBlock: 0.0, o2: 1.0, demand: 1.0, desc: "OMM VDAC1 beta-barrels closed -> Cytosolic Pyruvate & ADP locked out, ATP trapped in IMS -> ANT & F0F1 choke!" },
+    cyanide:     { badge: "KCN BLOCKS CIV", c1Block: 0.0, c2Block: 0.0, c3Block: 0.0, c4Block: 1.0, f0Block: 0.0, pdhBlock: 0.0, mpcBlock: 0.0, vdacBlock: 0.0, fccp: 0.0, caLoad: 0.0, csaBlock: 0.0, o2: 1.0, demand: 1.0, desc: "Cyanide locks heme a3-CuB in Complex IV -> Cyt c & QH2 jam 100% reduced -> H+ pumping dies -> PMF collapses!" },
+    rotenone:    { badge: "ROTENONE (CI BLOCK)", c1Block: 1.0, c2Block: 0.0, c3Block: 0.0, c4Block: 0.0, f0Block: 0.0, pdhBlock: 0.0, mpcBlock: 0.0, vdacBlock: 0.0, fccp: 0.0, caLoad: 0.0, csaBlock: 0.0, o2: 1.0, demand: 1.0, desc: "Rotenone plugs Complex I -> NADH backs up & leaks O2*- ROS, while Complex II partially bypasses CI into QH2!" },
+    oligomycin:  { badge: "OLIGOMYCIN JAMS F0", c1Block: 0.0, c2Block: 0.0, c3Block: 0.0, c4Block: 0.0, f0Block: 1.0, pdhBlock: 0.0, mpcBlock: 0.0, vdacBlock: 0.0, fccp: 0.0, caLoad: 0.0, csaBlock: 0.0, o2: 1.0, demand: 1.0, desc: "Oligomycin mechanically locks F0 c8-ring -> H+ cannot return -> PMF spikes (>220 mV) -> stalls ETC via back-pressure!" },
+    fccp:        { badge: "FCCP UNCOUPLER", c1Block: 0.0, c2Block: 0.0, c3Block: 0.0, c4Block: 0.0, f0Block: 0.0, pdhBlock: 0.0, mpcBlock: 0.0, vdacBlock: 0.0, fccp: 1.0, caLoad: 0.0, csaBlock: 0.0, o2: 1.0, demand: 1.0, desc: "Protonophore punches H+ leak holes straight across IMM -> PMF collapses -> TCA & ETC burn fuel as heat, 0 ATP/s!" },
+    anoxia:      { badge: "ANOXIA (0% O2)", c1Block: 0.0, c2Block: 0.0, c3Block: 0.0, c4Block: 0.0, f0Block: 0.0, pdhBlock: 0.0, mpcBlock: 0.0, vdacBlock: 0.0, fccp: 0.0, caLoad: 0.0, csaBlock: 0.0, o2: 0.0, demand: 1.0, desc: "Zero terminal O2 -> Complex IV jams -> Cyt c & QH2 saturate 100% -> PMF drops & F0F1 reverses as an ATPase!" },
+    antimycin:   { badge: "ANTIMYCIN A (CIII ROS)", c1Block: 0.0, c2Block: 0.0, c3Block: 1.0, c4Block: 0.0, f0Block: 0.0, pdhBlock: 0.0, mpcBlock: 0.0, vdacBlock: 0.0, fccp: 0.0, caLoad: 0.0, csaBlock: 0.0, o2: 1.0, demand: 1.0, desc: "Antimycin A blocks Complex III Qi -> Q*- semiquinone fires O2*- Superoxide burst overwhelming MnSOD (1N0J) -> triggers mPTP & Cyt c release!" },
+    ca_overload: { badge: "CA2+ OVERLOAD (mPTP!)", c1Block: 0.0, c2Block: 0.0, c3Block: 0.0, c4Block: 0.0, f0Block: 0.0, pdhBlock: 0.0, mpcBlock: 0.0, vdacBlock: 0.0, fccp: 0.0, caLoad: 1.0, csaBlock: 0.0, o2: 1.0, demand: 1.0, desc: "Cytosolic Ca2+ floods VDAC1 -> MCU down DeltaPsi -> snaps mPTP OPEN -> IMM collapses & BAX pore releases Cyt c into Cytosol!" },
+    csa_protect: { badge: "CA2+ + CYCLOSPORIN A", c1Block: 0.0, c2Block: 0.0, c3Block: 0.0, c4Block: 0.0, f0Block: 0.0, pdhBlock: 0.0, mpcBlock: 0.0, vdacBlock: 0.0, fccp: 0.0, caLoad: 1.0, csaBlock: 1.0, o2: 1.0, demand: 1.0, desc: "Identical lethal Ca2+ flood via MCU, but Cyclosporin A locks Cyclophilin D -> mPTP stays CLOSED, PMF & Cyt c rescued!" },
   };
 
   let presetKey = "normal";
@@ -1420,7 +1430,7 @@ function createMitoCristaSim(mitoMeta) {
   const c3 = { eBuf: 0, pumpCredit: 0, flash: 0 };
   const c4 = { eBuf: 0, pumpCredit: 0, flash: 0 };
 
-  // F0F1 ATP Synthase mechanical rotor state
+  // F0F1 ATP Synthase mechanical rotor + Phase 3C ROS/MnSOD/Ca2+/mPTP/Apoptosis state
   let rotorAngle = 0.0;
   let rotorOmega = 0.0;
   let synthAccum = 0.0;
@@ -1429,11 +1439,16 @@ function createMitoCristaSim(mitoMeta) {
   let cytoAtpExported = 0;
   let tcaTurns = 0;
   let hPumpedTotal = 0;
+  let rosCreated = 0;
+  let rosScavenged = 0;
+  let sodCd = 0.0;
+  let mptpOpen = 0.0; // 0 = closed, 1 = wide-open catastrophic IMM/OMM transition!
+  let cytcEscaped = 0;
   let pmf = 190.0, deltaPsi = 154.0, deltaPh = 0.58;
   let stageNote = "Cytosol Pyruvate -> VDAC1 -> MPC -> PDH/TCA -> CI/CII -> QH2 -> CIII -> Cyt c -> CIV -> PMF -> F0F1 ATP!";
 
   // Persistent conserved pools across Cytosol, IMS, IMM bilayer, and Matrix
-  let pyrs = [], tcas = [], nadhs = [], qs = [], cytcs = [], protons = [], o2s = [], nucs = [], pis = [], sparks = [];
+  let pyrs = [], tcas = [], nadhs = [], qs = [], cytcs = [], protons = [], o2s = [], nucs = [], pis = [], cas = [], ross = [], sparks = [];
 
   function reset(newPreset = null) {
     if (newPreset && PRESETS[newPreset]) { presetKey = newPreset; cfg = PRESETS[newPreset]; }
@@ -1442,7 +1457,21 @@ function createMitoCristaSim(mitoMeta) {
     c3.eBuf = 2; c3.pumpCredit = 2; c3.flash = 0.6;
     c4.eBuf = 2; c4.pumpCredit = 0; c4.flash = 0.6;
     rotorAngle = 0.0; rotorOmega = 2.6; synthAccum = 0.0; revAccum = 0.0;
-    atpSynthesized = 0; cytoAtpExported = 0; tcaTurns = 0; hPumpedTotal = 0; sparks = [];
+    atpSynthesized = 0; cytoAtpExported = 0; tcaTurns = 0; hPumpedTotal = 0;
+    rosCreated = 0; rosScavenged = 0; sodCd = 0.0; mptpOpen = 0.0; cytcEscaped = 0;
+    ross = []; sparks = [];
+
+    // 18 Conserved Ca2+ divalent cations (Cytosol -> VDAC1-Mid -> IMS -> MCU -> Matrix -> NCLX!)
+    cas = Array.from({ length: 18 }, (_, i) => ({
+      comp: i < 2 ? "matrix" : (i < 4 ? "ims" : "cytosol"),
+      pos: i < 2
+        ? [80 + Math.random() * 120, -45 - Math.random() * 95, (Math.random() - 0.5) * 65]
+        : (i < 4
+          ? [20 + Math.random() * 130, 32 + Math.random() * 58, (Math.random() - 0.5) * 60]
+          : [-60 + Math.random() * 260, 146 + Math.random() * 48, (Math.random() - 0.5) * 70]),
+      vel: [(Math.random() - 0.5) * 20, (Math.random() - 0.5) * 20, (Math.random() - 0.5) * 20],
+      cd: 0.0,
+    }));
 
     // 14 Conserved Pyruvate -> Acetyl-CoA fuel carriers (Cytosol -> VDAC1-Left -> IMS -> MPC -> Matrix -> PDH -> 1CTS!)
     pyrs = Array.from({ length: 14 }, (_, i) => {
@@ -1487,11 +1516,12 @@ function createMitoCristaSim(mitoMeta) {
       cd: 0.0,
     }));
 
-    // 14 IMS Cytochrome c (Fe3+ / Fe2+) strictly trapped inside closed IMS compartment (y in [+28, +94] below OMM!)
+    // 14 IMS Cytochrome c (Fe3+ / Fe2+) strictly sealed inside IMS below OMM — UNTIL BAX/MOMP opens!
     cytcs = Array.from({ length: 14 }, (_, i) => ({
       pos: [35 + (i / 13) * 185, 34 + Math.random() * 54, (Math.random() - 0.5) * 72],
       vel: [(Math.random() - 0.5) * 24, (Math.random() - 0.5) * 18, (Math.random() - 0.5) * 24],
       reduced: i % 4 === 0,
+      escaped: false,
       cd: 0.0,
     }));
 
@@ -1776,7 +1806,7 @@ function createMitoCristaSim(mitoMeta) {
             c2.eBuf -= 2; c2.flash = 1.0;
             addSpark(lm.c2_q_site, 2, 0.55);
           }
-        } else if (q.reduced && q.cd <= 0 && c3.eBuf < 2 && etcAllowed && Math.random() < (0.35 + 0.65 * bpFactor)) {
+        } else if (q.reduced && q.cd <= 0 && !(cfg.c3Block > 0.5) && c3.eBuf < 2 && etcAllowed && Math.random() < (0.35 + 0.65 * bpFactor)) {
           const d3 = Math.hypot(q.pos[0] - lm.c3_q_site[0], q.pos[1] - lm.c3_q_site[1], q.pos[2] - lm.c3_q_site[2]);
           if (d3 < 44.0) {
             q.reduced = false; q.cd = 0.40;
@@ -1786,11 +1816,25 @@ function createMitoCristaSim(mitoMeta) {
         }
       }
 
-      // 6. CLOSED-IMS CYTOCHROME c (Fe3+ <-> Fe2+) SHUTTLING COMPLEX III -> COMPLEX IV (strictly below OMM y < 96!)
+      // 6. CLOSED-IMS CYTOCHROME c (Fe3+ <-> Fe2+) — ESCAPES OUT OMM BAX/MOMP PORE IF mPTP OPENS!
+      const bax = lm.bax_omm_site || [136, 118, 12];
       for (const c of cytcs) {
         c.cd = Math.max(0, c.cd - h);
-        const tgt = c.reduced ? lm.c4_cytc_site : lm.c3_cytc_site;
-        driftBox(c, 20, 235, 28, 95, -66, 66, h, 64.0, tgt, 82.0);
+        if (c.escaped) {
+          // Physically escaped into Cytosol (binds Apaf-1 apoptosome — permanently lost from ETC!)
+          driftBox(c, -220, 320, 146, 224, -82, 82, h, 52.0, [bax[0], 208, bax[2]], 26.0);
+          continue;
+        }
+        const baxOpen = mptpOpen > 0.35;
+        const tgt = baxOpen ? [bax[0], 96, bax[2]] : (c.reduced ? lm.c4_cytc_site : lm.c3_cytc_site);
+        driftBox(c, 20, 235, 28, 95, -66, 66, h, 64.0, tgt, baxOpen ? 92.0 : 82.0);
+        if (baxOpen && Math.hypot(c.pos[0] - bax[0], c.pos[1] - 95, c.pos[2] - bax[2]) < 46.0) {
+          c.escaped = true; cytcEscaped++;
+          c.pos = [bax[0] + (Math.random() - 0.5) * 18, 146, bax[2] + (Math.random() - 0.5) * 18];
+          c.vel = [(Math.random() - 0.5) * 35, 48, (Math.random() - 0.5) * 35];
+          addSpark(bax, 1, 0.75);
+          continue;
+        }
         if (!c.reduced && c.cd <= 0 && c3.eBuf >= 1) {
           const d = Math.hypot(c.pos[0] - lm.c3_cytc_site[0], c.pos[1] - lm.c3_cytc_site[1], c.pos[2] - lm.c3_cytc_site[2]);
           if (d < 44.0) {
@@ -1862,7 +1906,13 @@ function createMitoCristaSim(mitoMeta) {
           const pullF0 = (cfg.f0Block < 0.5 && pmf > 115.0) ? Math.min(95.0, (pmf - 95.0) * 0.74) : 0.0;
           driftBox(pr, -365, 385, 23, 96, -85, 85, h, 70.0, lm.f0_ims_in, pullF0);
 
-          if (cfg.fccp > 0.5 && pr.pos[1] < 38.0 && Math.random() < h * 4.4) {
+          if (mptpOpen > 0.25 && pr.pos[1] < 54.0 && Math.random() < h * 7.5 * mptpOpen) {
+            // Catastrophic H+ short-circuit straight through the OPEN mPTP IMM pore!
+            pr.mode = "leak"; pr.prog = 0.0;
+            pr.pos[0] = (lm.mptp_site ? lm.mptp_site[0] : 232) + (Math.random() - 0.5) * 18;
+            pr.pos[2] = (lm.mptp_site ? lm.mptp_site[2] : 48) + (Math.random() - 0.5) * 18;
+            addSpark(pr.pos, 1, 0.35);
+          } else if (cfg.fccp > 0.5 && pr.pos[1] < 38.0 && Math.random() < h * 4.4) {
             pr.mode = "leak"; pr.prog = 0.0;
             addSpark(pr.pos, 1, 0.35);
           } else if (cfg.fccp < 0.5 && pr.pos[1] < 27.0 && pmf > 150.0 && Math.random() < h * 0.035) {
@@ -1996,6 +2046,101 @@ function createMitoCristaSim(mitoMeta) {
       for (const pi of pis) {
         driftBox(pi, 225, 400, -175, -30, -76, 76, h, 42.0, lm.f1_cat_sites[1], 10.0);
       }
+
+      // 11. CAUSAL Ca2+ UPTAKE VIA VDAC1-MID -> IMM MCU UNIPORTER DRIVEN PURELY BY DeltaPsi!
+      const vMid = lm.vdac_mid || [26, 118, 0];
+      const mcu = lm.mcu_pore || [128, 0, 56];
+      const caActiveCap = (cfg.caLoad > 0.5) ? cas.length : 3;
+      let caMatCount = 0;
+      for (let i = 0; i < cas.length; i++) {
+        const ca = cas[i];
+        ca.cd = Math.max(0, ca.cd - h);
+        const allowImport = (i < caActiveCap);
+        if (ca.comp === "cytosol") {
+          const tgt = allowImport ? [vMid[0], 144, vMid[2]] : [20, 182, 0];
+          driftBox(ca, -160, 260, 142, 198, -76, 76, h, 58.0, tgt, allowImport ? 82.0 : 32.0);
+          if (allowImport && ca.cd <= 0 && cfg.vdacBlock < 0.5) {
+            if (Math.hypot(ca.pos[0] - vMid[0], ca.pos[1] - 144, ca.pos[2] - vMid[2]) < 46.0) {
+              ca.comp = "ims"; ca.cd = 0.30;
+              ca.pos = [vMid[0], 92, vMid[2]]; ca.vel = [24, -32, 12];
+              addSpark(vMid, 5, 0.38);
+            }
+          }
+        } else if (ca.comp === "ims") {
+          const pullMcu = (deltaPsi > 55.0) ? Math.min(96.0, deltaPsi * 0.65) : 0.0;
+          driftBox(ca, -60, 235, 25, 95, -72, 72, h, 58.0, [mcu[0], 26, mcu[2]], allowImport ? pullMcu : 20.0);
+          if (allowImport && ca.cd <= 0 && deltaPsi > 55.0) {
+            if (Math.hypot(ca.pos[0] - mcu[0], ca.pos[1] - 26, ca.pos[2] - mcu[2]) < 46.0) {
+              // Driven across MCU pore strictly by DeltaPsi (-155 mV matrix attraction)!
+              ca.comp = "matrix"; ca.cd = 0.35;
+              ca.pos = [mcu[0], -28, mcu[2]]; ca.vel = [0, -34, 0];
+              addSpark(mcu, 5, 0.45);
+            }
+          }
+        } else if (ca.comp === "matrix") {
+          caMatCount++;
+          driftBox(ca, -40, 290, -178, -26, -74, 74, h, 56.0, lm.mptp_site ? [lm.mptp_site[0], -48, lm.mptp_site[2]] : [210, -55, 35], cfg.caLoad > 0.5 ? 42.0 : 12.0);
+          // Physiological NCLX efflux balances normal low Ca2+; cannot keep up with massive Ca2+ overload!
+          if (ca.cd <= 0 && Math.random() < h * (cfg.caLoad > 0.5 ? 0.08 : 0.45)) {
+            ca.comp = "cytosol"; ca.cd = 0.60;
+            ca.pos = [vMid[0] + (Math.random() - 0.5) * 80, 172, (Math.random() - 0.5) * 45];
+          }
+        }
+      }
+
+      // 12. CAUSAL SUPEROXIDE (O2*-) ROS LEAK AT COMPLEX I & COMPLEX III + HUMAN MnSOD (1N0J) SCAVENGING!
+      const sodPos = lm.mnsod_site || [105, -162, 12];
+      sodCd = Math.max(0, sodCd - h);
+      const qh2Live = qs.filter(q => q.reduced).length / qs.length;
+      const nadhLive = nadhs.filter(n => n.reduced).length / nadhs.length;
+      if (cfg.o2 > 0.5 && ross.length < 28) {
+        // (a) Complex III Qo semiquinone leak (explodes under Antimycin A when QH2 jams at blocked CIII!)
+        const c3LeakRate = (cfg.c3Block > 0.5 ? (3.8 * Math.max(0.25, qh2Live)) : (qh2Live > 0.78 ? 0.35 : 0.0)) + (pmf > 218.0 ? 0.22 : 0.0);
+        if (Math.random() < h * c3LeakRate) {
+          ross.push({
+            pos: [lm.c3_q_site[0] + (Math.random() - 0.5) * 20, -26 - Math.random() * 14, lm.c3_q_site[2] + (Math.random() - 0.5) * 20],
+            vel: [(Math.random() - 0.5) * 32, -26, (Math.random() - 0.5) * 32],
+            age: 0.0,
+          });
+          rosCreated++;
+          addSpark(lm.c3_q_site, 1, 0.42);
+        }
+        // (b) Complex I FMN/RET leak (elevated under Rotenone or high-PMF RET back-pressure!)
+        const c1LeakRate = (cfg.c1Block > 0.5 ? (1.15 * nadhLive) : 0.0) + (pmf > 212.0 && nadhLive > 0.75 ? 0.35 : 0.04);
+        if (Math.random() < h * c1LeakRate) {
+          ross.push({
+            pos: [lm.c1_nadh_site[0] + (Math.random() - 0.5) * 18, lm.c1_nadh_site[1] - 8, lm.c1_nadh_site[2] + (Math.random() - 0.5) * 18],
+            vel: [22 + (Math.random() - 0.5) * 24, -18, (Math.random() - 0.5) * 24],
+            age: 0.0,
+          });
+          rosCreated++;
+          addSpark(lm.c1_nadh_site, 1, 0.38);
+        }
+      }
+      for (let i = ross.length - 1; i >= 0; i--) {
+        const ro = ross[i];
+        ro.age += h;
+        driftBox(ro, -280, 290, -195, -24, -78, 78, h, 72.0, sodPos, 56.0);
+        const dSod = Math.hypot(ro.pos[0] - sodPos[0], ro.pos[1] - sodPos[1], ro.pos[2] - sodPos[2]);
+        if (dSod < 46.0 && sodCd <= 0) {
+          // Real enzymatic dismutation at Human MnSOD (PDB 1N0J): 2 O2*- + 2 H+ -> H2O2 + O2!
+          ross.splice(i, 1);
+          rosScavenged++;
+          sodCd = 0.34; // Finite catalytic turnover -> MnSOD clears normal ROS, but Antimycin A overwhelms it!
+          addSpark(sodPos, 0, 0.48); // Emerald detox flash on MnSOD!
+        } else if (ro.age > 22.0) {
+          ross.splice(i, 1);
+        }
+      }
+
+      // 13. CAUSAL BISTABLE mPTP OPENING (Matrix Ca2+ + Unscavenged ROS overwhelm CypD; locked by Cyclosporin A!)
+      const stressScore = (caMatCount / 9.0) + (ross.length / 8.5) + (mptpOpen > 0.18 ? 0.75 * mptpOpen : 0.0);
+      if (cfg.csaBlock < 0.5 && stressScore > 0.95) {
+        mptpOpen = Math.min(1.0, mptpOpen + (stressScore - 0.80) * 0.55 * h);
+      } else if (mptpOpen < 0.65) {
+        mptpOpen = Math.max(0.0, mptpOpen - 0.08 * h);
+      }
+
       for (let i = sparks.length - 1; i >= 0; i--) {
         sparks[i].age += h;
         if (sparks[i].age >= sparks[i].maxAge) sparks.splice(i, 1);
@@ -2012,8 +2157,14 @@ function createMitoCristaSim(mitoMeta) {
     const atpPct = matNucs.length ? Math.round((matNucs.filter(nu => nu.isATP).length / matNucs.length) * 100) : 0;
     const atpImsPct = imsNucs.length ? Math.round((imsNucs.filter(nu => nu.isATP).length / imsNucs.length) * 100) : 0;
     const pyrMatCnt = pyrs.filter(p => p.stage === "mat_pyr" || p.stage === "accoa").length;
+    const caMatCnt = cas.filter(c => c.comp === "matrix").length;
+    const rosCnt = ross.length;
 
-    if (presetKey === "oligomycin") stageNote = "Oligomycin locks F0 c8-ring -> PMF hyperpolarizes -> back-pressure stalls CI/CIII/CIV!";
+    if (mptpOpen > 0.35) stageNote = `mPTP OPEN (${Math.round(mptpOpen*100)}%) -> IMM depolarizing (${Math.round(pmf)} mV) & BAX pore releasing Cyt c (${cytcEscaped}/${cytcs.length} in Cytosol -> APOPTOSIS!)`;
+    else if (presetKey === "antimycin") stageNote = `Antimycin A blocks CIII Qi -> O2*- Superoxide burst (${rosCnt} active, ${rosScavenged} cleared by MnSOD 1N0J) -> building toward mPTP!`;
+    else if (presetKey === "ca_overload") stageNote = `Ca2+ flooding VDAC1 -> MCU down DeltaPsi (Matrix Ca2+=${caMatCnt}/18) -> stressing Cyclophilin D toward mPTP!`;
+    else if (presetKey === "csa_protect") stageNote = `Cyclosporin A locks CypD -> Matrix Ca2+=${caMatCnt}/18 safely buffered, mPTP CLOSED, PMF=${Math.round(pmf)} mV & Cyt c sealed!`;
+    else if (presetKey === "oligomycin") stageNote = "Oligomycin locks F0 c8-ring -> PMF hyperpolarizes -> back-pressure stalls CI/CIII/CIV!";
     else if (presetKey === "fccp") stageNote = "FCCP leaks H+ across IMM -> PMF collapses -> TCA & ETC burn fuel as heat, F0F1 stalled!";
     else if (presetKey === "malonate") stageNote = `Malonate plugs Complex II (1ZOY) -> Succinate backing up (${succPct}%) -> TCA cycle jammed!`;
     else if (presetKey === "pdh_block") stageNote = `Arsenite locks PDH (1NI4) -> Pyruvate piling up (${pyrMatCnt}), AcCoA starved -> TCA stalling at OAA -> NADH ${nadhPct}% -> PMF ${Math.round(pmf)} mV!`;
@@ -2086,6 +2237,28 @@ function createMitoCristaSim(mitoMeta) {
       if (nu.isATP) push([nu.pos[0] + 6.2, nu.pos[1] + 1.6, nu.pos[2]], 2.0, 2, 1);
     }
     for (const pi of pis) push(pi.pos, 1.85, 6, 0);
+    // (h2) Conserved Ca2+ divalent cations (luminous electric violet-lavender)
+    for (const ca of cas) {
+      push(ca.pos, ca.comp === "matrix" ? 2.55 : 2.15, 5, ca.comp === "matrix" ? 1 : 0);
+    }
+    // (h3) Free Superoxide (O2*-) ROS radicals (pulsing crimson-magenta spiky pair!)
+    for (const ro of ross) {
+      const w = 1.0 + 0.18 * Math.sin(simT * 14.0 + ro.pos[0]);
+      push(ro.pos, 2.8 * w, 1, 2); // flash_bad crimson emissive!
+      push([ro.pos[0] + 2.4, ro.pos[1] + 1.8, ro.pos[2]], 2.0 * w, 1, 2);
+    }
+    // (h4) Live Expanding 3D mPTP (IMM) & BAX/MOMP (OMM) Apoptotic Pore Rings when mPTP opens!
+    if (mptpOpen > 0.05) {
+      const mp = lm.mptp_site || [232, 0, 48];
+      const bx = lm.bax_omm_site || [136, 118, 12];
+      const rMp = 6.0 + 20.0 * mptpOpen;
+      const rBx = 7.0 + 24.0 * mptpOpen;
+      for (let s = 0; s < 16; s++) {
+        const a = (s / 16.0) * Math.PI * 2.0 + simT * 0.8;
+        push([mp[0] + Math.cos(a) * rMp, 0.0, mp[2] + Math.sin(a) * rMp], 2.9, 1, 2);
+        push([bx[0] + Math.cos(a) * rBx, bx[1], bx[2] + Math.sin(a) * rBx], 3.1, 1, 2);
+      }
+    }
     // (i) Reaction sparks
     for (const sp of sparks) {
       const f = Math.max(0, 1.0 - sp.age / sp.maxAge);
@@ -2131,8 +2304,9 @@ function createMitoCristaSim(mitoMeta) {
     return {
       count: k, buf, presetKey, badge: cfg.badge,
       pmf, deltaPsi, deltaPh, nadhPct, succPct, qh2Pct, cytcPct, atpPct, atpImsPct, pyrMatCnt,
+      caMatCnt, rosCnt, rosCreated, rosScavenged, mptpOpen, cytcEscaped,
       rotorAngle, rotorOmega, atpSynthesized, cytoAtpExported, tcaTurns, hPumpedTotal, stageNote,
-      nIms, nMat, c1, c2, c3, c4, pyrs, tcas, nadhs, qs, cytcs, protons, nucs, o2s,
+      nIms, nMat, c1, c2, c3, c4, pyrs, tcas, nadhs, qs, cytcs, protons, nucs, o2s, cas, ross,
     };
   }
 
@@ -2329,7 +2503,7 @@ async function boot() {
     dom2: gLoc("u_domain_xform[2]"), dom3: gLoc("u_domain_xform[3]"),
     dom4: gLoc("u_domain_xform[4]"), dom5: gLoc("u_domain_xform[5]"),
     dom6: gLoc("u_domain_xform[6]"), dom7: gLoc("u_domain_xform[7]"),
-    dom8: gLoc("u_domain_xform[8]"),
+    dom8: gLoc("u_domain_xform[8]"), dom9: gLoc("u_domain_xform[9]"),
     copyOff: gLoc("u_copy_offset"), copyYaw: gLoc("u_copy_yaw"),
     colorMode: gLoc("u_color_mode"), domMask: gLoc("u_domain_mask"),
     pocketOnly: gLoc("u_pocket_only"), isLigand: gLoc("u_is_ligand"),
@@ -2474,8 +2648,9 @@ async function boot() {
       { id: 4, label: "F0F1 Stator", color: "#dbae47" },
       { id: 5, label: "F0F1 Rotor (c8+γ)", color: "#38e09e" },
       { id: 6, label: "PDH + TCA (1NI4/1CTS)", color: "#38bd84" },
-      { id: 7, label: "IMM + MPC + ANT", color: "#4d5c7a" },
+      { id: 7, label: "IMM + MPC/MCU/ANT", color: "#4d5c7a" },
       { id: 8, label: "OMM + VDAC1 (2JK4)", color: "#57c7f0" },
+      { id: 9, label: "MnSOD / SOD2 (1N0J)", color: "#db5cc2" },
     ],
     ribosome: [
       { id: 0, label: "50S Large", color: "#388697" },
@@ -2526,7 +2701,7 @@ async function boot() {
   function applyScene(sceneName) {
     state.scene = sceneName;
     // In ribosome mode, hide static frozen 7K00 domain 3 by default so our live causal tRNAs & mRNA replace it cleanly!
-    state.domainMask = (sceneName === "mito") ? 0x1FF : ((sceneName === "ribosome") ? 0x07 : 0x3F);
+    state.domainMask = (sceneName === "mito") ? 0x3FF : ((sceneName === "ribosome") ? 0x07 : 0x3F);
     state.pocketOnly = false;
     document.getElementById("sw-pocket").classList.remove("on");
     document.querySelectorAll(".sc-btn").forEach(b => b.classList.toggle("active", b.dataset.scene === sceneName));
@@ -5090,7 +5265,7 @@ async function boot() {
     // Build up to 6 domain transforms for active scene
     let m0 = mat4Identity(), m1 = mat4Identity(), m2 = mat4Identity(),
         m3 = mat4Identity(), m4 = mat4Identity(), m5 = mat4Identity(),
-        m6 = mat4Identity(), m7 = mat4Identity(), m8 = mat4Identity();
+        m6 = mat4Identity(), m7 = mat4Identity(), m8 = mat4Identity(), m9 = mat4Identity();
     let l1Pt = null, l2Pt = null, l3Pt = null, l4Pt = null;
     let riboDelta50 = mat4Identity(), riboBodyDelta = mat4Identity();
     let stMetric = null;
@@ -5111,8 +5286,9 @@ async function boot() {
       // REAL MECHANICALLY-DRIVEN 3D ROTATION OF 5ARA F0F1 c8-RING + GAMMA SHAFT (Domain 5)!
       m5 = mat4Mul(mat4RotAroundPivot([0, 1, 0], lastMitoOut.rotorAngle, lm.f0f1_origin), mat4Translate(doms[5].origin));
       m6 = mat4Translate(doms[6].origin); // Matrix PDH (1NI4) + TCA Metabolon (1CTS + 1MLD)
-      m7 = mat4Translate(doms[7].origin); // IMM Cardiolipin Bilayer + MPC + ANT
+      m7 = mat4Translate(doms[7].origin); // IMM Cardiolipin Bilayer + MPC + MCU + ANT
       m8 = mat4Translate(doms[8].origin); // OMM Outer Membrane + 3x VDAC1 beta-barrels (2JK4)
+      m9 = doms[9] ? mat4Translate(doms[9].origin) : mat4Identity(); // Human MnSOD / SOD2 (1N0J)
 
       l1Pt = [lm.c1_origin[0] - 10, 52, 0];
       l2Pt = [lm.c2_origin[0], 54, 0];
@@ -5281,6 +5457,7 @@ async function boot() {
     gl.uniformMatrix4fv(GU.dom6, false, m6);
     gl.uniformMatrix4fv(GU.dom7, false, m7);
     gl.uniformMatrix4fv(GU.dom8, false, m8);
+    gl.uniformMatrix4fv(GU.dom9, false, m9);
     gl.uniform1i(GU.colorMode, state.colorMode);
     gl.uniform1i(GU.domMask, state.domainMask);
     gl.uniform1i(GU.pocketOnly, state.pocketOnly ? 1 : 0);
@@ -5450,6 +5627,30 @@ async function boot() {
         live: `Live: Converting Fumarate/Malate + NAD+ -> Oxaloacetate + NADH (NADH=${mo.nadhPct}%)`,
         fact: "Closes the Krebs carbon wheel by regenerating Oxaloacetate for Citrate Synthase while handing fresh NADH right back up to Complex I!",
       }));
+      if (lm.mnsod_site) {
+        testM(lm.mnsod_site, 44, () => ({
+          title: "Human MnSOD / SOD2 · Manganese Superoxide Dismutase (PDB 1N0J)",
+          attach: "Mitochondrial Matrix antioxidant guardian",
+          live: `Live: Active Matrix O2*-=${mo.rosCnt} · Total scavenged=${mo.rosScavenged} / ${mo.rosCreated} created`,
+          fact: "Catalytically neutralizes toxic Superoxide (O2*-) leaking from Complex I & Complex III (2 O2*- + 2 H+ -> H2O2 + O2). Keeps ROS near 0 under WT, but gets overwhelmed during an Antimycin A CIII burst!",
+        }));
+      }
+      if (lm.mcu_pore) {
+        testM(lm.mcu_pore, 36, () => ({
+          title: "MCU · Mitochondrial Ca2+ Uniporter Pore",
+          attach: "Inner Mitochondrial Membrane divalent cation channel",
+          live: `Live: Matrix Ca2+=${mo.caMatCnt}/18 · Driving DeltaPsi=${Math.round(mo.deltaPsi)} mV`,
+          fact: "Pulls Ca2+ into the Matrix purely via the massive -155 mV DeltaPsi electric field. Physiological trickles stimulate PDH/TCA; massive Ca2+ overload snaps the mPTP open!",
+        }));
+      }
+      if (lm.mptp_site && mo.mptpOpen > 0.05) {
+        testM(lm.mptp_site, 42, () => ({
+          title: "mPTP · Mitochondrial Permeability Transition Pore (OPEN!)",
+          attach: "High-conductance IMM rupture triggered by Ca2+ + ROS via Cyclophilin D",
+          live: `Live: ${Math.round(mo.mptpOpen*100)}% OPEN -> H+ short-circuiting PMF=${Math.round(mo.pmf)} mV · Cyt c escaped=${mo.cytcEscaped}/${mo.cytcs.length}`,
+          fact: "Point-of-no-return organelle collapse! Floods IMM protons, flips F0F1 into ATPase reversal, swells the Matrix, and ruptures the OMM BAX pore to release Cytochrome c into the Cytosol (blocked by Cyclosporin A)!",
+        }));
+      }
       for (const vp of [lm.vdac_left, lm.vdac_mid, lm.vdac_right]) {
         testM(vp, 42, () => ({
           title: "Human VDAC1 · 19-Stranded Beta-Barrel Porin (PDB 2JK4)",
@@ -5711,10 +5912,12 @@ async function boot() {
         document.getElementById("mt-psi").textContent = Math.round(mo.deltaPsi);
         document.getElementById("mt-dph").textContent = mo.deltaPh.toFixed(2);
         document.getElementById("mt-nadh").textContent = mo.nadhPct + "%";
-        document.getElementById("mt-succ").textContent = mo.succPct + "%";
         document.getElementById("mt-qh2").textContent = mo.qh2Pct + "%";
-        document.getElementById("mt-cytc").textContent = mo.cytcPct + "%";
-        document.getElementById("mt-atp").textContent = mo.atpPct + "%";
+        document.getElementById("mt-cytc").textContent = mo.cytcEscaped > 0 ? `${mo.cytcEscaped} ESC` : (mo.cytcPct + "%");
+        document.getElementById("mt-ros").textContent = `${mo.rosCnt}`;
+        const mptpEl = document.getElementById("mt-mptp");
+        mptpEl.textContent = mo.mptpOpen > 0.25 ? `OPEN ${Math.round(mo.mptpOpen*100)}%` : "CLOSED";
+        mptpEl.style.color = mo.mptpOpen > 0.25 ? "#fb7185" : "#a78bfa";
         document.getElementById("mt-rpm").textContent = (mo.rotorOmega >= 0 ? "+" : "") + mo.rotorOmega.toFixed(1);
         document.getElementById("mt-stage").textContent = mo.stageNote;
         document.getElementById("val-mt-atp").textContent = `${mo.atpSynthesized} ATP · ${mo.cytoAtpExported} exp`;

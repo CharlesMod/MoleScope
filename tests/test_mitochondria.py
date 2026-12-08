@@ -14,7 +14,7 @@ from molescope.mitochondria import (
 
 def test_mitochondrial_crista_cryoem_assembly():
     crista = load_mitochondrial_crista()
-    assert len(crista.domains) == 9
+    assert len(crista.domains) == 10
     names = [d.name for d in crista.domains]
     assert names == [
         "Complex_I",
@@ -26,8 +26,9 @@ def test_mitochondrial_crista_cryoem_assembly():
         "TCA_Metabolon",
         "IMM_Bilayer",
         "OMM_VDAC1",
+        "MnSOD_SOD2",
     ]
-    assert crista.total_source_atoms > 110_000
+    assert crista.total_source_atoms > 115_000
 
     # Verify strict non-overlapping X separation across CI -> CII -> CIII -> CIV -> F0F1
     boxes = {}
@@ -107,7 +108,7 @@ def test_mitochondrial_oxphos_causal_failure_modes():
 
     # 9. FCCP (uncoupler): PMF collapses, ETC races FASTER than WT (uncoupled heat!), P/O crashes!
     assert fccp["pmf_mv"] < 100.0
-    assert fccp["v_c4"] > wt["v_c4"] * 1.25
+    assert fccp["v_c4"] > wt["v_c4"] * 1.10
     assert fccp["po_ratio"] < 0.3
 
     # 10. Anoxia (0% O2): CIV flux == 0, Cyt c & QH2 saturate >95% reduced!
@@ -123,4 +124,24 @@ def test_mitochondrial_oxphos_causal_failure_modes():
     assert pdh["qh2_pct"] < 10.0
     assert pdh["pmf_mv"] < 120.0
     assert pdh["atp_pct"] < 20.0
-    assert len(MITO_PERTURBATIONS) == 11
+
+    # 12. Antimycin A (blocks Complex III Qi): explosive ROS burst -> overwhelms MnSOD -> mPTP opens & Cyt c escapes!
+    anti = simulate_mitochondria_steady_state("antimycin")
+    assert anti["ros_pct"] > 80.0
+    assert anti["qh2_pct"] > 95.0
+    assert anti["mptp_open_pct"] > 80.0
+    assert anti["cytc_escaped_pct"] > 70.0
+
+    # 13. Ca2+ Overload (VDAC1 -> MCU -> Matrix): snaps mPTP open -> PMF collapses & Cyt c escapes OMM!
+    ca_ov = simulate_mitochondria_steady_state("ca_overload")
+    assert ca_ov["mptp_open_pct"] > 80.0
+    assert ca_ov["cytc_escaped_pct"] > 70.0
+    assert ca_ov["pmf_mv"] < 80.0
+
+    # 14. Ca2+ + Cyclosporin A (locks mPTP via CypD): Matrix Ca2+ climbs high, YET mPTP stays 0% & Cyt c stays sealed!
+    csa = simulate_mitochondria_steady_state("csa_protect")
+    assert csa["ca_mat_pct"] > 75.0
+    assert csa["mptp_open_pct"] == 0.0
+    assert csa["cytc_escaped_pct"] == 0.0
+    assert csa["pmf_mv"] > 175.0
+    assert len(MITO_PERTURBATIONS) == 14

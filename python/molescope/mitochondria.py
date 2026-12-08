@@ -181,12 +181,67 @@ MITO_PERTURBATIONS: dict[str, dict[str, Any]] = {
         "desc": "Zero terminal O2 acceptor -> Complex IV stalls -> Cyt c & QH2 back up -> ATP synthase slows & reverses!",
         "c1_block": 0.0,
         "c2_block": 0.0,
+        "c3_block": 0.0,
         "c4_block": 0.0,
         "f0_block": 0.0,
+        "pdh_block": 0.0,
         "mpc_block": 0.0,
         "vdac_block": 0.0,
         "fccp_leak": 0.0,
+        "ca_load": 0.0,
+        "csa_block": 0.0,
         "o2_supply": 0.0,
+        "atp_demand": 1.0,
+    },
+    "antimycin": {
+        "label": "+ Antimycin A (CIII ROS Burst)",
+        "desc": "Blocks Complex III Qi site -> Q*- semiquinone leaks electrons onto O2 -> massive Superoxide (O2*-) burst challenging MnSOD!",
+        "c1_block": 0.0,
+        "c2_block": 0.0,
+        "c3_block": 0.96,
+        "c4_block": 0.0,
+        "f0_block": 0.0,
+        "pdh_block": 0.0,
+        "mpc_block": 0.0,
+        "vdac_block": 0.0,
+        "fccp_leak": 0.0,
+        "ca_load": 0.0,
+        "csa_block": 0.0,
+        "o2_supply": 1.0,
+        "atp_demand": 1.0,
+    },
+    "ca_overload": {
+        "label": "+ Ca2+ Overload (mPTP & Apoptosis)",
+        "desc": "High cytosolic Ca2+ floods VDAC1 -> MCU down DeltaPsi -> Matrix Ca2+ + ROS snap mPTP OPEN -> PMF crashes & Cyt c escapes OMM!",
+        "c1_block": 0.0,
+        "c2_block": 0.0,
+        "c3_block": 0.0,
+        "c4_block": 0.0,
+        "f0_block": 0.0,
+        "pdh_block": 0.0,
+        "mpc_block": 0.0,
+        "vdac_block": 0.0,
+        "fccp_leak": 0.0,
+        "ca_load": 1.0,
+        "csa_block": 0.0,
+        "o2_supply": 1.0,
+        "atp_demand": 1.0,
+    },
+    "csa_protect": {
+        "label": "Ca2+ + Cyclosporin A (mPTP Lock)",
+        "desc": "Identical lethal Ca2+ flood, but Cyclosporin A binds CypD to lock mPTP CLOSED -> prevents PMF collapse & Cyt c release!",
+        "c1_block": 0.0,
+        "c2_block": 0.0,
+        "c3_block": 0.0,
+        "c4_block": 0.0,
+        "f0_block": 0.0,
+        "pdh_block": 0.0,
+        "mpc_block": 0.0,
+        "vdac_block": 0.0,
+        "fccp_leak": 0.0,
+        "ca_load": 1.0,
+        "csa_block": 1.0,
+        "o2_supply": 1.0,
         "atp_demand": 1.0,
     },
 }
@@ -252,9 +307,10 @@ def _build_imm_bilayer(
     z_half: float = 96.0,
     mpc_pos: tuple[float, float] = (-354.0, 12.0),
     ant_pos: tuple[float, float] = (392.0, 14.0),
+    mcu_pos: tuple[float, float] = (128.0, 56.0),
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     """Generate a dual-leaflet cardiolipin IMM bilayer (y = +/-17 A) with clean cutouts for
-    Complexes I-V plus transmembrane MPC (Pyruvate/H+ symporter) and ANT (ATP/ADP translocase) rings.
+    Complexes I-V plus transmembrane MPC (Pyruvate/H+ symporter), MCU (Ca2+ uniporter), and ANT rings.
     """
     all_emb = np.vstack([p for p in complex_pts if len(p) > 0])
     tm_pts = all_emb[np.abs(all_emb[:, 1]) < 26.0]
@@ -277,6 +333,8 @@ def _build_imm_bilayer(
                 continue
             if (xi - mpc_pos[0]) ** 2 + (zi - mpc_pos[1]) ** 2 < 12.5 ** 2:
                 continue
+            if (xi - mcu_pos[0]) ** 2 + (zi - mcu_pos[1]) ** 2 < 11.5 ** 2:
+                continue
             if tree_tm is not None and tree_tm.query([xi, zi])[0] < 7.0:
                 continue
             jx = float(rng.uniform(-1.3, 1.3))
@@ -288,7 +346,7 @@ def _build_imm_bilayer(
                 chgs.append(-0.45)
                 flgs.append(float(FLAG_SHELL))
 
-    # MPC (Mitochondrial Pyruvate Carrier, MPC1/MPC2 heterodimer) — marked with FLAG_POCKET
+    # MPC (Mitochondrial Pyruvate Carrier, MPC1/MPC2 heterodimer) — FLAG_POCKET
     for k in range(18):
         ang = (k / 18.0) * 2.0 * np.pi
         for yv in (-16.0, -5.5, 5.5, 16.0):
@@ -297,7 +355,16 @@ def _build_imm_bilayer(
             chgs.append(0.42)
             flgs.append(float(FLAG_SHELL | FLAG_POCKET))
 
-    # ANT (Adenine Nucleotide Translocase) — marked with FLAG_REACTIVE
+    # MCU (Mitochondrial Ca2+ Uniporter tetrameric pore) — FLAG_POCKET | FLAG_REACTIVE
+    for k in range(16):
+        ang = (k / 16.0) * 2.0 * np.pi
+        for yv in (-16.0, -5.5, 5.5, 16.0):
+            pts.append([mcu_pos[0] + np.cos(ang) * 9.8, yv, mcu_pos[1] + np.sin(ang) * 9.8])
+            rads.append(2.55)
+            chgs.append(-0.65)  # Asp/Glu selectivity filter for divalent Ca2+!
+            flgs.append(float(FLAG_SHELL | FLAG_POCKET | FLAG_REACTIVE))
+
+    # ANT (Adenine Nucleotide Translocase) — FLAG_REACTIVE
     for k in range(18):
         ang = (k / 18.0) * 2.0 * np.pi
         for yv in (-16.0, -5.5, 5.5, 16.0):
@@ -383,8 +450,8 @@ def _build_omm_and_vdac(
 def load_mitochondrial_crista(force_rebuild: bool = False) -> MitochondrialCrista:
     """Load real cryo-EM 9-domain double-membrane mitochondrion (OMM/VDAC1 + IMM/MPC/ANT + PDH/TCA + CI-CV)."""
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
-    cache_npz = CACHE_DIR / "mito_crista_v2.npz"
-    cache_meta = CACHE_DIR / "mito_crista_v2.json"
+    cache_npz = CACHE_DIR / "mito_crista_v3.npz"
+    cache_meta = CACHE_DIR / "mito_crista_v3.json"
 
     import json
 
@@ -538,8 +605,9 @@ def load_mitochondrial_crista(force_rebuild: bool = False) -> MitochondrialCrist
         np.full(len(xyz_mdh_s), float(FLAG_SHELL | FLAG_REACTIVE), dtype=np.float32), # MDH tint
     ])
 
-    # 7. IMM Cardiolipin Bilayer + MPC Pyruvate Carrier + ANT Translocase
+    # 7. IMM Cardiolipin Bilayer + MPC Pyruvate Carrier + MCU Ca2+ Uniporter + ANT Translocase
     mpc_pos = (-354.0, 12.0)
+    mcu_pos = (128.0, 56.0)
     ant_pos = (392.0, 14.0)
     imm_xyz, imm_rad, imm_chg, imm_flg = _build_imm_bilayer(
         [c1_world, c2_world, c3_world, c4_world, f5_st_world, f5_rt_world],
@@ -547,13 +615,13 @@ def load_mitochondrial_crista(force_rebuild: bool = False) -> MitochondrialCrist
         z_half=96.0,
         mpc_pos=mpc_pos,
         ant_pos=ant_pos,
+        mcu_pos=mcu_pos,
     )
 
     # 8. OMM Outer Mitochondrial Membrane + 3x Real Human VDAC1 19-stranded beta-barrels (PDB 2JK4)
     p_v = parse_mmcif_heavy_atoms(fetch_rcsb_cif("2JK4"), pdb_id="2JK4")
     xyz_v = p_v["xyz"].astype(np.float64)
     xyz_v -= xyz_v.mean(axis=0)
-    # Orient hollow beta-barrel pore axis (PC2 of SVD) strictly upright along +Y!
     _, _, vt_v = np.linalg.svd(xyz_v, full_matrices=False)
     R_v = _orthonormal_frame(vt_v[0], vt_v[2])
     xyz_v_rot = xyz_v @ R_v.T
@@ -571,6 +639,13 @@ def load_mitochondrial_crista(force_rebuild: bool = False) -> MitochondrialCrist
         z_half=96.0,
     )
 
+    # 9. Human Mitochondrial MnSOD / SOD2 Antioxidant Enzyme (PDB 1N0J, Matrix ROS scavenger!)
+    p_sod = parse_mmcif_heavy_atoms(fetch_rcsb_cif("1N0J"), pdb_id="1N0J")
+    xyz_sod = p_sod["xyz"].astype(np.float64)
+    xyz_sod -= xyz_sod.mean(axis=0)
+    xyz_sod_s, rad_sod_s, chg_sod_s = _surface_subsample(xyz_sod, p_sod["radii"], p_sod["charges"], target_n=1100, seed=130)
+    mnsod_site = np.array([105.0, -162.0, 12.0], dtype=np.float64)
+
     domain_specs = [
         ("Complex_I", xyz1_s, rad1_s, chg1_s, np.full(len(xyz1_s), FLAG_SHELL, dtype=np.float32), c1_origin),
         ("Complex_II", xyz2_s, rad2_s, chg2_s, np.full(len(xyz2_s), FLAG_SHELL, dtype=np.float32), c2_origin),
@@ -581,17 +656,18 @@ def load_mitochondrial_crista(force_rebuild: bool = False) -> MitochondrialCrist
         ("TCA_Metabolon", tca_xyz, tca_rad, tca_chg, tca_flg, np.zeros(3, dtype=np.float64)),
         ("IMM_Bilayer", imm_xyz, imm_rad, imm_chg, imm_flg, np.zeros(3, dtype=np.float64)),
         ("OMM_VDAC1", omm_xyz, omm_rad, omm_chg, omm_flg, np.zeros(3, dtype=np.float64)),
+        ("MnSOD_SOD2", xyz_sod_s, rad_sod_s, chg_sod_s, np.full(len(xyz_sod_s), FLAG_SHELL | FLAG_REACTIVE, dtype=np.float32), mnsod_site),
     ]
 
     total_src = int(
         m1.sum() + len(xyz2) + len(xyz3) + m4.sum() + len(xyz5)
-        + m_pdh.sum() + len(xyz_cs) + m_mdh.sum() + 3 * len(xyz_v)
+        + m_pdh.sum() + len(xyz_cs) + m_mdh.sum() + 3 * len(xyz_v) + len(xyz_sod)
     )
     prov = Provenance(
-        source_id="4HEA+1ZOY+1NTZ+1OCC+5ARA+1NI4+1CTS+1MLD+2JK4",
+        source_id="4HEA+1ZOY+1NTZ+1OCC+5ARA+1NI4+1CTS+1MLD+2JK4+1N0J",
         method="X-Ray & Cryo-EM (2.0–3.3 Å)",
         resolution_a=2.7,
-        title="Full Causal Double-Membrane Mitochondrion (OMM/VDAC1 + IMM/MPC/ANT + PDH/TCA + ETC CI–CV)",
+        title="Full Causal Mitochondrion (OMM/VDAC1 + IMM/MPC/MCU/ANT + PDH/TCA + CI–CV + MnSOD + mPTP)",
         atom_count=total_src,
     )
 
@@ -638,7 +714,11 @@ def load_mitochondrial_crista(force_rebuild: bool = False) -> MitochondrialCrist
         "f0_mat_out": [round(float(f5_origin[0] - 18.0), 2), -24.0, round(float(f5_origin[2]), 2)],
         "f1_cat_sites": f1_cat_sites,
         "mpc_pore": [round(float(mpc_pos[0]), 2), 0.0, round(float(mpc_pos[1]), 2)],
+        "mcu_pore": [round(float(mcu_pos[0]), 2), 0.0, round(float(mcu_pos[1]), 2)],
         "ant_pore": [round(float(ant_pos[0]), 2), 0.0, round(float(ant_pos[1]), 2)],
+        "mptp_site": [232.0, 0.0, 48.0],
+        "bax_omm_site": [136.0, y_omm, 12.0],
+        "mnsod_site": mnsod_site.round(2).tolist(),
         "pdh_site": pdh_site.round(2).tolist(),
         "cs_site": cs_site.round(2).tolist(),
         "idh_site": [-148.0, -184.0, 18.0],
@@ -698,20 +778,28 @@ def simulate_mitochondria_steady_state(preset: str = "normal", duration_s: float
     cytc_red = 0.25    # Cyt c (Fe2+) / total Cyt c
     atp_mat = 0.60     # Matrix ATP / (ATP + ADP)
     atp_ims = 0.35     # IMS ATP / (ATP + ADP) — backs up if VDAC1 closes!
+    ros_level = 0.04   # Matrix Superoxide (O2*-) load (scavenged by MnSOD 1N0J!)
+    ca_mat = 0.08      # Matrix Ca2+ load (imported via MCU down DeltaPsi!)
+    mptp_open = 0.0    # 0 = closed, 1 = catastrophic IMM permeability transition!
+    cytc_retained = 1.0  # Fraction of Cytochrome c still sealed inside IMS (escapes OMM on MOMP!)
     delta_psi = 155.0
     delta_ph = 0.65
 
     c1_act = 1.0 - float(cfg["c1_block"])
     c2_act = 1.0 - float(cfg["c2_block"])
+    c3_act = 1.0 - float(cfg.get("c3_block", 0.0))
     c4_act = (1.0 - float(cfg["c4_block"])) * float(cfg["o2_supply"])
     f0_act = 1.0 - float(cfg["f0_block"])
     pdh_act = 1.0 - float(cfg.get("pdh_block", 0.0))
     mpc_act = 1.0 - float(cfg["mpc_block"])
     vdac_act = 1.0 - float(cfg["vdac_block"])
+    ca_load = float(cfg.get("ca_load", 0.0))
+    csa_block = float(cfg.get("csa_block", 0.0))
+    o2_sup = float(cfg["o2_supply"])
     g_leak = 0.012 + 0.32 * float(cfg["fccp_leak"])
     demand = float(cfg["atp_demand"])
 
-    v_mpc = v_pdh = v_tca = v_c1 = v_c2 = v_c3 = v_c4 = v_atp = v_ant = v_leak = pmf = 0.0
+    v_mpc = v_pdh = v_tca = v_c1 = v_c2 = v_c3 = v_c4 = v_atp = v_ant = v_leak = v_ros = pmf = 0.0
     n_steps = int(round(duration_s / dt))
     for _ in range(n_steps):
         pmf = delta_psi + 61.5 * delta_ph
@@ -719,7 +807,7 @@ def simulate_mitochondria_steady_state(preset: str = "normal", duration_s: float
         # Respiratory back-pressure on proton-pumping complexes (CI, CIII, CIV)
         bp_etc = max(0.0, min(1.35, 1.0 / (1.0 + np.exp((pmf - 208.0) / 8.5))))
 
-        # 1. VDAC1 OMM transport: brings Cytosolic Pyruvate in (target 0.78) and clears IMS ATP (driven by demand)
+        # 1. VDAC1 OMM transport: brings Cytosolic Pyruvate in and clears IMS ATP
         v_vdac_pyr = 16.0 * vdac_act * (0.78 - pyr_ims)
         v_vdac_atp = 20.0 * vdac_act * demand * atp_ims
 
@@ -727,23 +815,49 @@ def simulate_mitochondria_steady_state(preset: str = "normal", duration_s: float
         dpH_drive = max(0.15, min(1.6, delta_ph / 0.55))
         v_mpc = 18.0 * mpc_act * pyr_ims * (1.0 - pyr_mat) * dpH_drive
 
-        # 3. PDH (1NI4): Pyruvate + NAD+ -> Acetyl-CoA + NADH (ONLY single gate blocked by Arsenite/CPI-613!)
+        # 3. PDH (1NI4): Pyruvate + NAD+ -> Acetyl-CoA + NADH (activated slightly by physiological Ca2+!)
         nad_avail = max(0.02, 1.0 - nadh_frac)
         v_pdh = 18.0 * pdh_act * pyr_mat * nad_avail * (1.0 - accoa)
 
-        # 4. TCA upstream (Citrate Synthase 1CTS -> IDH -> alpha-KGDH): Acetyl-CoA + OAA + 2 NAD+ -> Succinate + 2 NADH
+        # 4. TCA upstream (1CTS -> IDH -> alpha-KGDH)
         oaa_avail = max(0.02, 1.0 - succ_frac)
         v_tca = 19.0 * accoa * oaa_avail * nad_avail
 
-        # 5. Complex II (1ZOY, SDH): Succinate + Q -> Fumarate/OAA (+1 NADH at MDH 1MLD) + QH2 (0 H+ pumped -> no back-pressure!)
+        # 5. Complex II (1ZOY, SDH)
         v_c2 = 22.0 * c2_act * succ_frac * (1.0 - qh2_frac)
 
         # 6. Complex I (4HEA), Complex III (1NTZ), Complex IV (1OCC)
+        # Note: if Cyt c escapes out the OMM (cytc_retained drops), CIII->CIV electron shuttle collapses permanently!
         v_c1 = 17.0 * c1_act * nadh_frac * (1.0 - qh2_frac) * (0.20 + 0.80 * bp_etc)
-        v_c3 = 28.0 * qh2_frac * (1.0 - cytc_red) * (0.15 + 0.85 * bp_etc)
-        v_c4 = 32.0 * c4_act * cytc_red * (0.15 + 0.85 * bp_etc)
+        v_c3 = 28.0 * c3_act * cytc_retained * qh2_frac * (1.0 - cytc_red) * (0.15 + 0.85 * bp_etc)
+        v_c4 = 32.0 * c4_act * cytc_retained * cytc_red * (0.15 + 0.85 * bp_etc)
 
-        # 7. F0F1 ATP Synthase (5ARA, reversible!) + ANT exchange (Matrix ATP <-> IMS ADP)
+        # 7. Causal Superoxide (O2*-) ROS leak at CI (RET/high PMF/Rotenone) & CIII (Antimycin A Qo semiquinone!)
+        # Scavenged catalytically by Matrix Human MnSOD (PDB 1N0J)!
+        ret_drive = max(0.0, (pmf - 205.0) / 50.0) * nadh_frac * qh2_frac
+        c3_qo_leak = (1.0 - c3_act) * qh2_frac * 2.6 + max(0.0, qh2_frac - 0.72) * 0.45
+        c1_fmn_leak = (1.0 - c1_act) * nadh_frac * 0.52
+        v_ros = o2_sup * (0.04 + 0.36 * ret_drive + c3_qo_leak + c1_fmn_leak)
+        v_mnsod = 0.65 * ros_level / (0.18 + ros_level)
+        dros = (v_ros - v_mnsod) * 0.35
+
+        # 8. Causal MCU Ca2+ Uniporter (pulled into Matrix purely by DeltaPsi!) & NCLX efflux
+        v_mcu = (0.08 + 1.45 * ca_load) * vdac_act * max(0.0, delta_psi / 150.0) * (1.0 - ca_mat)
+        v_nclx = 0.28 * ca_mat + 1.4 * mptp_open * ca_mat
+        dca = (v_mcu - v_nclx) * 0.45
+
+        # 9. Causal mPTP Opening (bistable high-conductance latch once Ca2+ + ROS overwhelm CypD; locked by CsA!)
+        stress = 1.15 * ca_mat + 0.85 * ros_level + (0.65 * mptp_open if mptp_open > 0.18 else 0.0)
+        if csa_block < 0.5 and stress > 0.72:
+            mptp_open = float(np.clip(mptp_open + (stress - 0.62) * 1.6 * dt, 0.0, 1.0))
+        elif mptp_open < 0.65:
+            mptp_open = float(np.clip(mptp_open - 0.12 * dt, 0.0, 1.0))
+
+        # MOMP / BAX OMM Rupture when mPTP opens -> IMS Cytochrome c escapes into Cytosol!
+        if mptp_open > 0.35:
+            cytc_retained = float(np.clip(cytc_retained - 0.28 * mptp_open * dt, 0.05, 1.0))
+
+        # 10. F0F1 ATP Synthase (5ARA, reversible!) + ANT exchange
         pmf_eq = 144.0 + 24.0 * np.log(max(0.05, atp_mat) / max(0.05, 1.0 - atp_mat))
         drive_f0 = pmf - pmf_eq
         if drive_f0 >= 0.0:
@@ -751,32 +865,30 @@ def simulate_mitochondria_steady_state(preset: str = "normal", duration_s: float
         else:
             v_atp = 14.0 * f0_act * atp_mat * np.tanh(drive_f0 / 28.0)
 
-        # Electrogenic ANT exchange: Matrix ATP4- <-> IMS ADP3- (stalls if IMS ADP is depleted because VDAC1 closed!)
         v_ant = 24.0 * atp_mat * (1.0 - atp_ims) * max(0.15, min(1.5, delta_psi / 130.0))
 
-        v_leak = g_leak * pmf * 2.2
+        # Open mPTP creates a massive non-selective IMM proton/ion short-circuit!
+        v_leak = (g_leak + 0.65 * mptp_open) * pmf * 2.2
 
         # Stoichiometric ODE updates
         dpyr_ims = (v_vdac_pyr - v_mpc) * 0.06
         dpyr_mat = (v_mpc - v_pdh) * 0.07
         daccoa = (v_pdh - v_tca) * 0.08
-        # Succinate rises from upstream TCA (v_tca) and clears via Complex II (v_c2)!
         dsucc = (v_tca - v_c2) * 0.08
-        # NADH ONLY comes from PDH (1) + TCA (2) + MDH after CII (1) — ZERO magic regeneration!
         dnadh = (0.45 * v_pdh + 0.90 * v_tca + 0.45 * v_c2 - v_c1) * 0.045
-        # Ubiquinol QH2 fed by BOTH Complex I AND Complex II (enabling real Succinate bypass under Rotenone!)
         dqh2 = (v_c1 + 0.85 * v_c2 - v_c3) * 0.055
         dcytc = (v_c3 - v_c4) * 0.075
         datp_mat = (v_atp - v_ant) * 0.05
         datp_ims = (v_ant - v_vdac_atp) * 0.06
 
-        # Net proton flux across IMM (CI pumps 4, CII pumps 0, CIII pumps 4, CIV pumps 2; MPC consumes 0.5 H+ symport)
+        # Net proton flux across IMM (MCU Ca2+ uptake also slightly consumes DeltaPsi!)
         j_h_pump = 4.0 * v_c1 + 4.0 * v_c3 + 2.0 * v_c4
-        j_h_return = 2.67 * v_atp + 1.0 * v_ant + 0.35 * v_mpc + v_leak
+        j_h_return = 2.67 * v_atp + 1.0 * v_ant + 0.35 * v_mpc + 1.8 * v_mcu + v_leak
         j_h_net = j_h_pump - j_h_return
 
-        d_psi = j_h_net * 0.55 - (delta_psi - 18.0) * 0.015 * float(cfg["fccp_leak"])
-        d_ph = j_h_net * 0.0022 - (delta_ph - 0.15) * 0.18 * (0.08 + float(cfg["fccp_leak"]))
+        leak_drag = float(cfg["fccp_leak"]) + 1.8 * mptp_open
+        d_psi = j_h_net * 0.55 - (delta_psi - 14.0) * 0.02 * leak_drag
+        d_ph = j_h_net * 0.0022 - (delta_ph - 0.12) * 0.18 * (0.08 + leak_drag)
 
         pyr_ims = float(np.clip(pyr_ims + dpyr_ims * dt, 0.01, 0.995))
         pyr_mat = float(np.clip(pyr_mat + dpyr_mat * dt, 0.005, 0.995))
@@ -787,6 +899,8 @@ def simulate_mitochondria_steady_state(preset: str = "normal", duration_s: float
         cytc_red = float(np.clip(cytc_red + dcytc * dt, 0.01, 0.995))
         atp_mat = float(np.clip(atp_mat + datp_mat * dt, 0.02, 0.985))
         atp_ims = float(np.clip(atp_ims + datp_ims * dt, 0.02, 0.985))
+        ros_level = float(np.clip(ros_level + dros * dt, 0.0, 2.0))
+        ca_mat = float(np.clip(ca_mat + dca * dt, 0.0, 1.0))
         delta_psi = float(np.clip(delta_psi + d_psi * dt, 5.0, 225.0))
         delta_ph = float(np.clip(delta_ph + d_ph * dt, 0.02, 1.35))
 
@@ -804,15 +918,20 @@ def simulate_mitochondria_steady_state(preset: str = "normal", duration_s: float
         "succ_pct": round(succ_frac * 100.0, 1),
         "qh2_pct": round(qh2_frac * 100.0, 1),
         "cytc_red_pct": round(cytc_red * 100.0, 1),
+        "cytc_escaped_pct": round((1.0 - cytc_retained) * 100.0, 1),
         "nadh_pct": round(nadh_frac * 100.0, 1),
         "atp_pct": round(atp_mat * 100.0, 1),
         "atp_ims_pct": round(atp_ims * 100.0, 1),
+        "ros_pct": round(min(100.0, ros_level * 100.0), 1),
+        "ca_mat_pct": round(ca_mat * 100.0, 1),
+        "mptp_open_pct": round(mptp_open * 100.0, 1),
         "v_mpc": round(v_mpc, 2),
         "v_tca": round(v_tca, 2),
         "v_c1": round(v_c1, 2),
         "v_c2": round(v_c2, 2),
         "v_c3": round(v_c3, 2),
         "v_c4": round(v_c4, 2),
+        "v_ros": round(v_ros, 2),
         "v_atp": round(v_atp, 2),
         "v_ant": round(v_ant, 2),
         "v_leak": round(v_leak, 2),
