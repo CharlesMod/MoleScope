@@ -50,6 +50,8 @@ def test_webgl2_shaders_compile_cleanly():
         m = re.search(rf"const {name} = `([\s\S]*?)`;", html)
         assert m is not None, f"Missing shader {name} in index.html"
         src = m.group(1).strip() + "\n"
+        # WebGL2 / ANGLE strictly requires GLSL ES 3.00 source (including comments) to be pure ASCII
+        assert src.isascii(), f"Non-ASCII characters in WebGL2 shader {name} (rejected by ANGLE)"
         with tempfile.NamedTemporaryFile(suffix=f".{ext}", mode="w", encoding="utf-8") as f:
             f.write(src)
             f.flush()

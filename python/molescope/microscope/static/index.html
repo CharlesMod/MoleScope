@@ -569,7 +569,11 @@ void main() {
   if (u_is_ligand == 1) {
     world_p = local_p;
   } else {
-    vec3 dom_p = (u_domain_xform[dom] * vec4(local_p, 1.0)).xyz;
+    mat4 dx = u_domain_xform[0];
+    if (dom == 1) dx = u_domain_xform[1];
+    else if (dom == 2) dx = u_domain_xform[2];
+    else if (dom == 3) dx = u_domain_xform[3];
+    vec3 dom_p = (dx * vec4(local_p, 1.0)).xyz;
     float cy = cos(u_copy_yaw), sy = sin(u_copy_yaw);
     world_p = vec3(cy * dom_p.x - sy * dom_p.z, dom_p.y, sy * dom_p.x + cy * dom_p.z) + u_copy_offset;
   }
@@ -751,7 +755,7 @@ void main() {
   // --- 16-tap QuteMol-style Molecular Crevice SSAO ---
   float ao = 1.0;
   if (u_ao_strength > 0.001) {
-    float ao_radius_world = 14.0; // Ångströms — resolves RNA grooves & active-site pockets!
+    float ao_radius_world = 14.0; // Angstroms - resolves RNA grooves and active-site pockets
     float px_radius = clamp((ao_radius_world * u_proj[1][1] * 0.5 * u_resolution.y) / max(lin_z, 1.0), 4.0, 44.0);
     float angle0 = ign(gl_FragCoord.xy) * 6.2831853;
     float occ = 0.0;
@@ -1449,6 +1453,11 @@ async function boot() {
 
     gl.bindVertexArray(postVAO);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+    // Unbind G-buffer textures after Pass 2 to avoid strict WebGL2 feedback-loop warnings on next frame
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, null);
+    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, null);
+    gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, null);
 
     // Update projected 3D landmark tags
     if (state.showLabels && state.copies === 1) {
