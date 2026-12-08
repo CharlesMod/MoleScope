@@ -76,6 +76,23 @@ def test_microscope_assets_pack_and_meta():
         assert c_b50 == 0, f"30S_body clashed with 50S at u={u}: {c_b50} atoms < 2.0 Å"
         assert c_h50 <= 1, f"30S_head clashed with 50S at u={u}: {c_h50} atoms < 2.0 Å"
 
+    # Also verify real T7 DNA Replisome (1T7P + 6N7V) assets & clean fork separation
+    rep_meta = json.loads(assets.replisome_meta_json)
+    assert rep_meta["provenance"]["source_id"] == "1T7P + 6N7V"
+    assert len(rep_meta["domains"]) == 4
+    rep_arr = np.frombuffer(assets.replisome_bytes, dtype=np.float32).reshape(-1, 6)
+    assert len(rep_arr) == rep_meta["provenance"]["full_atom_count"]
+    assert len(rep_arr) > 15_000
+    assert np.all(np.isfinite(rep_arr))
+    # Verify Replicase (x < -20) and Helicase (x > +20) have a clear open replication fork between them
+    pol_max_x = max(
+        float((d.pos_radius[:, 0] + d.origin[0]).max()) for d in assets.replisome.domains[:2]
+    )
+    hel_min_x = min(
+        float((d.pos_radius[:, 0] + d.origin[0]).min()) for d in assets.replisome.domains[2:]
+    )
+    assert hel_min_x - pol_max_x >= 30.0, f"Fork gap too tight: {hel_min_x - pol_max_x:.1f} Å"
+
 
 def test_webgl2_shaders_compile_cleanly():
     """Validate all 4 GLSL ES 3.00 shaders embedded in index.html using glslangValidator."""

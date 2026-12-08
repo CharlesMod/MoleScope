@@ -16,6 +16,7 @@ from typing import Any
 import numpy as np
 from scipy.spatial import cKDTree
 
+from molescope.replisome import load_t7_replisome
 from molescope.structure import FLAG_POCKET, FLAG_REACTIVE, FLAG_SHELL, load_ribosome_7k00
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
@@ -75,6 +76,33 @@ class MicroscopeAssets:
             }
         ).encode("utf-8")
 
+        # Load real T7 DNA Replisome (1T7P Replicase + 6N7V Hexameric Helicase)
+        rep = load_t7_replisome()
+        self.replisome = rep
+        self.replisome_bytes, rep_count, rep_dom_meta = self._pack_species_list(rep.domains)
+        self.replisome_meta_json = json.dumps(
+            {
+                "provenance": {
+                    "source_id": "1T7P + 6N7V",
+                    "method": "2.2 Å X-Ray + 3.8 Å Cryo-EM",
+                    "resolution_a": 2.2,
+                    "title": "T7 DNA Replisome (Pol Replicase 1T7P + gp4 Hexamer Helicase 6N7V)",
+                    "full_atom_count": rep_count,
+                    "shell_atom_count": rep_count,
+                },
+                "landmarks": {
+                    "active_site": rep.active_site_center.tolist(),
+                    "helicase_fork": rep.helicase_center.tolist(),
+                },
+                "kinematics": {
+                    "fingers_pivot": rep.fingers_pivot.tolist(),
+                    "fingers_axis": rep.fingers_axis.tolist(),
+                    "helicase_center": rep.helicase_center.tolist(),
+                },
+                "domains": rep_dom_meta,
+            }
+        ).encode("utf-8")
+
     @staticmethod
     def _compute_clash_free_kinematics(ribo: Any) -> dict[str, Any]:
         """Derive real B3 intersubunit pivot, h28 neck hinge, and clash-free ratchet angles from 7K00."""
@@ -123,9 +151,12 @@ class MicroscopeAssets:
         return el
 
     def _pack_domains(self, ribo: Any) -> tuple[bytes, int, list[dict]]:
+        return self._pack_species_list(ribo.shell_domains)
+
+    def _pack_species_list(self, species_list: list[Any]) -> tuple[bytes, int, list[dict]]:
         chunks: list[np.ndarray] = []
         meta: list[dict] = []
-        for d_idx, dom in enumerate(ribo.shell_domains):
+        for d_idx, dom in enumerate(species_list):
             n = len(dom.pos_radius)
             # Store in local domain frame so shader applies live articulation matrix around dom.origin!
             arr = np.empty((n, 6), dtype=np.float32)
@@ -195,6 +226,10 @@ def make_handler(assets: MicroscopeAssets):
                 self._send(HTTPStatus.OK, "application/octet-stream", assets.shell_bytes)
             elif path == "/api/atoms_full.bin":
                 self._send(HTTPStatus.OK, "application/octet-stream", assets.full_bytes)
+            elif path == "/api/replisome/meta":
+                self._send(HTTPStatus.OK, "application/json", assets.replisome_meta_json)
+            elif path == "/api/replisome/atoms.bin":
+                self._send(HTTPStatus.OK, "application/octet-stream", assets.replisome_bytes)
             elif path == "/health":
                 self._send(HTTPStatus.OK, "application/json", b'{"ok":true}')
             else:

@@ -29,10 +29,10 @@
   }
   #glcanvas:active { cursor: grabbing; }
 
-  /* Top Brand & Provenance Header */
+  /* Top Brand, Scene Switcher & Bookmarks */
   .topbar {
     position: fixed; top: 16px; left: 16px; right: 320px;
-    display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+    display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
     pointer-events: none; z-index: 10;
   }
   .brand-pill {
@@ -51,16 +51,34 @@
   .brand-title { font-weight: 700; font-size: 14px; letter-spacing: 0.04em; }
   .brand-sub { font-size: 11px; color: var(--muted); font-family: var(--mono); }
 
+  .scene-switch {
+    pointer-events: auto;
+    display: flex; gap: 4px;
+    background: var(--panel); border: 1px solid rgba(45, 212, 191, 0.35);
+    backdrop-filter: blur(16px); padding: 4px; border-radius: 12px;
+    box-shadow: 0 8px 30px rgba(0,0,0,0.45);
+  }
+  .sc-btn {
+    background: transparent; color: var(--muted); border: 1px solid transparent;
+    padding: 6px 11px; border-radius: 8px; font-size: 11.5px; font-weight: 600;
+    cursor: pointer; transition: all 0.16s ease;
+  }
+  .sc-btn:hover { color: #fff; background: rgba(45,212,191,0.12); }
+  .sc-btn.active {
+    color: #fff; background: linear-gradient(135deg, rgba(45,212,191,0.32), rgba(56,189,248,0.28));
+    border-color: rgba(45,212,191,0.55);
+  }
+
   .bookmarks {
     pointer-events: auto;
-    display: flex; gap: 6px; flex-wrap: wrap;
+    display: flex; gap: 5px; flex-wrap: wrap;
     background: var(--panel); border: 1px solid var(--panel-border);
     backdrop-filter: blur(16px); padding: 5px; border-radius: 12px;
     box-shadow: 0 8px 30px rgba(0,0,0,0.4);
   }
   .bm-btn {
     background: transparent; color: var(--muted); border: 1px solid transparent;
-    padding: 5px 10px; border-radius: 8px; font-size: 11.5px; font-weight: 500;
+    padding: 5px 9px; border-radius: 8px; font-size: 11.5px; font-weight: 500;
     cursor: pointer; transition: all 0.16s ease; display: flex; align-items: center; gap: 5px;
   }
   .bm-btn kbd {
@@ -71,6 +89,29 @@
   .bm-btn.active {
     color: #fff; background: rgba(56, 189, 248, 0.22);
     border-color: rgba(56, 189, 248, 0.45);
+  }
+
+  /* Nucleotide Legend Pill (Replisome Mode) */
+  .agtc-bar {
+    position: fixed; top: 68px; left: 16px;
+    display: flex; align-items: center; gap: 10px;
+    background: var(--panel); border: 1px solid var(--panel-border);
+    backdrop-filter: blur(16px); padding: 6px 12px; border-radius: 10px;
+    font-family: var(--mono); font-size: 11px; z-index: 9;
+    box-shadow: 0 6px 24px rgba(0,0,0,0.4);
+  }
+  .nt-badge {
+    display: inline-flex; align-items: center; gap: 5px;
+    padding: 2px 7px; border-radius: 6px; font-weight: 700; font-size: 11px;
+  }
+  .nt-A { background: rgba(34,197,94,0.22); color: #4ade80; border: 1px solid rgba(34,197,94,0.45); }
+  .nt-T { background: rgba(244,63,94,0.22); color: #fb7185; border: 1px solid rgba(244,63,94,0.45); }
+  .nt-G { background: rgba(245,158,11,0.22); color: #fbbf24; border: 1px solid rgba(245,158,11,0.45); }
+  .nt-C { background: rgba(56,189,248,0.22); color: #38bdf8; border: 1px solid rgba(56,189,248,0.45); }
+  .seq-tape { letter-spacing: 0.14em; color: #cbd5e1; }
+  .seq-cur {
+    display: inline-block; padding: 1px 5px; border-radius: 4px;
+    background: rgba(255,255,255,0.16); color: #fff; font-weight: 700;
   }
 
   /* Right Glassmorphic Instrument Panel */
@@ -179,9 +220,9 @@
   #labels { position: fixed; inset: 0; pointer-events: none; z-index: 6; overflow: hidden; }
   .lm-tag {
     position: absolute; transform: translate(-50%, -100%);
-    background: rgba(6, 11, 22, 0.82); border: 1px solid rgba(56, 189, 248, 0.55);
+    background: rgba(6, 11, 22, 0.84); border: 1px solid rgba(56, 189, 248, 0.55);
     color: #e0f2fe; font-family: var(--mono); font-size: 10.5px;
-    padding: 3px 7px; border-radius: 6px; white-space: nowrap;
+    padding: 3px 8px; border-radius: 6px; white-space: nowrap;
     box-shadow: 0 4px 16px rgba(0,0,0,0.5);
   }
   .lm-tag::after {
@@ -189,8 +230,10 @@
     width: 6px; height: 6px; border-radius: 50%; background: #38bdf8;
     box-shadow: 0 0 8px #38bdf8;
   }
-  .lm-tag.ptc { border-color: rgba(251, 191, 36, 0.65); color: #fef3c7; }
-  .lm-tag.ptc::after { background: #fbbf24; box-shadow: 0 0 8px #fbbf24; }
+  .lm-tag.gold { border-color: rgba(251, 191, 36, 0.65); color: #fef3c7; }
+  .lm-tag.gold::after { background: #fbbf24; box-shadow: 0 0 8px #fbbf24; }
+  .lm-tag.mint { border-color: rgba(52, 211, 153, 0.65); color: #d1fae5; }
+  .lm-tag.mint::after { background: #34d399; box-shadow: 0 0 8px #34d399; }
 
   /* Benchmark Modal */
   .modal-bg {
@@ -239,7 +282,7 @@
 <div id="loader">
   <div class="spinner"></div>
   <div style="font-weight:600;font-size:14px;letter-spacing:0.04em;">MoleScope</div>
-  <div id="loader-msg" style="font-family:var(--mono);font-size:11px;color:var(--muted);">Loading 1.98 Å cryo-EM 7K00 ribosome…</div>
+  <div id="loader-msg" style="font-family:var(--mono);font-size:11px;color:var(--muted);">Loading real cryo-EM &amp; X-ray molecular machines…</div>
 </div>
 
 <!-- Top Bar -->
@@ -248,16 +291,26 @@
     <div class="brand-dot"></div>
     <div>
       <div class="brand-title">MoleScope</div>
-      <div class="brand-sub" id="prov-sub">PDB 7K00 · 1.98 Å Cryo-EM</div>
+      <div class="brand-sub" id="prov-sub">Loading…</div>
     </div>
   </div>
-  <div class="bookmarks">
-    <button class="bm-btn active" data-bm="overview"><kbd>1</kbd>70S Overview</button>
-    <button class="bm-btn" data-bm="asite"><kbd>2</kbd>A-Site Decoding</button>
-    <button class="bm-btn" data-bm="ptc"><kbd>3</kbd>PTC Active Site</button>
-    <button class="bm-btn" data-bm="tunnel"><kbd>4</kbd>Exit Tunnel Slice</button>
-    <button class="bm-btn" data-bm="array"><kbd>5</kbd>Instanced Array</button>
+  <div class="scene-switch">
+    <button class="sc-btn active" data-scene="replisome">DNA Replisome (1T7P+6N7V)</button>
+    <button class="sc-btn" data-scene="ribosome">70S Ribosome (7K00)</button>
   </div>
+  <div class="bookmarks" id="bookmark-bar"></div>
+</div>
+
+<!-- AGTC Live Sequence Bar (Replisome mode) -->
+<div class="agtc-bar" id="agtc-bar">
+  <span class="nt-badge nt-A">A dATP</span>
+  <span class="nt-badge nt-T">T dTTP</span>
+  <span class="nt-badge nt-G">G dGTP</span>
+  <span class="nt-badge nt-C">C dCTP</span>
+  <span style="color:#64748b;">|</span>
+  <span class="seq-tape" id="seq-tape">...</span>
+  <span style="color:#64748b;">|</span>
+  <span id="seq-status" style="color:var(--accent2);">Seeking dNTP…</span>
 </div>
 
 <!-- Right Controls Panel -->
@@ -275,7 +328,7 @@
 
   <div class="divider"></div>
 
-  <div class="section">
+  <div class="section" id="sec-ribo-geom" style="display:none;">
     <div class="sec-title">Geometry &amp; Instancing</div>
     <div class="pill-grid">
       <button class="chip active" id="btn-shell">SAS Shell (28.4k)</button>
@@ -286,9 +339,8 @@
       <button class="chip" data-copies="8">8× Array</button>
       <button class="chip" data-copies="27">27× Array</button>
     </div>
+    <div class="divider"></div>
   </div>
-
-  <div class="divider"></div>
 
   <div class="section">
     <div class="sec-title"><span>Cutaway Plane</span><span class="slider-val" id="val-cut">OFF</span></div>
@@ -301,7 +353,7 @@
       <input type="range" id="sl-cut" min="-150" max="150" step="1" value="0" />
     </div>
     <div class="pill-grid three">
-      <button class="chip active" data-cutaxis="tunnel">Tunnel</button>
+      <button class="chip active" data-cutaxis="tunnel">Axis</button>
       <button class="chip" data-cutaxis="view">Camera</button>
       <button class="chip" data-cutaxis="y">Y-Axis</button>
     </div>
@@ -310,14 +362,18 @@
   <div class="divider"></div>
 
   <div class="section">
-    <div class="sec-title">Articulation &amp; Ligands</div>
+    <div class="sec-title">Dynamics &amp; Solution</div>
     <div class="toggle-row">
-      <span>30S Intersubunit Ratchet</span>
+      <span id="lbl-motion">Replisome Harmony</span>
       <div class="switch on" id="sw-ratchet"></div>
     </div>
     <div class="toggle-row">
-      <span>Diffusing Ligands (240)</span>
+      <span id="lbl-ligands">Free AGTC in Solution</span>
       <div class="switch on" id="sw-ligands"></div>
+    </div>
+    <div class="slider-row" id="row-speed">
+      <div class="slider-head"><span>Synthesis Speed</span><span class="slider-val" id="val-speed">1.0×</span></div>
+      <input type="range" id="sl-speed" min="0.2" max="3.0" step="0.1" value="1.0" />
     </div>
     <div class="toggle-row">
       <span>Active-Site Labels</span>
@@ -334,8 +390,8 @@
       <input type="range" id="sl-ao" min="0" max="1.4" step="0.05" value="0.85" />
     </div>
     <div class="slider-row">
-      <div class="slider-head"><span>Silhouette Ink</span><span class="slider-val" id="val-ink">0.45</span></div>
-      <input type="range" id="sl-ink" min="0" max="1.0" step="0.05" value="0.45" />
+      <div class="slider-head"><span>Silhouette Ink</span><span class="slider-val" id="val-ink">0.42</span></div>
+      <input type="range" id="sl-ink" min="0" max="1.0" step="0.05" value="0.42" />
     </div>
   </div>
 
@@ -343,12 +399,7 @@
 
   <div class="section">
     <div class="sec-title">Subunit Visibility</div>
-    <div class="pill-grid">
-      <button class="chip active" data-dom="0"><span class="swatch" style="background:#388697"></span>50S Large</button>
-      <button class="chip active" data-dom="1"><span class="swatch" style="background:#d97757"></span>30S Body</button>
-      <button class="chip active" data-dom="2"><span class="swatch" style="background:#eab308"></span>30S Head</button>
-      <button class="chip active" data-dom="3"><span class="swatch" style="background:#34d399"></span>tRNA/mRNA</button>
-    </div>
+    <div class="pill-grid" id="dom-grid"></div>
     <div class="toggle-row">
       <span>Active-Site Pocket Only</span>
       <div class="switch" id="sw-pocket"></div>
@@ -361,9 +412,9 @@
   <div class="hud-strip">
     <span class="hud-kv"><b id="hud-fps">--</b> FPS</span>
     <span class="hud-kv">Spheres <b id="hud-spheres">--</b></span>
-    <span class="hud-kv">Effective Atoms <b class="hi" id="hud-eff">--</b></span>
-    <span class="hud-kv">A-Site Encounters <b class="hi" id="hud-enc">0</b></span>
-    <span class="hud-kv" style="color:#64748b;">Drag: Orbit · Shift+Drag/Right: Pan · Scroll: Zoom</span>
+    <span class="hud-kv" id="hud-stat1">Synthesized <b class="hi" id="hud-val1">0 bp</b></span>
+    <span class="hud-kv" id="hud-stat2">Rejected <b id="hud-val2">0</b></span>
+    <span class="hud-kv" style="color:#64748b;">Drag: Orbit · Right/Shift: Pan · Scroll: Zoom</span>
   </div>
   <div style="display:flex;align-items:center;gap:10px;">
     <button class="bench-btn" id="btn-bench">RTX 5080 RT-Core Benchmark</button>
@@ -412,18 +463,12 @@ const v3 = {
   lerp: (a,b,t) => [a[0]+(b[0]-a[0])*t, a[1]+(b[1]-a[1])*t, a[2]+(b[2]-a[2])*t],
 };
 
-function mat4Identity() {
-  const m = new Float32Array(16);
-  m[0]=m[5]=m[10]=m[15]=1;
-  return m;
-}
+function mat4Identity() { const m = new Float32Array(16); m[0]=m[5]=m[10]=m[15]=1; return m; }
+function mat4Translate(t) { const m = mat4Identity(); m[12]=t[0]; m[13]=t[1]; m[14]=t[2]; return m; }
 function mat4Perspective(fovRad, aspect, near, far) {
-  const f = 1.0 / Math.tan(fovRad * 0.5);
-  const nf = 1.0 / (near - far);
+  const f = 1.0 / Math.tan(fovRad * 0.5), nf = 1.0 / (near - far);
   const m = new Float32Array(16);
-  m[0] = f / aspect; m[5] = f;
-  m[10] = (far + near) * nf; m[11] = -1;
-  m[14] = (2 * far * near) * nf;
+  m[0] = f / aspect; m[5] = f; m[10] = (far + near) * nf; m[11] = -1; m[14] = (2 * far * near) * nf;
   return m;
 }
 function mat4LookAt(eye, target, up) {
@@ -431,28 +476,18 @@ function mat4LookAt(eye, target, up) {
   const x = v3.norm(v3.cross(up, z));
   const y = v3.cross(z, x);
   const m = new Float32Array(16);
-  m[0]=x[0]; m[1]=y[0]; m[2]=z[0]; m[3]=0;
-  m[4]=x[1]; m[5]=y[1]; m[6]=z[1]; m[7]=0;
-  m[8]=x[2]; m[9]=y[2]; m[10]=z[2]; m[11]=0;
+  m[0]=x[0]; m[1]=y[0]; m[2]=z[0]; m[4]=x[1]; m[5]=y[1]; m[6]=z[1];
+  m[8]=x[2]; m[9]=y[2]; m[10]=z[2];
   m[12]=-v3.dot(x,eye); m[13]=-v3.dot(y,eye); m[14]=-v3.dot(z,eye); m[15]=1;
   return m;
 }
 function mat4Mul(a, b) {
   const out = new Float32Array(16);
-  for (let c=0; c<4; c++) {
-    for (let r=0; r<4; r++) {
-      out[c*4+r] = a[r]*b[c*4] + a[4+r]*b[c*4+1] + a[8+r]*b[c*4+2] + a[12+r]*b[c*4+3];
-    }
-  }
+  for (let c=0; c<4; c++) for (let r=0; r<4; r++)
+    out[c*4+r] = a[r]*b[c*4] + a[4+r]*b[c*4+1] + a[8+r]*b[c*4+2] + a[12+r]*b[c*4+3];
   return out;
 }
-function mat4Translate(t) {
-  const m = mat4Identity();
-  m[12]=t[0]; m[13]=t[1]; m[14]=t[2];
-  return m;
-}
 function mat4RotAroundPivot(axis, angle, pivot) {
-  // World-space rotation by `angle` about `axis` passing through `pivot`.
   const ax = v3.norm(axis);
   const c = Math.cos(angle), s = Math.sin(angle), k = 1 - c;
   const [x,y,z] = ax;
@@ -461,9 +496,9 @@ function mat4RotAroundPivot(axis, angle, pivot) {
   const r20=k*x*z-s*y, r21=k*y*z+s*x, r22=k*z*z+c;
   const px=pivot[0], py=pivot[1], pz=pivot[2];
   const m = new Float32Array(16);
-  m[0]=r00; m[1]=r10; m[2]=r20; m[3]=0;
-  m[4]=r01; m[5]=r11; m[6]=r21; m[7]=0;
-  m[8]=r02; m[9]=r12; m[10]=r22; m[11]=0;
+  m[0]=r00; m[1]=r10; m[2]=r20;
+  m[4]=r01; m[5]=r11; m[6]=r21;
+  m[8]=r02; m[9]=r12; m[10]=r22;
   m[12]=px - (r00*px + r01*py + r02*pz);
   m[13]=py - (r10*px + r11*py + r12*pz);
   m[14]=pz - (r20*px + r21*py + r22*pz);
@@ -475,22 +510,18 @@ function projectPoint(p, view, proj, w, h) {
   const vy = view[1]*p[0] + view[5]*p[1] + view[9]*p[2] + view[13];
   const vz = view[2]*p[0] + view[6]*p[1] + view[10]*p[2] + view[14];
   if (vz >= -1.0) return null;
-  const cx = proj[0]*vx + proj[8]*vz;
-  const cy = proj[5]*vy + proj[9]*vz;
-  const cw = -vz;
-  const ndcX = cx / cw, ndcY = cy / cw;
+  const ndcX = (proj[0]*vx + proj[8]*vz) / (-vz);
+  const ndcY = (proj[5]*vy + proj[9]*vz) / (-vz);
   if (Math.abs(ndcX) > 1.05 || Math.abs(ndcY) > 1.05) return null;
   return [(ndcX * 0.5 + 0.5) * w, (0.5 - ndcY * 0.5) * h];
 }
 
-/* ===================== WebGL2 Shaders ===================== */
+/* ===================== WebGL2 Shaders (Strict ASCII GLSL ES 3.00) ===================== */
 const GEOM_VS = `#version 300 es
 precision highp float;
 precision highp int;
 
-// Per-vertex quad corner (-1..1)
 layout(location = 0) in vec2 a_corner;
-// Per-instance atom: [x, y, z, radius] + [charge, packed_meta]
 layout(location = 1) in vec4 a_pos_rad;
 layout(location = 2) in vec2 a_charge_meta;
 
@@ -502,26 +533,35 @@ uniform float u_copy_yaw;
 uniform int u_color_mode;
 uniform int u_domain_mask;
 uniform int u_pocket_only;
-uniform int u_is_ligand;
-uniform vec4 u_cut_plane; // xyz = unit normal, w = offset
+uniform int u_is_ligand; // 0 = protein, 1 = ribosome ligand, 2 = atomic DNA / AGTC nucleotide
+uniform vec4 u_cut_plane;
 uniform int u_cut_enabled;
 uniform float u_time;
 uniform float u_breathe;
+uniform int u_scene_kind; // 0 = ribosome, 1 = replisome
 
 out vec3 v_center_view;
 out vec3 v_view_pos;
 out float v_radius;
 out vec3 v_albedo;
 out float v_emissive;
-out vec3 v_world_center;
 
 vec3 paletteSubunit(int dom, int flags) {
   bool isPocket = (flags & 1) != 0;
   bool isReact = (flags & 2) != 0;
-  vec3 base = vec3(0.24, 0.56, 0.64); // 50S slate-teal
-  if (dom == 1) base = vec3(0.84, 0.49, 0.36); // 30S body terracotta
-  else if (dom == 2) base = vec3(0.89, 0.72, 0.28); // 30S head ochre
-  else if (dom == 3) base = vec3(0.25, 0.84, 0.62); // tRNA / mRNA emerald
+  vec3 base;
+  if (u_scene_kind == 1) {
+    // Replisome palette: Pol Palm slate-blue, Pol Fingers warm coral, Helicase rings teal & seafoam
+    base = vec3(0.26, 0.44, 0.68);
+    if (dom == 1) base = vec3(0.90, 0.52, 0.34);
+    else if (dom == 2) base = vec3(0.18, 0.62, 0.64);
+    else if (dom == 3) base = vec3(0.28, 0.72, 0.68);
+  } else {
+    base = vec3(0.24, 0.56, 0.64);
+    if (dom == 1) base = vec3(0.84, 0.49, 0.36);
+    else if (dom == 2) base = vec3(0.89, 0.72, 0.28);
+    else if (dom == 3) base = vec3(0.25, 0.84, 0.62);
+  }
   if (isReact) return mix(base, vec3(1.0, 0.92, 0.55), 0.55);
   if (isPocket) return mix(base, vec3(0.75, 0.94, 1.0), 0.22);
   return base;
@@ -530,8 +570,8 @@ vec3 paletteSubunit(int dom, int flags) {
 vec3 paletteActiveSite(int dom, int flags) {
   bool isPocket = (flags & 1) != 0;
   bool isReact = (flags & 2) != 0;
-  if (isReact) return vec3(1.0, 0.84, 0.25);   // bright gold decoding / PTC
-  if (isPocket) return vec3(0.20, 0.82, 0.96); // luminous cyan exit tunnel & pocket
+  if (isReact) return vec3(1.0, 0.84, 0.25);
+  if (isPocket) return vec3(0.20, 0.82, 0.96);
   return (dom == 0) ? vec3(0.18, 0.23, 0.31) : vec3(0.24, 0.27, 0.34);
 }
 
@@ -542,13 +582,25 @@ vec3 paletteElectro(float q) {
 }
 
 vec3 paletteCPK(int el) {
-  if (el == 1) return vec3(0.28, 0.52, 0.95); // N
-  if (el == 2) return vec3(0.90, 0.28, 0.28); // O
-  if (el == 3) return vec3(0.96, 0.58, 0.18); // P
-  if (el == 4) return vec3(0.92, 0.84, 0.24); // S
-  if (el == 5) return vec3(0.32, 0.92, 0.45); // Mg2+
-  if (el == 6) return vec3(0.68, 0.58, 0.95); // Zn2+
-  return vec3(0.64, 0.69, 0.74);              // C
+  if (el == 1) return vec3(0.28, 0.52, 0.95);
+  if (el == 2) return vec3(0.90, 0.28, 0.28);
+  if (el == 3) return vec3(0.96, 0.58, 0.18);
+  if (el == 4) return vec3(0.92, 0.84, 0.24);
+  if (el == 5) return vec3(0.32, 0.92, 0.45);
+  if (el == 6) return vec3(0.68, 0.58, 0.95);
+  return vec3(0.64, 0.69, 0.74);
+}
+
+vec3 paletteNucleotide(int code) {
+  // 0=A (green), 1=T (coral-red), 2=G (amber-gold), 3=C (cyan)
+  // 4=template backbone (silver), 5=nascent/displaced backbone (periwinkle), 6=triphosphate (orange)
+  if (code == 0) return vec3(0.20, 0.86, 0.44);
+  if (code == 1) return vec3(0.96, 0.28, 0.40);
+  if (code == 2) return vec3(0.98, 0.68, 0.14);
+  if (code == 3) return vec3(0.22, 0.78, 0.98);
+  if (code == 4) return vec3(0.82, 0.86, 0.94);
+  if (code == 5) return vec3(0.66, 0.74, 0.98);
+  return vec3(0.98, 0.54, 0.22);
 }
 
 void main() {
@@ -570,17 +622,19 @@ void main() {
 
   vec3 local_p = a_pos_rad.xyz;
   float rad = a_pos_rad.w;
+  if (rad <= 0.01) {
+    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    return;
+  }
 
   vec3 world_p;
-  if (u_is_ligand == 1) {
+  if (u_is_ligand != 0) {
     world_p = local_p;
   } else {
-    // Smooth long-wavelength 310 K elastic breathing (wavelength ~100 A so bonds stay intact;
-    // peripheral stalks flex more than the stiff catalytic core, matching cryo-EM B-factors).
     vec3 p_flex = local_p;
     if (u_breathe > 0.001) {
       float r_core = length(local_p);
-      float amp = u_breathe * (0.28 + 0.0055 * r_core);
+      float amp = u_breathe * (0.24 + 0.0045 * r_core);
       vec3 phase = local_p * 0.045;
       p_flex.x += sin(u_time * 2.1 + phase.y + phase.z * 0.7) * amp;
       p_flex.y += cos(u_time * 1.85 + phase.z - phase.x * 0.6) * amp;
@@ -595,7 +649,6 @@ void main() {
     world_p = vec3(cy * dom_p.x - sy * dom_p.z, dom_p.y, sy * dom_p.x + cy * dom_p.z) + u_copy_offset;
   }
 
-  // Cull spheres strictly behind cutaway plane
   if (u_cut_enabled == 1 && u_is_ligand == 0) {
     float sd = dot(world_p, u_cut_plane.xyz) - u_cut_plane.w;
     if (sd > rad) {
@@ -610,7 +663,6 @@ void main() {
     return;
   }
 
-  // Perspective-conservative billboard quad expansion
   float dist = length(center_v);
   float sinA = clamp(rad / max(dist, rad + 0.01), 0.0, 0.92);
   float scale = rad / sqrt(max(1.0 - sinA * sinA, 0.05)) * 1.15;
@@ -619,13 +671,18 @@ void main() {
   v_center_view = center_v;
   v_view_pos = quad_v;
   v_radius = rad;
-  v_world_center = world_p;
 
   if (u_is_ligand == 1) {
-    // flags bit 0 = docked/capturing in A-site!
     bool docked = (flags & 1) != 0;
     v_albedo = docked ? vec3(1.0, 0.88, 0.30) : (a_charge_meta.x > 0.0 ? vec3(0.35, 0.92, 0.78) : vec3(0.55, 0.72, 1.0));
     v_emissive = docked ? 0.95 : 0.38;
+  } else if (u_is_ligand == 2) {
+    v_albedo = paletteNucleotide(el);
+    bool flash_ok = (flags & 1) != 0;
+    bool flash_bad = (flags & 2) != 0;
+    if (flash_ok) { v_albedo = mix(v_albedo, vec3(1.0, 0.98, 0.75), 0.5); v_emissive = 0.85; }
+    else if (flash_bad) { v_albedo = vec3(1.0, 0.25, 0.30); v_emissive = 0.80; }
+    else { v_emissive = (el < 4) ? 0.24 : ((el == 6) ? 0.36 : 0.08); }
   } else {
     if (u_color_mode == 0) v_albedo = paletteSubunit(dom, flags);
     else if (u_color_mode == 1) v_albedo = paletteActiveSite(dom, flags);
@@ -648,10 +705,9 @@ in vec3 v_view_pos;
 in float v_radius;
 in vec3 v_albedo;
 in float v_emissive;
-in vec3 v_world_center;
 
 uniform mat4 u_proj;
-uniform vec4 u_cut_plane_view; // xyz = unit normal in view space, w = offset
+uniform vec4 u_cut_plane_view;
 uniform int u_cut_enabled;
 uniform int u_is_ligand;
 
@@ -659,7 +715,6 @@ layout(location = 0) out vec4 out_albedo;
 layout(location = 1) out vec4 out_normal;
 
 void main() {
-  // Exact ray-sphere intersection in view space (ray origin = (0,0,0))
   vec3 rd = normalize(v_view_pos);
   float b = dot(v_center_view, rd);
   vec3 closest = rd * b - v_center_view;
@@ -678,7 +733,6 @@ void main() {
   vec3 albedo = v_albedo;
   float emissive = v_emissive;
 
-  // Solid cutaway cap: if front hit is clipped by plane, intersect plane inside sphere!
   if (u_cut_enabled == 1 && u_is_ligand == 0) {
     float sd_front = dot(hit_p, u_cut_plane_view.xyz) - u_cut_plane_view.w;
     if (sd_front > 0.0) {
@@ -731,7 +785,6 @@ uniform float u_far;
 uniform float u_ao_strength;
 uniform float u_ink_strength;
 
-// Reconstruct view-space position from depth buffer
 vec3 viewPosFromDepth(vec2 uv, float depth) {
   float z_ndc = depth * 2.0 - 1.0;
   float z_view = -(2.0 * u_near * u_far) / (u_far + u_near - z_ndc * (u_far - u_near));
@@ -746,15 +799,12 @@ float linearDepth(float depth) {
   return (2.0 * u_near * u_far) / (u_far + u_near - z_ndc * (u_far - u_near));
 }
 
-// Interleaved gradient noise for clean noise-rotated SSAO
 float ign(vec2 p) {
   return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
 }
 
 void main() {
   float depth = texture(u_depth_tex, v_uv).r;
-
-  // Background: deep scientific radial vignette
   vec2 centered = (v_uv - 0.5) * vec2(u_resolution.x / u_resolution.y, 1.0);
   float r_bg = length(centered);
   vec3 bg = mix(vec3(0.055, 0.088, 0.145), vec3(0.018, 0.028, 0.052), clamp(r_bg * 1.15, 0.0, 1.0));
@@ -772,17 +822,16 @@ void main() {
   vec3 P = viewPosFromDepth(v_uv, depth);
   float lin_z = -P.z;
 
-  // --- 16-tap QuteMol-style Molecular Crevice SSAO ---
   float ao = 1.0;
   if (u_ao_strength > 0.001) {
-    float ao_radius_world = 14.0; // Angstroms - resolves RNA grooves and active-site pockets
+    float ao_radius_world = 14.0; // Angstroms - resolves helical grooves and active-site pockets
     float px_radius = clamp((ao_radius_world * u_proj[1][1] * 0.5 * u_resolution.y) / max(lin_z, 1.0), 4.0, 44.0);
     float angle0 = ign(gl_FragCoord.xy) * 6.2831853;
     float occ = 0.0;
     const int TAPS = 16;
     for (int i = 0; i < TAPS; ++i) {
       float fi = (float(i) + 0.5) / float(TAPS);
-      float ang = angle0 + float(i) * 2.3999632; // golden angle spiral
+      float ang = angle0 + float(i) * 2.3999632;
       float rad_px = px_radius * sqrt(fi);
       vec2 suv = v_uv + (vec2(cos(ang), sin(ang)) * rad_px) / u_resolution;
       if (suv.x < 0.0 || suv.x > 1.0 || suv.y < 0.0 || suv.y > 1.0) continue;
@@ -800,7 +849,6 @@ void main() {
     ao = clamp(1.0 - (occ / float(TAPS)) * 2.35 * u_ao_strength, 0.16, 1.0);
   }
 
-  // --- Illustrative Silhouette Edge Darkening (cellVIEW / Goodsell style) ---
   float ink = 1.0;
   if (u_ink_strength > 0.001) {
     vec2 tx = 1.25 / u_resolution;
@@ -813,10 +861,9 @@ void main() {
     ink = mix(1.0, 0.28, edge * u_ink_strength);
   }
 
-  // --- 3-Point Studio Biological Lighting ---
   vec3 V = normalize(-P);
-  vec3 L1 = normalize(vec3(0.55, 0.72, 0.42));   // warm key
-  vec3 L2 = normalize(vec3(-0.70, -0.25, 0.66)); // cool cyan-slate fill
+  vec3 L1 = normalize(vec3(0.55, 0.72, 0.42));
+  vec3 L2 = normalize(vec3(-0.70, -0.25, 0.66));
   float diff1 = max(dot(N, L1), 0.0);
   float diff2 = max(dot(N, L2), 0.0);
   vec3 H1 = normalize(L1 + V);
@@ -828,28 +875,20 @@ void main() {
   lit += vec3(0.95, 0.98, 1.0) * spec * 0.32;
   lit += vec3(0.38, 0.72, 0.96) * rim * 0.22 * ao;
   lit *= ao * ink;
+  lit += albedo * emissive * 0.74;
 
-  // Active-site & ligand subtle self-illumination
-  lit += albedo * emissive * 0.72;
-
-  // Gentle depth cueing fog
-  float fog = smoothstep(260.0, 1650.0, lin_z);
+  float fog = smoothstep(280.0, 1750.0, lin_z);
   vec3 col = mix(lit, bg, fog * 0.65);
-
-  // Subtle ACES-like filmic tone curve
   col = (col * (2.51 * col + 0.03)) / (col * (2.43 * col + 0.59) + 0.14);
   frag_color = vec4(pow(clamp(col, 0.0, 1.0), vec3(1.0 / 2.15)), 1.0);
 }
 `;
 
-/* ===================== WebGL2 App ===================== */
 function compileShader(gl, type, src) {
   const s = gl.createShader(type);
   gl.shaderSource(s, src);
   gl.compileShader(s);
-  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
-    throw new Error(gl.getShaderInfoLog(s));
-  }
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
   return s;
 }
 function linkProgram(gl, vsSrc, fsSrc) {
@@ -857,12 +896,314 @@ function linkProgram(gl, vsSrc, fsSrc) {
   gl.attachShader(p, compileShader(gl, gl.VERTEX_SHADER, vsSrc));
   gl.attachShader(p, compileShader(gl, gl.FRAGMENT_SHADER, fsSrc));
   gl.linkProgram(p);
-  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
-    throw new Error(gl.getProgramInfoLog(p));
-  }
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
   return p;
 }
 
+/* ===================== Live DNA Replisome + Floating AGTC Engine ===================== */
+const BASE_NAMES = ["A", "T", "G", "C"];
+const BASE_DNTP = ["dATP", "dTTP", "dGTP", "dCTP"];
+const COMPLEMENT = [1, 0, 3, 2]; // A<->T, G<->C
+
+// Realistic biological sequence (fragment of E. coli oriC / T7 gene 10) repeated seamlessly
+const TEMPLATE_STR = "ATGGCTAGCATGACTGGTGGACAGCAAATGGGTACGAATTCGTACGCTAGCTTGGCGTAATCATGGTCATAGCTGTTTCCTGTGTGAAATTGTTATCCGCTCACAATTCCACACAACATACGAGCCGGAAGCATAAAGTGTAAAGCCTGGGGTGCCTAATGAGTGAGCTAACTCACATTAATTGCGTTGCGCTCACTG";
+const TEMPLATE_BASES = Array.from(TEMPLATE_STR).map(ch => BASE_NAMES.indexOf(ch));
+
+function createReplisomeSim() {
+  // 96 bp continuous conveyor spanning x = -188..+140 A (3.4 A / bp, 34.3 deg / bp)
+  const N_BP = 96;
+  const N_FREE = 140; // 140 free multi-atom A/G/T/C nucleotides in solution (4 spheres each!)
+  const N_PPI = 24;   // ejected pyrophosphate (PPi) Leaving groups
+  const MAX_SPHERES = N_BP * 8 + N_FREE * 4 + N_PPI * 2;
+  const buf = new Float32Array(MAX_SPHERES * 6);
+
+  // Free dNTP molecules (equal mix of A, T, G, C floating around the fork)
+  const free = [];
+  for (let i = 0; i < N_FREE; i++) {
+    const base = i % 4;
+    const m = {
+      base,
+      x: 0, y: 0, z: 0,
+      vx: 0, vy: 0, vz: 0,
+      ang: Math.random() * 6.283,
+      vang: (Math.random() - 0.5) * 3.0,
+      state: 0, // 0=free, 1=docking/clamping in 1T7P active site, 2=rejecting flash
+      timer: 0,
+    };
+    respawnFree(m, true);
+    free.push(m);
+  }
+  const ppis = [];
+  for (let i = 0; i < N_PPI; i++) ppis.push({ alive: 0, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0 });
+
+  function respawnFree(m, wide) {
+    // Cluster around the open fork & Replicase active site (-80..+50 A)
+    const r = (wide ? 28 : 42) + Math.random() * 78;
+    const th = Math.random() * 6.28318, ph = Math.acos(2 * Math.random() - 1);
+    m.x = -36 + r * Math.sin(ph) * Math.cos(th) * 1.15;
+    m.y = r * Math.sin(ph) * Math.sin(th);
+    m.z = r * Math.cos(ph);
+    m.vx = (Math.random() - 0.5) * 22;
+    m.vy = (Math.random() - 0.5) * 22;
+    m.vz = (Math.random() - 0.5) * 22;
+    m.state = 0;
+    m.timer = 0;
+  }
+
+  let bpIndex = 0;       // integer base-pairs synthesized so far
+  let scrollFrac = 0.0;  // smooth 0..1 advance after incorporation
+  let advancing = false;
+  let fingersClose = 0.0; // 0 = open, 1 = clamped closed on matching dNTP
+  let activeDock = null;  // currently docking matching nucleotide
+  let rejectedCount = 0;
+  let statusText = "Seeking matching dNTP…";
+  let ppiCursor = 0;
+
+  function templateBaseAt(globalBp) {
+    const idx = ((globalBp % TEMPLATE_BASES.length) + TEMPLATE_BASES.length) % TEMPLATE_BASES.length;
+    return TEMPLATE_BASES[idx];
+  }
+
+  function step(dt, speed, active) {
+    const sDt = dt * speed;
+    const reqTemplate = templateBaseAt(bpIndex);
+    const reqIncoming = COMPLEMENT[reqTemplate];
+
+    if (active) {
+      // Smoothly advance DNA 1 bp after fingers clamp & bond forms
+      if (advancing) {
+        scrollFrac += sDt * 2.8;
+        fingersClose = Math.max(0.0, 1.0 - scrollFrac * 1.5);
+        if (scrollFrac >= 1.0) {
+          scrollFrac = 0.0;
+          advancing = false;
+          bpIndex += 1;
+          fingersClose = 0.0;
+        }
+      } else if (activeDock) {
+        // Pull matched nucleotide smoothly into active site (-46, 0, 0) and clamp Fingers!
+        activeDock.timer += sDt * 3.6;
+        const p = Math.min(1.0, activeDock.timer);
+        const targetPhi = ((bpIndex) * 34.3) * Math.PI / 180;
+        const tx = -46.0;
+        const ty = -Math.cos(targetPhi) * 5.2;
+        const tz = -Math.sin(targetPhi) * 5.2;
+        activeDock.x += (tx - activeDock.x) * Math.min(1.0, sDt * 14.0);
+        activeDock.y += (ty - activeDock.y) * Math.min(1.0, sDt * 14.0);
+        activeDock.z += (tz - activeDock.z) * Math.min(1.0, sDt * 14.0);
+        fingersClose = Math.sin(p * Math.PI * 0.5);
+        statusText = `Matched ${BASE_DNTP[reqIncoming]} (${BASE_NAMES[reqIncoming]}↔${BASE_NAMES[reqTemplate]}) — Fingers Clamping`;
+
+        if (p >= 1.0) {
+          // Eject pyrophosphate (PPi) into solution!
+          const ppi = ppis[ppiCursor++ % N_PPI];
+          ppi.alive = 1.6;
+          ppi.x = -46.0; ppi.y = ty * 1.6; ppi.z = tz * 1.6;
+          const out = v3.norm([Math.random() - 0.5, ty + 1, tz + 1]);
+          ppi.vx = out[0] * 48; ppi.vy = out[1] * 48; ppi.vz = out[2] * 48;
+
+          respawnFree(activeDock, false);
+          activeDock = null;
+          advancing = true;
+          scrollFrac = 0.0;
+        }
+      } else {
+        fingersClose *= Math.exp(-sDt * 6.0);
+        statusText = `Template [${BASE_NAMES[reqTemplate]}] → Seeking ${BASE_DNTP[reqIncoming]} (${BASE_NAMES[reqIncoming]})`;
+      }
+
+      // Step free diffusing A/G/T/C molecules
+      const kick = Math.sqrt(Math.max(sDt, 1e-4)) * 52.0;
+      for (let i = 0; i < N_FREE; i++) {
+        const m = free[i];
+        if (m === activeDock) continue;
+        m.ang += m.vang * sDt;
+
+        if (m.state === 2) {
+          m.timer -= sDt;
+          if (m.timer <= 0) m.state = 0;
+        }
+
+        m.vx = m.vx * 0.89 + (Math.random() - 0.5) * kick;
+        m.vy = m.vy * 0.89 + (Math.random() - 0.5) * kick;
+        m.vz = m.vz * 0.89 + (Math.random() - 0.5) * kick;
+
+        const dx = -46.0 - m.x, dy = -m.y, dz = -m.z;
+        const dA = Math.hypot(dx, dy, dz);
+
+        // Mild electrostatic steering toward active-site mouth (-46, 0, 0)
+        if (dA < 68.0 && dA > 4.0 && m.state === 0) {
+          const pull = (m.base === reqIncoming && !activeDock && !advancing) ? 34.0 / (dA + 6.0) : 14.0 / (dA + 8.0);
+          m.vx += (dx / dA) * pull;
+          m.vy += (dy / dA) * pull;
+          m.vz += (dz / dA) * pull;
+        }
+
+        m.x += m.vx * sDt * 2.1;
+        m.y += m.vy * sDt * 2.1;
+        m.z += m.vz * sDt * 2.1;
+
+        // Active-site encounter check at x = -46 A!
+        if (dA < 17.0 && m.state === 0 && !activeDock && !advancing) {
+          if (m.base === reqIncoming) {
+            m.state = 1;
+            m.timer = 0.0;
+            activeDock = m;
+          } else {
+            // Wrong Watson-Crick base -> steric rejection bounce!
+            m.state = 2;
+            m.timer = 0.45;
+            const out = v3.norm([-dx + 0.1, -dy + 0.2, -dz + 0.1]);
+            m.vx = out[0] * 55; m.vy = out[1] * 55; m.vz = out[2] * 55;
+            rejectedCount += 1;
+          }
+        }
+
+        // Keep free pool inside a 155 A box around the fork
+        const distC = Math.hypot(m.x + 10, m.y, m.z);
+        if (distC > 155.0) {
+          const inv = 148.0 / distC;
+          m.x = -10 + (m.x + 10) * inv; m.y *= inv; m.z *= inv;
+          m.vx *= -0.7; m.vy *= -0.7; m.vz *= -0.7;
+        }
+      }
+
+      // Step ejected pyrophosphates (PPi)
+      for (const p of ppis) {
+        if (p.alive > 0) {
+          p.alive -= sDt;
+          p.x += p.vx * sDt; p.y += p.vy * sDt; p.z += p.vz * sDt;
+        }
+      }
+    }
+
+    // ---- Pack all dynamic DNA + free AGTC + PPi spheres into `buf` ----
+    let outIdx = 0;
+    const emit = (x, y, z, r, elCode, flags) => {
+      if (outIdx >= MAX_SPHERES) return;
+      const o = outIdx * 6;
+      buf[o+0] = x; buf[o+1] = y; buf[o+2] = z; buf[o+3] = r;
+      buf[o+4] = 0.0;
+      buf[o+5] = ((flags & 7) << 3) | ((elCode & 15) << 6);
+      outIdx++;
+    };
+
+    const tNow = performance.now() * 0.001;
+    const xActive = -46.0;
+    const pitchA = 3.4;
+    const twistRad = (34.3 * Math.PI) / 180.0;
+
+    // Draw 96 base pairs indexed relative to current active-site bp (`k = 0` sits right at x = -46 A)
+    // k in [-44 .. +51]:
+    //   k < 0   : newly synthesized dsDNA exiting 1T7P; for x < -112 A (~4-5s after joining) spontaneously unzips!
+    //   k = 0   : active-site template base waiting for matching dNTP
+    //   k > 0   : exposed template between Replicase & Helicase (x in [-46, +58]);
+    //             for x > +58 (inside/ahead of 6N7V Helicase) duplex DNA being split by the rotating ring!
+    for (let k = -44; k <= 51; k++) {
+      const globalBp = bpIndex + k;
+      const x = xActive + (k - scrollFrac) * pitchA;
+      const phi = (globalBp) * twistRad;
+      const c = Math.cos(phi), s = Math.sin(phi);
+      const tBase = templateBaseAt(globalBp);
+      const cBase = COMPLEMENT[tBase];
+
+      // --- 1. Template strand (continuous through BOTH 6N7V Helicase pore & 1T7P Replicase!) ---
+      // Spontaneous downstream unzipping (> ~4s after synthesis, x < -108 A):
+      let meltDown = 0.0;
+      if (x < -108.0) {
+        const u = Math.min(1.0, (-108.0 - x) / 62.0);
+        meltDown = u * u * (3.0 - 2.0 * u); // smooth S-curve unzip!
+      }
+      const breatheY = meltDown * (18.0 + 4.0 * Math.sin(tNow * 2.2 + k * 0.35));
+      const rBack = 9.0;
+      const txB = x, tyB = c * rBack + breatheY, tzB = s * rBack;
+      const isAct = (k === 0) ? 1 : 0;
+      // Phosphate + sugar backbone spheres
+      emit(txB, tyB, tzB, 2.15, 4, 0);
+      emit(x + 1.1, c * 6.8 + breatheY, s * 6.8, 1.85, 4, 0);
+      // Template Base spheres (purines A/G = 2-ring double sphere, pyrimidines T/C = 1-ring)
+      const isPurT = (tBase === 0 || tBase === 2);
+      emit(x, c * 4.2 + breatheY, s * 4.2, 2.05, tBase, isAct);
+      if (isPurT) emit(x, c * 1.9 + breatheY, s * 1.9, 1.90, tBase, isAct);
+
+      // --- 2. Complementary strand (3 distinct biological regions!) ---
+      if (k < 0) {
+        // Newly synthesized strand (joined at 1T7P, then spontaneously unzips ~4s downstream at x < -108 A!)
+        const cyB = -c * rBack - breatheY;
+        const czB = -s * rBack;
+        const freshFlash = (k === -1 && advancing) ? 1 : 0;
+        emit(x, cyB, czB, 2.15, 5, freshFlash);
+        emit(x - 1.1, -c * 6.8 - breatheY, -s * 6.8, 1.85, 5, freshFlash);
+        const isPurC = (cBase === 0 || cBase === 2);
+        emit(x, -c * 4.2 - breatheY, -s * 4.2, 2.05, cBase, freshFlash);
+        if (isPurC) emit(x, -c * 1.9 - breatheY, -s * 1.9, 1.90, cBase, freshFlash);
+      } else if (x > 26.0) {
+        // Upstream duplex being actively split apart by the 6N7V Hexameric Helicase!
+        // x > 86 A: zipped duplex entering helicase. x in [26, 86]: helicase wedges strand outward!
+        let split = 0.0;
+        if (x < 86.0) {
+          const u = Math.min(1.0, (86.0 - x) / 60.0);
+          split = u * u * (3.0 - 2.0 * u);
+        }
+        // Displaced strand peels smoothly up & outside the helicase outer rim (radius ~68 A)
+        const peelY = split * (58.0 + 5.0 * Math.sin(tNow * 2.5 + k * 0.4));
+        const peelZ = split * 26.0;
+        const fadeR = (x < 36.0) ? Math.max(0.0, (x - 26.0) / 10.0) : 1.0;
+        if (fadeR > 0.08) {
+          emit(x, -c * rBack + peelY, -s * rBack + peelZ, 2.15 * fadeR, 5, 0);
+          emit(x, -c * 6.8 + peelY, -s * 6.8 + peelZ, 1.85 * fadeR, 5, 0);
+          const isPurC = (cBase === 0 || cBase === 2);
+          emit(x, -c * 4.2 + peelY, -s * 4.2 + peelZ, 2.05 * fadeR, cBase, 0);
+          if (isPurC) emit(x, -c * 1.9 + peelY, -s * 1.9 + peelZ, 1.90 * fadeR, cBase, 0);
+        }
+      }
+    }
+
+    // --- 3. Free floating A / G / T / C multi-atom nucleotides in solution ---
+    for (let i = 0; i < N_FREE; i++) {
+      const m = free[i];
+      const ca = Math.cos(m.ang), sa = Math.sin(m.ang);
+      const fl = (m.state === 1) ? 1 : ((m.state === 2) ? 2 : 0);
+      // 4-sphere nucleotide cluster: colored base (larger) + deoxyribose sugar + alpha-P + beta/gamma-PPi tail!
+      emit(m.x, m.y, m.z, 2.35, m.base, fl);
+      emit(m.x + ca * 2.8, m.y + sa * 2.8, m.z + 0.6, 1.75, 5, fl);
+      emit(m.x + ca * 5.2, m.y + sa * 5.2, m.z + 1.4, 1.60, 6, fl);
+      emit(m.x + ca * 7.4, m.y + sa * 7.4, m.z + 2.0, 1.45, 6, fl);
+    }
+
+    // --- 4. Ejected pyrophosphate (PPi) dimers ---
+    for (const p of ppis) {
+      if (p.alive > 0) {
+        const s = Math.min(1.0, p.alive);
+        emit(p.x, p.y, p.z, 1.65 * s, 6, 1);
+        emit(p.x + 2.2, p.y + 1.1, p.z, 1.55 * s, 6, 1);
+      }
+    }
+
+    // Build live scrolling sequence tape
+    let tape = "";
+    for (let k = -5; k <= 6; k++) {
+      const ch = BASE_NAMES[templateBaseAt(bpIndex + k)];
+      tape += (k === 0) ? `[${ch}]` : ch;
+    }
+
+    return {
+      count: outIdx,
+      buf,
+      fingersClose,
+      bpIndex,
+      rejectedCount,
+      tape,
+      statusText,
+      reqTemplate,
+      reqIncoming,
+    };
+  }
+
+  return { step, maxSpheres: MAX_SPHERES };
+}
+
+/* ===================== Main WebGL2 Boot ===================== */
 async function boot() {
   const canvas = document.getElementById("glcanvas");
   const gl = canvas.getContext("webgl2", { antialias: false, powerPreference: "high-performance" });
@@ -871,22 +1212,23 @@ async function boot() {
     return;
   }
 
-  // Fetch metadata + 28.4k Shell+Pocket binary buffer immediately
-  const [metaResp, shellResp] = await Promise.all([
+  // Fetch BOTH scenes in parallel (Replisome 1T7P+6N7V + Ribosome 7K00)
+  const [riboMetaR, riboBinR, repMetaR, repBinR] = await Promise.all([
     fetch("/api/meta"),
     fetch("/api/atoms_shell.bin"),
+    fetch("/api/replisome/meta"),
+    fetch("/api/replisome/atoms.bin"),
   ]);
-  const meta = await metaResp.json();
-  const shellBufData = new Float32Array(await shellResp.arrayBuffer());
-  let fullBufData = null;
+  const riboMeta = await riboMetaR.json();
+  const riboShellData = new Float32Array(await riboBinR.arrayBuffer());
+  const repMeta = await repMetaR.json();
+  const repAtomData = new Float32Array(await repBinR.arrayBuffer());
+  let riboFullData = null;
 
-  document.getElementById("prov-sub").textContent =
-    `PDB ${meta.provenance.source_id} · ${meta.provenance.resolution_a.toFixed(2)} Å Cryo-EM · ${meta.provenance.full_atom_count.toLocaleString()} atoms`;
-
-  // Populate Benchmark Modal Table
-  if (meta.benchmark && meta.benchmark.rows) {
+  // Populate Benchmark Modal
+  if (riboMeta.benchmark && riboMeta.benchmark.rows) {
     const tbody = document.querySelector("#bench-table tbody");
-    for (const r of meta.benchmark.rows) {
+    for (const r of riboMeta.benchmark.rows) {
       const b = r.backends;
       const tr = document.createElement("tr");
       const effStr = r.effective_full_atoms >= 1e9
@@ -910,12 +1252,11 @@ async function boot() {
   const geomProg = linkProgram(gl, GEOM_VS, GEOM_FS);
   const postProg = linkProgram(gl, POST_VS, POST_FS);
 
-  // Shared billboard quad VBO
   const quadVBO = gl.createBuffer();
   gl.bindBuffer(gl.ARRAY_BUFFER, quadVBO);
   gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, -1,1, 1,1]), gl.STATIC_DRAW);
 
-  function makeAtomVAO(floatData) {
+  function makeAtomVAO(floatData, dynamic = false) {
     const vao = gl.createVertexArray();
     gl.bindVertexArray(vao);
     gl.bindBuffer(gl.ARRAY_BUFFER, quadVBO);
@@ -924,8 +1265,7 @@ async function boot() {
 
     const vbo = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
-    gl.bufferData(gl.ARRAY_BUFFER, floatData, gl.STATIC_DRAW);
-    // Stride = 6 floats (24 bytes)
+    gl.bufferData(gl.ARRAY_BUFFER, floatData, dynamic ? gl.DYNAMIC_DRAW : gl.STATIC_DRAW);
     gl.enableVertexAttribArray(1);
     gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 24, 0);
     gl.vertexAttribDivisor(1, 1);
@@ -936,76 +1276,46 @@ async function boot() {
     return { vao, vbo, count: floatData.length / 6 };
   }
 
-  const shellMesh = makeAtomVAO(shellBufData);
-  let fullMesh = null;
+  const riboShellMesh = makeAtomVAO(riboShellData);
+  let riboFullMesh = null;
+  const repMesh = makeAtomVAO(repAtomData);
 
-  // Dynamic diffusing ligands (240 ternary complexes / substrates)
+  // Replisome dynamic DNA + AGTC buffer
+  const repSim = createReplisomeSim();
+  const repDynMesh = makeAtomVAO(new Float32Array(repSim.maxSpheres * 6), true);
+
+  // Ribosome diffusing ligands (240)
   const N_LIG = 240;
   const ligFloat = new Float32Array(N_LIG * 6);
   const ligVel = new Float32Array(N_LIG * 3);
-  const ligState = new Uint8Array(N_LIG); // 0 = free, 1 = docked in A-site
+  const ligState = new Uint8Array(N_LIG);
   const ligTimer = new Float32Array(N_LIG);
-  const aSite = meta.landmarks.a_site;
-  const ptc = meta.landmarks.ptc;
-  const tunnelAxis = v3.norm(meta.landmarks.exit_tunnel_axis);
+  const aSite = riboMeta.landmarks.a_site;
+  const ptc = riboMeta.landmarks.ptc;
+  const tunnelAxis = v3.norm(riboMeta.landmarks.exit_tunnel_axis);
+  const tunnelCutN = v3.norm(v3.cross(v3.sub(aSite, ptc), tunnelAxis));
 
-  function resetLigand(i) {
-    // Spawn in a shell 110..210 Å around ribosome or near A-site corridor
-    let x, y, z;
-    if (i % 3 === 0) {
-      // Biased near the decoding-center entry funnel for lively visible encounters
-      const th = Math.random() * 6.28318, ph = Math.acos(2 * Math.random() - 1);
-      const r = 35 + Math.random() * 75;
-      x = aSite[0] + r * Math.sin(ph) * Math.cos(th);
-      y = aSite[1] + r * Math.sin(ph) * Math.sin(th);
-      z = aSite[2] + r * Math.cos(ph);
-    } else {
-      const th = Math.random() * 6.28318, ph = Math.acos(2 * Math.random() - 1);
-      const r = 135 + Math.random() * 95;
-      x = r * Math.sin(ph) * Math.cos(th);
-      y = r * Math.sin(ph) * Math.sin(th);
-      z = r * Math.cos(ph);
-    }
-    ligFloat[i*6+0] = x;
-    ligFloat[i*6+1] = y;
-    ligFloat[i*6+2] = z;
-    ligFloat[i*6+3] = (i % 4 === 0) ? 4.2 : 3.0; // ternary complex / GTP radius (Å)
+  for (let i = 0; i < N_LIG; i++) {
+    const th = Math.random() * 6.28318, ph = Math.acos(2 * Math.random() - 1);
+    const r = (i % 3 === 0) ? (35 + Math.random() * 75) : (135 + Math.random() * 95);
+    const base = (i % 3 === 0) ? aSite : [0,0,0];
+    ligFloat[i*6+0] = base[0] + r * Math.sin(ph) * Math.cos(th);
+    ligFloat[i*6+1] = base[1] + r * Math.sin(ph) * Math.sin(th);
+    ligFloat[i*6+2] = base[2] + r * Math.cos(ph);
+    ligFloat[i*6+3] = (i % 4 === 0) ? 4.2 : 3.0;
     ligFloat[i*6+4] = (i % 2 === 0) ? 1.0 : -1.0;
-    ligFloat[i*6+5] = 0;
     ligVel[i*3+0] = (Math.random() - 0.5) * 18;
     ligVel[i*3+1] = (Math.random() - 0.5) * 18;
     ligVel[i*3+2] = (Math.random() - 0.5) * 18;
-    ligState[i] = 0;
-    ligTimer[i] = 0;
   }
-  for (let i = 0; i < N_LIG; i++) resetLigand(i);
-
-  const ligVAO = gl.createVertexArray();
-  gl.bindVertexArray(ligVAO);
-  gl.bindBuffer(gl.ARRAY_BUFFER, quadVBO);
-  gl.enableVertexAttribArray(0);
-  gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
-  const ligVBO = gl.createBuffer();
-  gl.bindBuffer(gl.ARRAY_BUFFER, ligVBO);
-  gl.bufferData(gl.ARRAY_BUFFER, ligFloat, gl.DYNAMIC_DRAW);
-  gl.enableVertexAttribArray(1);
-  gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 24, 0);
-  gl.vertexAttribDivisor(1, 1);
-  gl.enableVertexAttribArray(2);
-  gl.vertexAttribPointer(2, 2, gl.FLOAT, false, 24, 16);
-  gl.vertexAttribDivisor(2, 1);
-  gl.bindVertexArray(null);
-
+  const riboLigMesh = makeAtomVAO(ligFloat, true);
   const postVAO = gl.createVertexArray();
 
-  // Deferred G-Buffer FBO (RGBA8 albedo + RGBA8 normal + DEPTH_COMPONENT24)
+  // Deferred G-Buffer FBO
   let fbo = null, texAlbedo = null, texNormal = null, texDepth = null, fbW = 0, fbH = 0;
   function ensureFBO(w, h) {
     if (fbW === w && fbH === h && fbo) return;
-    if (fbo) {
-      gl.deleteFramebuffer(fbo); gl.deleteTexture(texAlbedo);
-      gl.deleteTexture(texNormal); gl.deleteTexture(texDepth);
-    }
+    if (fbo) { gl.deleteFramebuffer(fbo); gl.deleteTexture(texAlbedo); gl.deleteTexture(texNormal); gl.deleteTexture(texDepth); }
     fbW = w; fbH = h;
     const makeTex = (internalFmt, fmt, type) => {
       const t = gl.createTexture();
@@ -1029,7 +1339,6 @@ async function boot() {
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   }
 
-  // Uniform locations
   const gLoc = (n) => gl.getUniformLocation(geomProg, n);
   const pLoc = (n) => gl.getUniformLocation(postProg, n);
   const GU = {
@@ -1040,8 +1349,8 @@ async function boot() {
     colorMode: gLoc("u_color_mode"), domMask: gLoc("u_domain_mask"),
     pocketOnly: gLoc("u_pocket_only"), isLigand: gLoc("u_is_ligand"),
     cutPlane: gLoc("u_cut_plane"), cutPlaneView: gLoc("u_cut_plane_view"),
-    cutEnabled: gLoc("u_cut_enabled"),
-    time: gLoc("u_time"), breathe: gLoc("u_breathe"),
+    cutEnabled: gLoc("u_cut_enabled"), time: gLoc("u_time"),
+    breathe: gLoc("u_breathe"), sceneKind: gLoc("u_scene_kind"),
   };
   const PU = {
     albedo: pLoc("u_albedo_tex"), normal: pLoc("u_normal_tex"), depth: pLoc("u_depth_tex"),
@@ -1050,8 +1359,9 @@ async function boot() {
     ao: pLoc("u_ao_strength"), ink: pLoc("u_ink_strength"),
   };
 
-  /* ===================== State & Orbit Camera ===================== */
+  /* ===================== State & Camera ===================== */
   const state = {
+    scene: "replisome", // "replisome" | "ribosome"
     colorMode: 0,
     useFull: false,
     copies: 1,
@@ -1064,57 +1374,57 @@ async function boot() {
     pocketOnly: false,
     domainMask: 0xF,
     aoStrength: 0.85,
-    inkStrength: 0.45,
+    inkStrength: 0.42,
+    speed: 1.0,
     encounters: 0,
   };
 
   const cam = {
-    yaw: 0.55, pitch: 0.22, dist: 375, target: [0, 0, 0],
-    tYaw: 0.55, tPitch: 0.22, tDist: 375, tTarget: [0, 0, 0],
+    yaw: 0.25, pitch: 0.24, dist: 330, target: [0, 8, 0],
+    tYaw: 0.25, tPitch: 0.24, tDist: 330, tTarget: [0, 8, 0],
     fov: (42 * Math.PI) / 180,
     near: 2.0, far: 4500.0,
   };
 
-  // Precompute cutaway plane perpendicular to (aSite - ptc) x exit_tunnel so slicing exposes both!
-  const tunnelCutN = v3.norm(v3.cross(v3.sub(aSite, ptc), tunnelAxis));
-
-  const BOOKMARKS = {
-    overview: () => {
-      cam.tTarget = [0, 0, 0]; cam.tDist = 375; cam.tYaw = 0.55; cam.tPitch = 0.22;
-      setCut(false, 0); setCopies(1);
-    },
-    asite: () => {
-      cam.tTarget = [...aSite]; cam.tDist = 115; cam.tYaw = 0.92; cam.tPitch = 0.15;
-      setCut(false, 0); setCopies(1); setColorMode(1);
-    },
-    ptc: () => {
-      cam.tTarget = [...ptc]; cam.tDist = 120; cam.tYaw = -0.75; cam.tPitch = 0.18;
-      setCut(true, Math.round(v3.dot(ptc, tunnelCutN) + 8)); setCopies(1); setColorMode(1);
-    },
-    tunnel: () => {
-      const mid = v3.add(ptc, v3.scale(tunnelAxis, 30));
-      cam.tTarget = mid; cam.tDist = 235; cam.tYaw = 1.95; cam.tPitch = 0.12;
-      state.cutAxis = "tunnel";
-      syncCutAxisUI();
-      setCut(true, Math.round(v3.dot(mid, tunnelCutN) + 2));
-      setCopies(1); setColorMode(0);
-    },
-    array: () => {
-      cam.tTarget = [0, 0, 0]; cam.tDist = 920; cam.tYaw = 0.65; cam.tPitch = 0.36;
-      setCut(false, 0); setCopies(27); setColorMode(0);
-    },
+  const SCENE_BOOKMARKS = {
+    replisome: [
+      { id: "overview", label: "Replisome Harmony", fn: () => { cam.tTarget = [2, 8, 0]; cam.tDist = 330; cam.tYaw = 0.25; cam.tPitch = 0.24; setCut(false, 0); } },
+      { id: "pol", label: "Replicase Active Site", fn: () => { cam.tTarget = [-46, 0, 0]; cam.tDist = 115; cam.tYaw = 0.42; cam.tPitch = 0.16; setCut(true, 10); } },
+      { id: "hel", label: "Helicase Fork", fn: () => { cam.tTarget = [62, 10, 0]; cam.tDist = 150; cam.tYaw = -0.58; cam.tPitch = 0.22; setCut(false, 0); } },
+      { id: "slice", label: "Pore Cutaway", fn: () => { cam.tTarget = [4, 4, 0]; cam.tDist = 250; cam.tYaw = 0.05; cam.tPitch = 0.12; state.cutAxis = "tunnel"; syncCutAxisUI(); setCut(true, 6); } },
+      { id: "unzip", label: "Downstream Unzip", fn: () => { cam.tTarget = [-135, 0, 0]; cam.tDist = 165; cam.tYaw = 0.32; cam.tPitch = 0.20; setCut(false, 0); } },
+    ],
+    ribosome: [
+      { id: "overview", label: "70S Overview", fn: () => { cam.tTarget = [0, 0, 0]; cam.tDist = 375; cam.tYaw = 0.55; cam.tPitch = 0.22; setCut(false, 0); setCopies(1); } },
+      { id: "asite", label: "A-Site Decoding", fn: () => { cam.tTarget = [...aSite]; cam.tDist = 115; cam.tYaw = 0.92; cam.tPitch = 0.15; setCut(false, 0); setCopies(1); setColorMode(1); } },
+      { id: "ptc", label: "PTC Active Site", fn: () => { cam.tTarget = [...ptc]; cam.tDist = 120; cam.tYaw = -0.75; cam.tPitch = 0.18; setCut(true, Math.round(v3.dot(ptc, tunnelCutN) + 8)); setCopies(1); setColorMode(1); } },
+      { id: "tunnel", label: "Exit Tunnel Slice", fn: () => { const mid = v3.add(ptc, v3.scale(tunnelAxis, 30)); cam.tTarget = mid; cam.tDist = 235; cam.tYaw = 1.95; cam.tPitch = 0.12; state.cutAxis = "tunnel"; syncCutAxisUI(); setCut(true, Math.round(v3.dot(mid, tunnelCutN) + 2)); setCopies(1); setColorMode(0); } },
+      { id: "array", label: "Instanced Array", fn: () => { cam.tTarget = [0, 0, 0]; cam.tDist = 920; cam.tYaw = 0.65; cam.tPitch = 0.36; setCut(false, 0); setCopies(27); setColorMode(0); } },
+    ],
   };
 
-  /* ===================== UI Bindings ===================== */
+  const SCENE_DOMAINS = {
+    replisome: [
+      { id: 0, label: "Pol Palm/Clamp", color: "#4270ad" },
+      { id: 1, label: "Pol Fingers", color: "#e68457" },
+      { id: 2, label: "Helicase A/C/E", color: "#2e9ea3" },
+      { id: 3, label: "Helicase B/D/F", color: "#47b8ad" },
+    ],
+    ribosome: [
+      { id: 0, label: "50S Large", color: "#388697" },
+      { id: 1, label: "30S Body", color: "#d97757" },
+      { id: 2, label: "30S Head", color: "#eab308" },
+      { id: 3, label: "tRNA/mRNA", color: "#34d399" },
+    ],
+  };
+
   function setColorMode(m) {
     state.colorMode = m;
-    document.querySelectorAll("[data-color]").forEach(el =>
-      el.classList.toggle("active", Number(el.dataset.color) === m));
+    document.querySelectorAll("[data-color]").forEach(el => el.classList.toggle("active", Number(el.dataset.color) === m));
   }
   function setCopies(c) {
     state.copies = c;
-    document.querySelectorAll("[data-copies]").forEach(el =>
-      el.classList.toggle("active", Number(el.dataset.copies) === c));
+    document.querySelectorAll("[data-copies]").forEach(el => el.classList.toggle("active", Number(el.dataset.copies) === c));
   }
   function setCut(on, d) {
     state.cutEnabled = on;
@@ -1127,29 +1437,73 @@ async function boot() {
     document.getElementById("val-cut").textContent = on ? "ACTIVE" : "OFF";
   }
   function syncCutAxisUI() {
-    document.querySelectorAll("[data-cutaxis]").forEach(el =>
-      el.classList.toggle("active", el.dataset.cutaxis === state.cutAxis));
+    document.querySelectorAll("[data-cutaxis]").forEach(el => el.classList.toggle("active", el.dataset.cutaxis === state.cutAxis));
   }
 
-  document.querySelectorAll(".bm-btn").forEach(btn => {
-    btn.addEventListener("click", () => {
-      document.querySelectorAll(".bm-btn").forEach(b => b.classList.remove("active"));
-      btn.classList.add("active");
-      BOOKMARKS[btn.dataset.bm]();
+  function applyScene(sceneName) {
+    state.scene = sceneName;
+    state.domainMask = 0xF;
+    state.pocketOnly = false;
+    document.getElementById("sw-pocket").classList.remove("on");
+    document.querySelectorAll(".sc-btn").forEach(b => b.classList.toggle("active", b.dataset.scene === sceneName));
+
+    const isRep = sceneName === "replisome";
+    document.getElementById("agtc-bar").style.display = isRep ? "flex" : "none";
+    document.getElementById("sec-ribo-geom").style.display = isRep ? "none" : "flex";
+    document.getElementById("row-speed").style.display = isRep ? "flex" : "none";
+    document.getElementById("lbl-motion").textContent = isRep ? "Replisome Harmony" : "30S Intersubunit Ratchet";
+    document.getElementById("lbl-ligands").textContent = isRep ? "Free AGTC & B-DNA" : "Diffusing Ligands (240)";
+
+    if (isRep) {
+      document.getElementById("prov-sub").textContent =
+        `PDB 1T7P (2.2 Å Pol) + 6N7V (3.8 Å Helicase) · ${repMeta.provenance.full_atom_count.toLocaleString()} protein atoms`;
+    } else {
+      document.getElementById("prov-sub").textContent =
+        `PDB ${riboMeta.provenance.source_id} · ${riboMeta.provenance.resolution_a.toFixed(2)} Å Cryo-EM · ${riboMeta.provenance.full_atom_count.toLocaleString()} atoms`;
+    }
+
+    // Rebuild bookmark buttons
+    const bmBar = document.getElementById("bookmark-bar");
+    bmBar.innerHTML = "";
+    SCENE_BOOKMARKS[sceneName].forEach((bm, idx) => {
+      const btn = document.createElement("button");
+      btn.className = "bm-btn" + (idx === 0 ? " active" : "");
+      btn.innerHTML = `<kbd>${idx + 1}</kbd>${bm.label}`;
+      btn.addEventListener("click", () => {
+        bmBar.querySelectorAll(".bm-btn").forEach(b => b.classList.remove("active"));
+        btn.classList.add("active");
+        bm.fn();
+      });
+      bmBar.appendChild(btn);
     });
-  });
+
+    // Rebuild domain visibility chips
+    const dGrid = document.getElementById("dom-grid");
+    dGrid.innerHTML = "";
+    SCENE_DOMAINS[sceneName].forEach((d) => {
+      const btn = document.createElement("button");
+      btn.className = "chip active";
+      btn.innerHTML = `<span class="swatch" style="background:${d.color}"></span>${d.label}`;
+      btn.addEventListener("click", () => {
+        const bit = 1 << d.id;
+        state.domainMask ^= bit;
+        btn.classList.toggle("active", (state.domainMask & bit) !== 0);
+      });
+      dGrid.appendChild(btn);
+    });
+
+    setColorMode(0);
+    SCENE_BOOKMARKS[sceneName][0].fn();
+  }
+
+  document.querySelectorAll(".sc-btn").forEach(btn =>
+    btn.addEventListener("click", () => applyScene(btn.dataset.scene)));
   document.querySelectorAll("[data-color]").forEach(btn =>
     btn.addEventListener("click", () => setColorMode(Number(btn.dataset.color))));
   document.querySelectorAll("[data-copies]").forEach(btn =>
     btn.addEventListener("click", () => setCopies(Number(btn.dataset.copies))));
   document.querySelectorAll("[data-cutaxis]").forEach(btn =>
     btn.addEventListener("click", () => { state.cutAxis = btn.dataset.cutaxis; syncCutAxisUI(); }));
-  document.querySelectorAll("[data-dom]").forEach(btn =>
-    btn.addEventListener("click", () => {
-      const bit = 1 << Number(btn.dataset.dom);
-      state.domainMask ^= bit;
-      btn.classList.toggle("active", (state.domainMask & bit) !== 0);
-    }));
 
   document.getElementById("btn-shell").addEventListener("click", () => {
     state.useFull = false;
@@ -1158,11 +1512,11 @@ async function boot() {
   });
   document.getElementById("btn-full").addEventListener("click", async () => {
     const btn = document.getElementById("btn-full");
-    if (!fullMesh) {
+    if (!riboFullMesh) {
       btn.textContent = "Loading 142k…";
       const r = await fetch("/api/atoms_full.bin");
-      fullBufData = new Float32Array(await r.arrayBuffer());
-      fullMesh = makeAtomVAO(fullBufData);
+      riboFullData = new Float32Array(await r.arrayBuffer());
+      riboFullMesh = makeAtomVAO(riboFullData);
       btn.textContent = "Full Atoms (142k)";
     }
     state.useFull = true;
@@ -1196,6 +1550,10 @@ async function boot() {
     state.inkStrength = Number(e.target.value);
     document.getElementById("val-ink").textContent = state.inkStrength.toFixed(2);
   });
+  document.getElementById("sl-speed").addEventListener("input", (e) => {
+    state.speed = Number(e.target.value);
+    document.getElementById("val-speed").textContent = `${state.speed.toFixed(1)}×`;
+  });
 
   const modal = document.getElementById("bench-modal");
   document.getElementById("btn-bench").addEventListener("click", () => modal.classList.add("open"));
@@ -1203,15 +1561,16 @@ async function boot() {
   modal.addEventListener("click", (e) => { if (e.target === modal) modal.classList.remove("open"); });
 
   window.addEventListener("keydown", (e) => {
-    if (e.key === "1") document.querySelector('[data-bm="overview"]').click();
-    else if (e.key === "2") document.querySelector('[data-bm="asite"]').click();
-    else if (e.key === "3") document.querySelector('[data-bm="ptc"]').click();
-    else if (e.key === "4") document.querySelector('[data-bm="tunnel"]').click();
-    else if (e.key === "5") document.querySelector('[data-bm="array"]').click();
-    else if (e.key === "Escape") modal.classList.remove("open");
+    const n = Number(e.key);
+    if (n >= 1 && n <= 5) {
+      const btns = document.querySelectorAll("#bookmark-bar .bm-btn");
+      if (btns[n - 1]) btns[n - 1].click();
+    } else if (e.key === "Escape") {
+      modal.classList.remove("open");
+    }
   });
 
-  // Pointer orbit / pan / zoom
+  // Pointer Orbit / Pan / Zoom
   let dragMode = null, lastX = 0, lastY = 0;
   canvas.addEventListener("contextmenu", (e) => e.preventDefault());
   canvas.addEventListener("pointerdown", (e) => {
@@ -1239,133 +1598,92 @@ async function boot() {
     cam.tDist = Math.max(35, Math.min(2200, cam.tDist * Math.exp(e.deltaY * 0.0012)));
   }, { passive: false });
 
-  // Landmark floating DOM elements
+  // Floating Landmark Labels (reused per scene)
   const labelsDiv = document.getElementById("labels");
-  const lmASite = document.createElement("div");
-  lmASite.className = "lm-tag"; lmASite.textContent = "A-Site Decoding (16S A1492)";
-  const lmPTC = document.createElement("div");
-  lmPTC.className = "lm-tag ptc"; lmPTC.textContent = "PTC (23S A2451)";
-  labelsDiv.appendChild(lmASite); labelsDiv.appendChild(lmPTC);
+  const lm1 = document.createElement("div"); lm1.className = "lm-tag";
+  const lm2 = document.createElement("div"); lm2.className = "lm-tag gold";
+  const lm3 = document.createElement("div"); lm3.className = "lm-tag mint";
+  labelsDiv.appendChild(lm1); labelsDiv.appendChild(lm2); labelsDiv.appendChild(lm3);
 
-  // Precompute instanced array offsets (1x, 8x, 27x)
   function getCopyTransforms(count) {
     if (count === 1) return [{ off: [0,0,0], yaw: 0 }];
-    const n = Math.round(Math.cbrt(count));
-    const sp = 330;
-    const out = [];
-    const half = (n - 1) * 0.5;
+    const n = Math.round(Math.cbrt(count)), sp = 330, out = [], half = (n - 1) * 0.5;
     let idx = 0;
     for (let z=0; z<n; z++) for (let y=0; y<n; y++) for (let x=0; x<n; x++) {
-      out.push({
-        off: [(x-half)*sp, (y-half)*sp, (z-half)*sp],
-        yaw: ((idx * 1.61803) % 1) * 6.28318,
-      });
+      out.push({ off: [(x-half)*sp, (y-half)*sp, (z-half)*sp], yaw: ((idx * 1.61803) % 1) * 6.28318 });
       idx++;
     }
     return out;
   }
 
-  // Step diffusing ligands (overdamped Brownian + electrostatic A-site steering + steric shell bounce)
-  function stepLigands(dt) {
+  function stepRiboLigands(dt) {
     const noise = Math.sqrt(dt) * 42.0;
     for (let i = 0; i < N_LIG; i++) {
       const b = i * 6;
       if (ligState[i] === 1) {
-        // Brief visible accommodation/proofreading dwell in the A-site pocket
         ligTimer[i] -= dt;
         ligFloat[b+0] += (Math.random() - 0.5) * 0.35;
         ligFloat[b+1] += (Math.random() - 0.5) * 0.35;
         ligFloat[b+2] += (Math.random() - 0.5) * 0.35;
         if (ligTimer[i] <= 0) {
-          ligState[i] = 0;
-          ligFloat[b+5] = 0;
-          // Eject outward after turnover/proofreading rejection
+          ligState[i] = 0; ligFloat[b+5] = 0;
           const out = v3.norm([ligFloat[b+0] - aSite[0] + 1, ligFloat[b+1] - aSite[1], ligFloat[b+2] - aSite[2]]);
-          ligFloat[b+0] = aSite[0] + out[0] * 38;
-          ligFloat[b+1] = aSite[1] + out[1] * 38;
-          ligFloat[b+2] = aSite[2] + out[2] * 38;
+          ligFloat[b+0] = aSite[0] + out[0] * 38; ligFloat[b+1] = aSite[1] + out[1] * 38; ligFloat[b+2] = aSite[2] + out[2] * 38;
         }
         continue;
       }
-
       let x = ligFloat[b+0], y = ligFloat[b+1], z = ligFloat[b+2];
-      // Brownian kick + mild drift
       ligVel[i*3+0] = ligVel[i*3+0] * 0.88 + (Math.random() - 0.5) * noise;
       ligVel[i*3+1] = ligVel[i*3+1] * 0.88 + (Math.random() - 0.5) * noise;
       ligVel[i*3+2] = ligVel[i*3+2] * 0.88 + (Math.random() - 0.5) * noise;
-
-      // Electrostatic funnel toward A-site when within 75 Å
       const dxA = aSite[0] - x, dyA = aSite[1] - y, dzA = aSite[2] - z;
       const dA = Math.hypot(dxA, dyA, dzA);
       if (dA < 75.0 && dA > 4.0) {
         const pull = 18.0 / (dA + 8.0);
-        ligVel[i*3+0] += (dxA / dA) * pull;
-        ligVel[i*3+1] += (dyA / dA) * pull;
-        ligVel[i*3+2] += (dzA / dA) * pull;
+        ligVel[i*3+0] += (dxA / dA) * pull; ligVel[i*3+1] += (dyA / dA) * pull; ligVel[i*3+2] += (dzA / dA) * pull;
       }
-
-      x += ligVel[i*3+0] * dt * 2.2;
-      y += ligVel[i*3+1] * dt * 2.2;
-      z += ligVel[i*3+2] * dt * 2.2;
-
-      // Capture in real 7K00 A-site decoding pocket!
-      if (dA < 13.0) {
-        ligState[i] = 1;
-        ligTimer[i] = 0.9 + Math.random() * 1.1;
-        ligFloat[b+5] = (1 << 3); // bit 0 of flags = docked glow
-        state.encounters += 1;
-      }
-
-      // Soft outer cytoplasmic box boundary (235 Å radius)
+      x += ligVel[i*3+0] * dt * 2.2; y += ligVel[i*3+1] * dt * 2.2; z += ligVel[i*3+2] * dt * 2.2;
+      if (dA < 13.0) { ligState[i] = 1; ligTimer[i] = 0.9 + Math.random() * 1.1; ligFloat[b+5] = (1 << 3); state.encounters++; }
       const r0 = Math.hypot(x, y, z);
       if (r0 > 235.0) {
-        const inv = 230.0 / r0;
-        x *= inv; y *= inv; z *= inv;
+        const inv = 230.0 / r0; x *= inv; y *= inv; z *= inv;
         ligVel[i*3+0] *= -0.7; ligVel[i*3+1] *= -0.7; ligVel[i*3+2] *= -0.7;
       }
       ligFloat[b+0] = x; ligFloat[b+1] = y; ligFloat[b+2] = z;
     }
-    gl.bindBuffer(gl.ARRAY_BUFFER, ligVBO);
+    gl.bindBuffer(gl.ARRAY_BUFFER, riboLigMesh.vbo);
     gl.bufferSubData(gl.ARRAY_BUFFER, 0, ligFloat);
   }
 
-  // Calibrated dynamic scale bar in nm / Å
   function updateScaleBar(proj, h) {
-    // Pixels per Å at target plane `cam.dist`
     const pxPerA = (proj[5] * 0.5 * h) / cam.dist;
-    const candidates = [5, 10, 20, 50, 100, 200, 500, 1000]; // Å
+    const candidates = [5, 10, 20, 50, 100, 200, 500, 1000];
     let bestA = 50;
-    for (const a of candidates) {
-      const px = a * pxPerA;
-      if (px >= 48 && px <= 135) { bestA = a; break; }
-    }
+    for (const a of candidates) { const px = a * pxPerA; if (px >= 48 && px <= 135) { bestA = a; break; } }
     const px = Math.max(24, Math.min(160, bestA * pxPerA));
     document.getElementById("scale-line").style.width = `${px.toFixed(0)}px`;
     document.getElementById("scale-label").textContent = bestA >= 10 ? `${bestA / 10} nm` : `${bestA} Å`;
   }
 
-  // Hide loader
+  // Start on the new DNA Replisome Harmony scene!
+  applyScene("replisome");
   document.getElementById("loader").classList.add("done");
 
-  /* ===================== Render Loop ===================== */
   let lastT = performance.now();
   let fpsAccum = 0, fpsFrames = 0;
+  let lastRepOut = null;
 
   function frame(now) {
     requestAnimationFrame(frame);
     const dt = Math.min(0.05, (now - lastT) * 0.001);
     lastT = now;
 
-    // Resize canvas & G-Buffer
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const w = Math.max(1, Math.floor(window.innerWidth * dpr));
     const h = Math.max(1, Math.floor(window.innerHeight * dpr));
-    if (canvas.width !== w || canvas.height !== h) {
-      canvas.width = w; canvas.height = h;
-    }
+    if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
     ensureFBO(w, h);
 
-    // Smooth camera damping
     const k = 1.0 - Math.exp(-dt * 10.0);
     cam.yaw += (cam.tYaw - cam.yaw) * k;
     cam.pitch += (cam.tPitch - cam.pitch) * k;
@@ -1379,34 +1697,70 @@ async function boot() {
     ];
     const view = mat4LookAt(eye, cam.target, [0, 1, 0]);
     const proj = mat4Perspective(cam.fov, w / h, cam.near, cam.far);
-
-    // Hierarchical, clash-free 7K00 kinematics derived from real B3 & h28 atomic contacts:
-    // Center-of-mass angular momentum conservation (I_30S / I_tot ~ 0.30):
-    //   50S (containing PTC) counter-ratchets +30% while 30S_body ratchets -70% -> identical -6 deg relative motion!
-    //   30S_head composes +5 deg h28 neck swivel as a child of 30S_body.
     const tSec = now * 0.001;
-    const u = state.ratchet ? (0.5 - 0.5 * Math.cos(tSec * 1.1)) : 0.0;
-    const uHead = state.ratchet ? (0.5 - 0.5 * Math.cos(tSec * 1.1 - 0.35)) : 0.0;
-    const doms = meta.domains;
-    const kin = meta.kinematics;
+    const isRep = state.scene === "replisome";
 
-    const sep50 = v3.scale(kin.axis_ratchet, -u * kin.ratchet_sep_a * 0.30);
-    const delta50 = mat4Mul(mat4Translate(sep50), mat4RotAroundPivot(kin.axis_ratchet, -u * kin.ratchet_rad * 0.30, kin.pivot_b3));
-    const m0 = mat4Mul(delta50, mat4Translate(doms[0].origin));
+    // Build domain transforms for active scene
+    let m0, m1, m2, m3;
+    let l1Pt = null, l2Pt = null, l3Pt = null;
 
-    const sep30 = v3.scale(kin.axis_ratchet, u * kin.ratchet_sep_a * 0.70);
-    const bodyDelta = mat4Mul(mat4Translate(sep30), mat4RotAroundPivot(kin.axis_ratchet, u * kin.ratchet_rad * 0.70, kin.pivot_b3));
-    const m1 = mat4Mul(bodyDelta, mat4Translate(doms[1].origin));
+    if (isRep) {
+      lastRepOut = repSim.step(dt, state.speed, state.ratchet);
+      gl.bindBuffer(gl.ARRAY_BUFFER, repDynMesh.vbo);
+      gl.bufferSubData(gl.ARRAY_BUFFER, 0, lastRepOut.buf.subarray(0, lastRepOut.count * 6));
 
-    const headLocalSwivel = mat4RotAroundPivot(kin.axis_neck, uHead * kin.head_swivel_rad, kin.pivot_neck);
-    const m2 = mat4Mul(bodyDelta, mat4Mul(headLocalSwivel, mat4Translate(doms[2].origin)));
+      const doms = repMeta.domains;
+      const kin = repMeta.kinematics;
+      // 1T7P Palm/Clamp: subtle thermal recoil
+      m0 = mat4Translate(doms[0].origin);
+      // 1T7P Fingers: physically swings closed (~14 deg) around h-hinge when matching AGTC docks!
+      const fAng = lastRepOut.fingersClose * 0.24;
+      const fRot = mat4RotAroundPivot(kin.fingers_axis, fAng, kin.fingers_pivot);
+      m1 = mat4Mul(fRot, mat4Translate(doms[1].origin));
+      // 6N7V Hexameric Helicase: continuous hand-over-hand spiral rotation around +X DNA pore!
+      const helSpin = state.ratchet ? (tSec * 0.85 * state.speed) : 0.0;
+      const pumpA = state.ratchet ? Math.sin(tSec * 4.2 * state.speed) * 1.4 : 0.0;
+      const pumpB = -pumpA;
+      const hRotA = mat4Mul(mat4Translate([pumpA, 0, 0]), mat4RotAroundPivot([1, 0, 0], helSpin, kin.helicase_center));
+      const hRotB = mat4Mul(mat4Translate([pumpB, 0, 0]), mat4RotAroundPivot([1, 0, 0], helSpin, kin.helicase_center));
+      m2 = mat4Mul(hRotA, mat4Translate(doms[2].origin));
+      m3 = mat4Mul(hRotB, mat4Translate(doms[3].origin));
 
-    const cleftSep = v3.scale(kin.axis_ratchet, u * kin.ratchet_sep_a * 0.15);
-    const trnaDelta = mat4Mul(mat4Translate(cleftSep), mat4RotAroundPivot(kin.axis_ratchet, u * kin.ratchet_rad * 0.15, kin.pivot_b3));
-    const m3 = mat4Mul(trnaDelta, mat4Translate(doms[3].origin));
+      l1Pt = [-46, 26, 0]; l2Pt = [62, 48, 0]; l3Pt = [-138, 22, 0];
+      lm1.textContent = "DNA Replicase (1T7P · Fingers Clamp)";
+      lm2.textContent = "DNA Helicase (6N7V · Splits Duplex)";
+      lm3.textContent = "Spontaneous Unzip (~4s post-join)";
+    } else {
+      const u = state.ratchet ? (0.5 - 0.5 * Math.cos(tSec * 1.1)) : 0.0;
+      const uHead = state.ratchet ? (0.5 - 0.5 * Math.cos(tSec * 1.1 - 0.35)) : 0.0;
+      const doms = riboMeta.domains;
+      const kin = riboMeta.kinematics;
+
+      const sep50 = v3.scale(kin.axis_ratchet, -u * kin.ratchet_sep_a * 0.30);
+      const delta50 = mat4Mul(mat4Translate(sep50), mat4RotAroundPivot(kin.axis_ratchet, -u * kin.ratchet_rad * 0.30, kin.pivot_b3));
+      m0 = mat4Mul(delta50, mat4Translate(doms[0].origin));
+
+      const sep30 = v3.scale(kin.axis_ratchet, u * kin.ratchet_sep_a * 0.70);
+      const bodyDelta = mat4Mul(mat4Translate(sep30), mat4RotAroundPivot(kin.axis_ratchet, u * kin.ratchet_rad * 0.70, kin.pivot_b3));
+      m1 = mat4Mul(bodyDelta, mat4Translate(doms[1].origin));
+
+      const headLocalSwivel = mat4RotAroundPivot(kin.axis_neck, uHead * kin.head_swivel_rad, kin.pivot_neck);
+      m2 = mat4Mul(bodyDelta, mat4Mul(headLocalSwivel, mat4Translate(doms[2].origin)));
+
+      const cleftSep = v3.scale(kin.axis_ratchet, u * kin.ratchet_sep_a * 0.15);
+      const trnaDelta = mat4Mul(mat4Translate(cleftSep), mat4RotAroundPivot(kin.axis_ratchet, u * kin.ratchet_rad * 0.15, kin.pivot_b3));
+      m3 = mat4Mul(trnaDelta, mat4Translate(doms[3].origin));
+
+      const mulPt = (M, p) => [M[0]*p[0]+M[4]*p[1]+M[8]*p[2]+M[12], M[1]*p[0]+M[5]*p[1]+M[9]*p[2]+M[13], M[2]*p[0]+M[6]*p[1]+M[10]*p[2]+M[14]];
+      l1Pt = mulPt(bodyDelta, aSite); l2Pt = mulPt(delta50, ptc); l3Pt = null;
+      lm1.textContent = "A-Site Decoding (16S A1492)";
+      lm2.textContent = "PTC (23S A2451)";
+
+      if (state.showLigands && state.copies === 1) stepRiboLigands(dt);
+    }
 
     // Cutaway plane in world & view space
-    let cutN = tunnelCutN;
+    let cutN = isRep ? [0, 0, 1] : tunnelCutN;
     if (state.cutAxis === "view") cutN = v3.norm(v3.sub(eye, cam.target));
     else if (state.cutAxis === "y") cutN = [0, 1, 0];
     const cutPointW = v3.scale(cutN, state.cutOffset);
@@ -1422,16 +1776,11 @@ async function boot() {
     ];
     const cutDV = v3.dot(cutNV, cutPV);
 
-    if (state.showLigands && state.copies === 1) stepLigands(dt);
-
     /* --- PASS 1: G-Buffer Analytic Sphere Impostors --- */
     gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
     gl.viewport(0, 0, w, h);
-    gl.enable(gl.DEPTH_TEST);
-    gl.depthFunc(gl.LESS);
-    gl.depthMask(true);
-    gl.clearColor(0, 0, 0, 0);
-    gl.clearDepth(1.0);
+    gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LESS); gl.depthMask(true);
+    gl.clearColor(0, 0, 0, 0); gl.clearDepth(1.0);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
 
     gl.useProgram(geomProg);
@@ -1449,24 +1798,41 @@ async function boot() {
     gl.uniform1i(GU.cutEnabled, state.cutEnabled ? 1 : 0);
     gl.uniform1f(GU.time, tSec);
     gl.uniform1f(GU.breathe, state.ratchet ? 1.0 : 0.0);
+    gl.uniform1i(GU.sceneKind, isRep ? 1 : 0);
 
-    const activeMesh = (state.useFull && fullMesh) ? fullMesh : shellMesh;
-    const copies = getCopyTransforms(state.copies);
+    let renderedCount = 0;
+    if (isRep) {
+      gl.uniform1i(GU.isLigand, 0);
+      gl.uniform3f(GU.copyOff, 0, 0, 0); gl.uniform1f(GU.copyYaw, 0);
+      gl.bindVertexArray(repMesh.vao);
+      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, repMesh.count);
+      renderedCount += repMesh.count;
 
-    gl.uniform1i(GU.isLigand, 0);
-    gl.bindVertexArray(activeMesh.vao);
-    for (const cp of copies) {
-      gl.uniform3f(GU.copyOff, cp.off[0], cp.off[1], cp.off[2]);
-      gl.uniform1f(GU.copyYaw, cp.yaw);
-      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, activeMesh.count);
-    }
+      if (state.showLigands && lastRepOut) {
+        gl.uniform1i(GU.isLigand, 2);
+        gl.bindVertexArray(repDynMesh.vao);
+        gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, lastRepOut.count);
+        renderedCount += lastRepOut.count;
+      }
+    } else {
+      const activeMesh = (state.useFull && riboFullMesh) ? riboFullMesh : riboShellMesh;
+      const copies = getCopyTransforms(state.copies);
+      gl.uniform1i(GU.isLigand, 0);
+      gl.bindVertexArray(activeMesh.vao);
+      for (const cp of copies) {
+        gl.uniform3f(GU.copyOff, cp.off[0], cp.off[1], cp.off[2]);
+        gl.uniform1f(GU.copyYaw, cp.yaw);
+        gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, activeMesh.count);
+      }
+      renderedCount += activeMesh.count * copies.length;
 
-    if (state.showLigands && state.copies === 1) {
-      gl.uniform1i(GU.isLigand, 1);
-      gl.uniform3f(GU.copyOff, 0, 0, 0);
-      gl.uniform1f(GU.copyYaw, 0);
-      gl.bindVertexArray(ligVAO);
-      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, N_LIG);
+      if (state.showLigands && state.copies === 1) {
+        gl.uniform1i(GU.isLigand, 1);
+        gl.uniform3f(GU.copyOff, 0, 0, 0); gl.uniform1f(GU.copyYaw, 0);
+        gl.bindVertexArray(riboLigMesh.vao);
+        gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, N_LIG);
+        renderedCount += N_LIG;
+      }
     }
 
     /* --- PASS 2: Deferred QuteMol SSAO + Silhouette + Studio Lighting --- */
@@ -1475,57 +1841,46 @@ async function boot() {
     gl.disable(gl.DEPTH_TEST);
     gl.useProgram(postProg);
 
-    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, texAlbedo);
-    gl.uniform1i(PU.albedo, 0);
-    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, texNormal);
-    gl.uniform1i(PU.normal, 1);
-    gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, texDepth);
-    gl.uniform1i(PU.depth, 2);
-
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, texAlbedo); gl.uniform1i(PU.albedo, 0);
+    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, texNormal); gl.uniform1i(PU.normal, 1);
+    gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, texDepth);  gl.uniform1i(PU.depth, 2);
     gl.uniform2f(PU.res, w, h);
     gl.uniformMatrix4fv(PU.proj, false, proj);
-    gl.uniform1f(PU.near, cam.near);
-    gl.uniform1f(PU.far, cam.far);
-    gl.uniform1f(PU.ao, state.aoStrength);
-    gl.uniform1f(PU.ink, state.inkStrength);
+    gl.uniform1f(PU.near, cam.near); gl.uniform1f(PU.far, cam.far);
+    gl.uniform1f(PU.ao, state.aoStrength); gl.uniform1f(PU.ink, state.inkStrength);
 
     gl.bindVertexArray(postVAO);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
 
-    // Unbind G-buffer textures after Pass 2 to avoid strict WebGL2 feedback-loop warnings on next frame
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, null);
     gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, null);
     gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, null);
 
-    // Update projected 3D landmark tags (tracked with live 30S / 50S motion)
-    if (state.showLabels && state.copies === 1) {
-      const mulPt = (M, p) => [
-        M[0]*p[0] + M[4]*p[1] + M[8]*p[2] + M[12],
-        M[1]*p[0] + M[5]*p[1] + M[9]*p[2] + M[13],
-        M[2]*p[0] + M[6]*p[1] + M[10]*p[2] + M[14],
-      ];
-      const pA = projectPoint(mulPt(bodyDelta, aSite), view, proj, window.innerWidth, window.innerHeight);
-      const pP = projectPoint(mulPt(delta50, ptc), view, proj, window.innerWidth, window.innerHeight);
-      if (pA) { lmASite.style.display = "block"; lmASite.style.left = pA[0]+"px"; lmASite.style.top = pA[1]+"px"; }
-      else lmASite.style.display = "none";
-      if (pP) { lmPTC.style.display = "block"; lmPTC.style.left = pP[0]+"px"; lmPTC.style.top = pP[1]+"px"; }
-      else lmPTC.style.display = "none";
-    } else {
-      lmASite.style.display = "none";
-      lmPTC.style.display = "none";
-    }
-
+    // Update 3D Labels
+    const placeTag = (el, pt) => {
+      if (!state.showLabels || !pt || (!isRep && state.copies > 1)) { el.style.display = "none"; return; }
+      const p = projectPoint(pt, view, proj, window.innerWidth, window.innerHeight);
+      if (p) { el.style.display = "block"; el.style.left = p[0]+"px"; el.style.top = p[1]+"px"; }
+      else el.style.display = "none";
+    };
+    placeTag(lm1, l1Pt); placeTag(lm2, l2Pt); placeTag(lm3, l3Pt);
     updateScaleBar(proj, window.innerHeight);
 
-    // Update FPS & telemetry every 250ms
+    // Telemetry
     fpsAccum += dt; fpsFrames++;
-    if (fpsAccum >= 0.25) {
+    if (fpsAccum >= 0.2) {
       document.getElementById("hud-fps").textContent = Math.round(fpsFrames / fpsAccum);
-      const rendered = activeMesh.count * copies.length + (state.showLigands && state.copies === 1 ? N_LIG : 0);
-      const eff = meta.provenance.full_atom_count * copies.length;
-      document.getElementById("hud-spheres").textContent = rendered.toLocaleString();
-      document.getElementById("hud-eff").textContent = eff >= 1e6 ? (eff / 1e6).toFixed(2) + "M" : eff.toLocaleString();
-      document.getElementById("hud-enc").textContent = state.encounters.toLocaleString();
+      document.getElementById("hud-spheres").textContent = renderedCount.toLocaleString();
+      if (isRep && lastRepOut) {
+        document.getElementById("hud-stat1").innerHTML = `Synthesized <b class="hi">${lastRepOut.bpIndex} bp</b>`;
+        document.getElementById("hud-stat2").innerHTML = `Mismatches Rejected <b>${lastRepOut.rejectedCount}</b>`;
+        document.getElementById("seq-tape").innerHTML = lastRepOut.tape.replace(/\[(.)\]/, '<span class="seq-cur">$1</span>');
+        document.getElementById("seq-status").textContent = lastRepOut.statusText;
+      } else {
+        const eff = riboMeta.provenance.full_atom_count * state.copies;
+        document.getElementById("hud-stat1").innerHTML = `Effective Atoms <b class="hi">${eff >= 1e6 ? (eff/1e6).toFixed(2)+"M" : eff.toLocaleString()}</b>`;
+        document.getElementById("hud-stat2").innerHTML = `A-Site Encounters <b class="hi">${state.encounters}</b>`;
+      }
       fpsAccum = 0; fpsFrames = 0;
     }
   }
