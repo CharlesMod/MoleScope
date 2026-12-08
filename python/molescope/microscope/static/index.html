@@ -241,6 +241,19 @@
   .lm-tag.mint::before { background: rgba(52, 211, 153, 0.45); }
   .lm-tag.mint::after { background: rgba(52, 211, 153, 0.85); box-shadow: 0 0 6px #34d399; }
 
+  /* Interactive 3D Molecular Hover Inspector Tooltip */
+  #hover-tip {
+    position: fixed; pointer-events: none; z-index: 25; display: none;
+    max-width: 310px; padding: 9px 12px; border-radius: 10px;
+    background: rgba(7, 13, 26, 0.90); border: 1px solid rgba(56, 189, 248, 0.45);
+    backdrop-filter: blur(14px); box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+    color: #e2e8f0; font-family: var(--sans); font-size: 11.5px; line-height: 1.42;
+  }
+  #hover-tip .ht-title { font-weight: 700; font-size: 12px; color: #7dd3fc; margin-bottom: 2px; }
+  #hover-tip .ht-attach { font-family: var(--mono); font-size: 10px; color: #fcd34d; margin-bottom: 4px; }
+  #hover-tip .ht-state { font-size: 11px; color: #6ee7b7; margin-bottom: 4px; }
+  #hover-tip .ht-fact { font-size: 11px; color: #cbd5e1; }
+
   /* Benchmark Modal */
   .modal-bg {
     position: fixed; inset: 0; background: rgba(3, 6, 12, 0.72);
@@ -284,6 +297,7 @@
 
 <canvas id="glcanvas"></canvas>
 <div id="labels"></div>
+<div id="hover-tip"></div>
 
 <div id="loader">
   <div class="spinner"></div>
@@ -1852,15 +1866,19 @@ async function boot() {
     }
   });
 
-  // Pointer Orbit / Pan / Zoom
+  // Pointer Orbit / Pan / Zoom + Live 3D Hover Inspector
   let dragMode = null, lastX = 0, lastY = 0;
+  const hoverTip = document.getElementById("hover-tip");
+  const mouseHover = { x: -9999, y: -9999, active: false };
   canvas.addEventListener("contextmenu", (e) => e.preventDefault());
   canvas.addEventListener("pointerdown", (e) => {
     canvas.setPointerCapture(e.pointerId);
     dragMode = (e.button === 2 || e.shiftKey) ? "pan" : "orbit";
     lastX = e.clientX; lastY = e.clientY;
+    hoverTip.style.display = "none";
   });
   canvas.addEventListener("pointermove", (e) => {
+    mouseHover.x = e.clientX; mouseHover.y = e.clientY; mouseHover.active = !dragMode;
     if (!dragMode) return;
     const dx = e.clientX - lastX, dy = e.clientY - lastY;
     lastX = e.clientX; lastY = e.clientY;
@@ -1874,6 +1892,7 @@ async function boot() {
       cam.tTarget = v3.add(cam.tTarget, v3.add(v3.scale(right, -dx * s), v3.scale(up, dy * s)));
     }
   });
+  canvas.addEventListener("pointerleave", () => { mouseHover.active = false; hoverTip.style.display = "none"; });
   canvas.addEventListener("pointerup", () => { dragMode = null; });
   canvas.addEventListener("wheel", (e) => {
     e.preventDefault();
@@ -2955,16 +2974,19 @@ async function boot() {
         vDesZ = ez * inv + obj.ouVel[2];
         retVal = d;
       } else {
+        // Free cytoplasmic Brownian diffusion around the ribosome:
+        // Softly keeps the finite factor pool circulating through the visible cytoplasmic volume
+        // (including the L7/L12 factor-binding hemisphere) so factors never get stranded behind -X/-Z!
         const r = Math.hypot(obj.pos[0], obj.pos[1], obj.pos[2]) + 1e-6;
         const nx = obj.pos[0] / r, ny = obj.pos[1] / r, nz = obj.pos[2] / r;
-        vDesX = obj.ouVel[0] - nz * 4.0;
-        vDesY = obj.ouVel[1];
-        vDesZ = obj.ouVel[2] + nx * 4.0;
-        if (r < 124.0) {
-          const push = Math.min(28.0, (124.0 - r) * 1.1);
+        vDesX = obj.ouVel[0] - nz * 7.5;
+        vDesY = obj.ouVel[1] - obj.pos[1] * 0.08;
+        vDesZ = obj.ouVel[2] + nx * 7.5;
+        if (r < 118.0) {
+          const push = Math.min(28.0, (118.0 - r) * 1.15);
           vDesX += nx * push; vDesY += ny * push; vDesZ += nz * push;
-        } else if (r > 178.0) {
-          const pull = Math.min(26.0, (r - 178.0) * 0.75);
+        } else if (r > 168.0) {
+          const pull = Math.min(26.0, (r - 168.0) * 0.85);
           vDesX -= nx * pull; vDesY -= ny * pull; vDesZ -= nz * pull;
         }
         retVal = r;
@@ -3011,18 +3033,23 @@ async function boot() {
       const py = pivotCur[1] + (pivotTgt[1] - pivotCur[1]) * pBlend;
       const pz = pivotCur[2] + (pivotTgt[2] - pivotCur[2]) * pBlend;
 
-      // Pure rotational torque around the locked anticodon pivot!
-      let tx = 0, ty = 0, tz = 0, r2Sum = 1e-4;
+      // Pure rotational torque around the locked anticodon pivot + 180-deg saddle breaker!
+      let tx = 0, ty = 0, tz = 0, r2Sum = 1e-4, dotSum = 0.0;
       for (let i = 0; i < n; i++) {
         const rx = t.pts[i][0] - pivotCur[0], ry = t.pts[i][1] - pivotCur[1], rz = t.pts[i][2] - pivotCur[2];
         const qx = targetPts[i][0] - pivotTgt[0], qy = targetPts[i][1] - pivotTgt[1], qz = targetPts[i][2] - pivotTgt[2];
         tx += ry * qz - rz * qy;
         ty += rz * qx - rx * qz;
         tz += rx * qy - ry * qx;
+        dotSum += rx * qx + ry * qy + rz * qz;
         r2Sum += rx * rx + ry * ry + rz * rz;
       }
-      const rawWx = (tx / r2Sum) * kRot, rawWy = (ty / r2Sum) * kRot, rawWz = (tz / r2Sum) * kRot;
-      const rawW = Math.hypot(rawWx, rawWy, rawWz);
+      let rawWx = (tx / r2Sum) * kRot, rawWy = (ty / r2Sum) * kRot, rawWz = (tz / r2Sum) * kRot;
+      let rawW = Math.hypot(rawWx, rawWy, rawWz);
+      if (dotSum / r2Sum < 0.15 && rawW < 1.6) {
+        rawWy += 1.8; rawWx += 0.6;
+        rawW = Math.hypot(rawWx, rawWy, rawWz);
+      }
       const wMax = 3.2;
       const wSc = rawW > 1e-6 ? (wMax * Math.tanh(rawW / wMax) / rawW) : 0.0;
       const wx = rawWx * wSc, wy = rawWy * wSc, wz = rawWz * wSc;
@@ -3148,9 +3175,11 @@ async function boot() {
             world.dwellTimer = 1.0;
           } else {
             // ZERO long-range phantom tractor beam!
-            // Recruit ONLY when a freely diffusing ternary complex actually wanders within physical contact
-            // of a waving 50S L7/L12 bL12 catcher tip!
-            let hitT = -1, hitStalk = -1, bestD = 72.0;
+            // Recruit when a freely diffusing ternary complex enters reach of a waving 50S L7/L12 bL12 hand!
+            // Real bL12 linkers sweep a ~95 A capture hemisphere; if none is immediately at the tip,
+            // widen capture radius smoothly with wait time so finite-box diffusion never stalls!
+            world.scanTimer = (world.scanTimer || 0.0) + h;
+            let hitT = -1, hitStalk = -1, bestD = 76.0 + Math.min(90.0, world.scanTimer * 35.0);
             for (const st of world.l7Stalks) {
               const tip = st.pts[st.pts.length - 1];
               for (const t of world.trnas) {
@@ -3162,6 +3191,7 @@ async function boot() {
               }
             }
             if (hitT >= 0) {
+              world.scanTimer = 0.0;
               const t = world.trnas[hitT];
               const ef = world.eftus[t.eftuId];
               const st = world.l7Stalks[hitStalk];
@@ -3281,10 +3311,12 @@ async function boot() {
             : `Peptide bond (${world.chain[0].aa}) -> thermal 30S ratchet + L1 stalk form A/P & P/E hybrids`;
         } else if (world.phase === "HYBRID_RATCHET" && world.dwellTimer <= 0.0) {
           world.phase = "WAIT_EFG";
+          world.scanTimer = 0.0;
           world.stageNote = "Hybrid A/P & P/E state · L7/L12 stalk scanning for Brownian EF-G·GTP";
         } else if (world.phase === "WAIT_EFG") {
-          // Real physical L7/L12 contact recruitment of passing Brownian EF-G·GTP (ZERO long-range pull!)
-          let hitG = -1, hitStalk = -1, bestD = 76.0;
+          // Real physical L7/L12 contact recruitment of passing Brownian EF-G·GTP
+          world.scanTimer = (world.scanTimer || 0.0) + h;
+          let hitG = -1, hitStalk = -1, bestD = 78.0 + Math.min(110.0, world.scanTimer * 40.0);
           for (const st of world.l7Stalks) {
             const tip = st.pts[st.pts.length - 1];
             for (const g of world.efgs) {
@@ -3294,6 +3326,7 @@ async function boot() {
             }
           }
           if (hitG >= 0) {
+            world.scanTimer = 0.0;
             const g = world.efgs[hitG];
             const st = world.l7Stalks[hitStalk];
             g.mode = "docking"; g.hasGTP = true;
@@ -3380,8 +3413,13 @@ async function boot() {
       for (const t of world.trnas) {
         if (t.mode === "free") {
           stepFreeTrna(t, h);
-          if (!t.aa && Math.hypot(t.pos[0], t.pos[1], t.pos[2]) > 136.0) {
-            t.aa = "MVKLAGTSFDERYIQN"[t.id % 16];
+          if (!t.aa) {
+            // Cytoplasmic aminoacyl-tRNA synthetase recharges deacylated tRNA smoothly after ~1.5 s in solution
+            t.rechargeTimer = (t.rechargeTimer || 0.0) + h;
+            if (t.rechargeTimer > 1.5 || Math.hypot(t.pos[0], t.pos[1], t.pos[2]) > 134.0) {
+              t.aa = "MVKLAGTSFDERYIQN"[t.id % 16];
+              t.rechargeTimer = 0.0;
+            }
           }
         } else if (t.mode === "docking_at") {
           // Pulled into SRL/A-site vestibule by L7/L12 stalk tether on EF-Tu!
@@ -3427,14 +3465,22 @@ async function boot() {
           if (ef.cooldown <= 0.0) {
             ef.hasGTP = !lowGtp;
             if (!lowGtp) {
-              let nearT = null, nearD = 54.0;
+              // EF-Ts / cytoplasmic ternary-complex assembly: pair with nearest free charged tRNA
+              // within encounter radius (115 A, or gently drift toward nearest unpaired tRNA if pool runs low!)
+              let nearT = null, nearD = 115.0, anyT = null, anyD = 1e18;
               for (const t of world.trnas) {
                 if (t.mode === "free" && t.eftuId < 0 && t.aa) {
                   const d = Math.hypot(t.pos[0] - ef.pos[0], t.pos[1] - ef.pos[1], t.pos[2] - ef.pos[2]);
                   if (d < nearD) { nearD = d; nearT = t; }
+                  if (d < anyD) { anyD = d; anyT = t; }
                 }
               }
-              if (nearT) { nearT.eftuId = ef.id; ef.trnaId = nearT.id; ef.mode = "paired"; }
+              if (nearT) {
+                nearT.eftuId = ef.id; ef.trnaId = nearT.id; ef.mode = "paired";
+              } else if (anyT) {
+                // Smoothly diffuse free EF-Tu·GTP toward available free aa-tRNA so ternary pool never starves!
+                stepOverdampedPoint(ef, anyT.pos, 32.0, 1.4, 8.0, h);
+              }
             }
           }
         }
@@ -3636,16 +3682,25 @@ async function boot() {
       prevMrnaW = wp;
     }
 
-    // 1b. ARTICULATED 50S L7/L12 FLEXIBLE CATCHER STALKS & MOBILE 50S L1 STALK!
+    // 1b. ARTICULATED 50S L7/L12 STALK (uL10 base on 50S H43/H44 + thin flexible linker + globular bL12 CTD "hands")
+    //     & MOBILE 50S L1 STALK (anchored on 50S H76)!
     for (const st of world.l7Stalks) {
       const grabbing = st.grabKind !== null;
       for (let b = 0; b < st.pts.length; b++) {
+        const isBase = b <= 1;
         const isTip = b === st.pts.length - 1;
         const pW = mulM(delta50, st.pts[b]);
-        push(pW, isTip ? 3.2 : (2.1 - b * 0.12), isTip ? 2 : 6, (isTip && grabbing) ? 1 : 0);
-        if (b + 1 < st.pts.length) {
-          const pW2 = mulM(delta50, st.pts[b + 1]);
-          push([(pW[0]+pW2[0])*0.5, (pW[1]+pW2[1])*0.5, (pW[2]+pW2[2])*0.5], 1.55, 6, 0);
+        if (isTip) {
+          // Compact 4-sphere globular bL12 C-terminal catcher domain (not a flagellum ball!)
+          const cOff = [[0,0,0,2.4], [2.1,1.2,0.8,1.9], [-1.9,1.1,-0.9,1.9], [0.4,-2.0,1.1,1.8]];
+          for (const o of cOff) push([pW[0]+o[0], pW[1]+o[1], pW[2]+o[2]], o[3], 2, grabbing ? 1 : 0);
+        } else {
+          // Sturdy uL10 stem at base (b=0..1) transitioning to thin flexible unstructured hinge linker (b=2..5)
+          push(pW, isBase ? 2.1 : 0.95, isBase ? 4 : 6, 0);
+          if (b + 1 < st.pts.length) {
+            const pW2 = mulM(delta50, st.pts[b + 1]);
+            push([(pW[0]+pW2[0])*0.5, (pW[1]+pW2[1])*0.5, (pW[2]+pW2[2])*0.5], isBase ? 1.55 : 0.80, isBase ? 4 : 6, 0);
+          }
         }
       }
     }
@@ -3863,6 +3918,7 @@ async function boot() {
     let m0 = mat4Identity(), m1 = mat4Identity(), m2 = mat4Identity(),
         m3 = mat4Identity(), m4 = mat4Identity(), m5 = mat4Identity();
     let l1Pt = null, l2Pt = null, l3Pt = null, l4Pt = null;
+    let riboDelta50 = mat4Identity(), riboBodyDelta = mat4Identity();
     let stMetric = null;
 
     if (isSt) {
@@ -3957,10 +4013,12 @@ async function boot() {
 
       const sep50 = v3.scale(kin.axis_ratchet, -u * kin.ratchet_sep_a * 0.30);
       const delta50 = mat4Mul(mat4Translate(sep50), mat4RotAroundPivot(kin.axis_ratchet, -u * kin.ratchet_rad * 0.30, kin.pivot_b3));
+      riboDelta50 = delta50;
       m0 = mat4Mul(delta50, mat4Translate(doms[0].origin));
 
       const sep30 = v3.scale(kin.axis_ratchet, u * kin.ratchet_sep_a * 0.70);
       const bodyDelta = mat4Mul(mat4Translate(sep30), mat4RotAroundPivot(kin.axis_ratchet, u * kin.ratchet_rad * 0.70, kin.pivot_b3));
+      riboBodyDelta = bodyDelta;
       m1 = mat4Mul(bodyDelta, mat4Translate(doms[1].origin));
 
       const headLocalSwivel = mat4RotAroundPivot(kin.axis_neck, uHead * kin.head_swivel_rad, kin.pivot_neck);
@@ -4101,6 +4159,167 @@ async function boot() {
     };
     placeTag(lm1, l1Pt); placeTag(lm2, l2Pt); placeTag(lm3, l3Pt); placeTag(lm4, l4Pt);
     updateScaleBar(proj, window.innerHeight);
+
+    // Interactive 3D Hover Inspector: rich biophysical helper text when mousing over stalks & live structures!
+    if (mouseHover.active && !dragMode && !isSt && !isRep && state.copies === 1) {
+      const mulP = (M, p) => [M[0]*p[0]+M[4]*p[1]+M[8]*p[2]+M[12], M[1]*p[0]+M[5]*p[1]+M[9]*p[2]+M[13], M[2]*p[0]+M[6]*p[1]+M[10]*p[2]+M[14]];
+      const vw = window.innerWidth, vh = window.innerHeight;
+      let bestHit = null, bestPx = 28.0;
+      const testPt = (wp, maxR, infoFn) => {
+        const pr = projectPoint(wp, view, proj, vw, vh);
+        if (!pr) return;
+        const d = Math.hypot(pr[0] - mouseHover.x, pr[1] - mouseHover.y);
+        if (d < Math.min(bestPx, maxR)) { bestPx = d; bestHit = infoFn(); }
+      };
+
+      // 1. 50S L7/L12 flexible catcher stalks (check every bead along both arms)
+      for (const st of world.l7Stalks) {
+        for (let b = 0; b < st.pts.length; b++) {
+          testPt(mulP(riboDelta50, st.pts[b]), 24, () => ({
+            title: "50S L7/L12 Flexible Stalk (uL10 · bL12 CTD)",
+            attach: "Attached to: 50S large subunit (23S rRNA H43/H44 stalk base)",
+            live: st.grabKind
+              ? `Live: Latched onto passing ${st.grabKind.toUpperCase()}·GTP — reeling into 23S SRL!`
+              : "Live: Waving thermally in cytoplasm scanning for passing EF-Tu·GTP / EF-G·GTP",
+            fact: "Bacterial ribosomes carry flexible bL12 'helper hands' on ~100 Å unstructured linkers that fish translation factors out of crowded cytoplasm and deliver them to the GTPase center. Because they whip around so fast, they blur out in static cryo-EM maps!",
+          }));
+        }
+      }
+      // 2. Mobile 50S L1 stalk
+      if (world.l1Stalk) {
+        for (let b = 0; b < world.l1Stalk.pts.length; b++) {
+          testPt(mulP(riboDelta50, world.l1Stalk.pts[b]), 24, () => ({
+            title: "50S L1 Mobile Stalk (23S H76–H78 · uL1)",
+            attach: "Attached to: 50S large subunit E-site flank",
+            live: (world.phase === "HYBRID_RATCHET" || world.phase === "TRANSLOCATE")
+              ? "Live: Swung inward grabbing the deacylated P/E tRNA elbow"
+              : "Live: Swung open escorting spent E-site tRNA into solvent",
+            fact: "Acts like a hinged mechanical gate coupled to 30S intersubunit ratcheting — catches the elbow of the empty tRNA and pulls it clear of the ribosome.",
+          }));
+        }
+      }
+      // 3. EF-G translocases & Domain IV steric wedge
+      for (const g of world.efgs) {
+        if (g.mode === "free" && !state.showLigands) continue;
+        testPt(mulP(riboDelta50, g.pos), 24, () => ({
+          title: `EF-G Translocase (${g.hasGTP ? "GTP-bound" : "GDP-bound"})`,
+          attach: g.mode === "free" ? "Free cytoplasmic GTPase factor" : "Docked at 23S Sarcin-Ricin Loop (SRL)",
+          live: g.mode === "pushing" ? "Live: Domain IV steric wedge physically pushing A/P tRNA + mRNA!"
+            : (g.mode === "fusidic_locked" ? "Live: TRAPPED on ribosome by Fusidic Acid!"
+            : (g.mode === "docking" ? "Live: Being reeled into SRL by 50S L7/L12 stalk" : "Live: Free 3D Brownian diffusion")),
+          fact: "EF-G's elongated Domain IV is a molecular mimic of a tRNA anticodon stem — it jams into the 30S A-site like a ratchet pawl, blocking backward thermal sliding so translocation runs strictly 5'→3'.",
+        }));
+        if (g.dom4Tip) {
+          testPt(mulP(riboDelta50, g.dom4Tip), 20, () => ({
+            title: "EF-G Domain IV Steric Wedge",
+            attach: "Extended arm of EF-G translocase",
+            live: g.mode === "pushing" ? "Live: Colliding with A/P tRNA anticodon to drive +3 nt shift" : "Live: Articulated molecular mimic rod",
+            fact: "Physically occupies the 30S A-site decoding groove after pushing the tRNA into the P-site, acting as a mechanical doorstop in the Brownian ratchet.",
+          }));
+        }
+      }
+      // 4. EF-Tu factors
+      for (const ef of world.eftus) {
+        if (ef.mode !== "docking" && !state.showLigands) continue;
+        testPt(mulP(riboDelta50, ef.pos), 22, () => ({
+          title: `EF-Tu Delivery Factor (${ef.hasGTP ? "GTP-bound" : "GDP-bound"})`,
+          attach: ef.trnaId >= 0 ? "Bound to aa-tRNA 3'-CCA acceptor arm (ternary complex)" : "Free cytoplasmic factor awaiting EF-Ts recharge",
+          live: ef.mode === "docking" ? "Live: Delivering bent A/T aa-tRNA to 30S A-site & 23S SRL"
+            : (ef.mode === "paired" ? "Live: Diffusing in ternary complex with charged aa-tRNA" : "Live: Diffusing away after GTP hydrolysis (Pi released)"),
+          fact: "EF-Tu is the single most abundant protein in E. coli (~5% of all cell protein, ~100,000 copies per cell) — holding the tRNA bent like a cocked spring until codon recognition fires its GTPase!",
+        }));
+      }
+      // 5. Persistent L-shaped tRNAs
+      for (const t of world.trnas) {
+        if (t.mode === "free" && !state.showLigands) continue;
+        for (let i = 0; i < t.pts.length; i += 5) {
+          testPt(mulP(riboDelta50, t.pts[i]), 20, () => {
+            const stateDesc = {
+              p_site: "Locked in P-site holding the nascent polypeptide ester bond",
+              a_site: "Accommodated in A-site ready for 23S PTC peptide-bond transfer",
+              docking_at: "Bent A/T conformation being reeled in by L7/L12 stalk & EF-Tu",
+              accommodating: "Unbending 72 Å around its H-bonded anticodon into the 23S PTC!",
+              hybrid_ap: "Hybrid A/P state: anticodon on 30S A-codon, acceptor arm in 50S P-site",
+              hybrid_pe: "Hybrid P/E state: anticodon on 30S P-codon, elbow gripped by L1 stalk",
+              translocating_ap: "Being pushed A→P by EF-G Domain IV (dragging mRNA via H-bonds!)",
+              translocating_pe: "Being pushed P→E toward L1 stalk exit",
+              free: t.aa ? `Free Brownian ${t.aa}-tRNA in cytoplasm` : "Spent deacylated tRNA awaiting synthetase recharge",
+            }[t.mode] || t.mode;
+            return {
+              title: t.aa ? `Charged ${t.aa}-tRNA (76-nt L-shaped RNA)` : "Peptidyl / Deacylated tRNA",
+              attach: t.mode === "free" ? "Free in cytoplasm" : "Base-paired to mRNA codon in 30S / anchored in 50S",
+              live: `Live: ${stateDesc}`,
+              fact: "An L-shaped molecular adapter spanning ~75 Å from its 3-nt anticodon loop (30S decoding center) to its 3'-CCA amino-acid tip (23S PTC).",
+            };
+          });
+        }
+      }
+      // 6. Full 288-nt physical 5'->3' mRNA strand
+      const activeAF = world.mrnaInitialA + world.mrnaCodonPos * 3.0;
+      for (let i = 0; i < world.mrnaBeads.length; i += 3) {
+        const b = world.mrnaBeads[i];
+        testPt(mulP(riboBodyDelta, b.pos), 18, () => {
+          const region = b.inChannel ? "Inside real 127 Å 30S mRNA channel (decoding groove)"
+            : (i < activeAF ? "Already-translated 5' tail spooling out 30S exit port" : "Unread 3' cytoplasmic coil waiting to be reeled in");
+          return {
+            title: `mRNA Strand (E. coli tufA · nt ${i + 1}: ${b.nt})`,
+            attach: "Single-stranded 5'→3' messenger RNA threaded through 30S subunit",
+            live: `Live: ${region}`,
+            fact: "Never moves on its own — every +3 nt step is physically dragged through the 30S channel by Watson–Crick H-bonds locked onto the translocating tRNA!",
+          };
+        });
+      }
+      // 7. Nascent co-translationally folding polypeptide
+      const ssName = { H: "Right-handed α-helix", E: "Pleated β-strand", T: "Flexible P/G loop turn" };
+      for (let i = 0; i < world.chain.length; i += 2) {
+        const r = world.chain[i];
+        testPt(mulP(riboDelta50, r.pos), 18, () => {
+          const resNum = world.chain.length - i;
+          return {
+            title: `Nascent Polypeptide · Residue #${resNum} (${r.aa})`,
+            attach: r.emerged ? "Emerged outside 50S Exit Port (co-translational folding)" : "Inside 130.7 Å hollow 50S polypeptide exit tunnel",
+            live: r.emerged ? `Live: Folding into ${ssName[r.ss] || "coil"} (EF-Tu Domain I)` : "Live: Sterically extended inside ~10 Å wide rRNA exit tunnel",
+            fact: "Synthesized 1 residue at a time at the 23S PTC ribozyme, pushed through the 50S tunnel, and folded spontaneously by right-handed α-helix chirality, β-sheet H-bonds, and hydrophobic core packing.",
+          };
+        });
+      }
+      // 8. Core 70S Active Sites
+      if (l1Pt) testPt(l1Pt, 24, () => ({
+        title: "30S A-Site Decoding Center",
+        attach: "16S rRNA helix 44 (G530 · A1492 · A1493) on 30S small subunit",
+        live: "Live: Inspecting Watson-Crick codon-anticodon minor-groove geometry",
+        fact: "Flips out 3 conserved 16S rRNA bases to 'feel' the exact shape of Watson–Crick base pairs, achieving ~10,000:1 accuracy via Rodnina kinetic proofreading!",
+      }));
+      if (l2Pt) testPt(l2Pt, 24, () => ({
+        title: "23S Peptidyl Transferase Center (PTC)",
+        attach: "Deep catalytic cleft of the 50S large subunit (23S rRNA A2451/U2585)",
+        live: "Live: Catalyzing peptide-bond transfer from P-tRNA to A-tRNA",
+        fact: "The ribosome is a ribozyme! Not a single ribosomal protein atom lies within 18 Å of the PTC — pure 23S RNA builds every protein in biology.",
+      }));
+      if (l3Pt) testPt(l3Pt, 24, () => ({
+        title: "50S Polypeptide Exit Port",
+        attach: "Back rim of 50S large subunit (uL23 · uL24 · uL29)",
+        live: "Live: Newly synthesized polypeptide emerging into cytoplasm",
+        fact: "In living E. coli, Trigger Factor chaperone docks right onto uL23 here like a protective hood to cradle emerging domains as they fold!",
+      }));
+
+      if (bestHit) {
+        hoverTip.innerHTML =
+          `<div class="ht-title">${bestHit.title}</div>` +
+          `<div class="ht-attach">${bestHit.attach}</div>` +
+          `<div class="ht-state">${bestHit.live}</div>` +
+          `<div class="ht-fact">${bestHit.fact}</div>`;
+        const tx = Math.min(vw - 325, mouseHover.x + 16);
+        const ty = Math.min(vh - 160, Math.max(12, mouseHover.y + 16));
+        hoverTip.style.left = tx + "px";
+        hoverTip.style.top = ty + "px";
+        hoverTip.style.display = "block";
+      } else {
+        hoverTip.style.display = "none";
+      }
+    } else if (hoverTip.style.display !== "none") {
+      hoverTip.style.display = "none";
+    }
 
     // Telemetry
     fpsAccum += dt; fpsFrames++;
