@@ -1,0 +1,190 @@
+"""Lightweight HTTP server streaming real 7K00 binary atomic buffers to the WebGL2 Microscope.
+
+Zero GPU lock / zero interference with Hive's card.Arbiter: serves pre-parsed cryo-EM
+buffers, domain origins, active-site landmarks, and measured RTX 5080 RT-Core benchmarks.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+
+from molescope.structure import FLAG_POCKET, FLAG_REACTIVE, FLAG_SHELL, load_ribosome_7k00
+
+STATIC_DIR = Path(__file__).resolve().parent / "static"
+DOCS_DIR = Path(__file__).resolve().parents[3] / "docs"
+
+ELEMENT_ID_MAP = {
+    "C": 0,
+    "N": 1,
+    "O": 2,
+    "P": 3,
+    "S": 4,
+    "MG": 5,
+    "ZN": 6,
+}
+
+
+class MicroscopeAssets:
+    """Pre-packed binary payloads for instant (<50 ms) WebGL2 upload."""
+
+    def __init__(self) -> None:
+        ribo = load_ribosome_7k00()
+        self.ribo = ribo
+
+        # Pack the 4 articulated Shell+Pocket domains into one contiguous binary buffer:
+        # Per atom = 24 bytes (6 float32s):
+        #   [x, y, z, radius, charge, packed_meta]
+        # where packed_meta (uint32 bitcast or float-safe integer):
+        #   bits 0..2 = domain_id (0=50S, 1=30S_body, 2=30S_head, 3=tRNA_mRNA)
+        #   bits 3..5 = flags (1=pocket, 2=reactive, 4=shell)
+        #   bits 6..9 = element_id
+        self.shell_bytes, shell_count, domain_meta = self._pack_domains(ribo)
+        self.full_bytes, full_count = self._pack_full(ribo)
+
+        bench_path = DOCS_DIR / "scaling_cliff_rtx5080.json"
+        bench_data = json.loads(bench_path.read_text()) if bench_path.exists() else None
+
+        self.meta_json = json.dumps(
+            {
+                "provenance": {
+                    "source_id": ribo.provenance.source_id,
+                    "method": ribo.provenance.method,
+                    "resolution_a": ribo.provenance.resolution_a,
+                    "title": ribo.provenance.title,
+                    "full_atom_count": full_count,
+                    "shell_atom_count": shell_count,
+                    "pocket_atom_count": int(len(ribo.pocket.pos_radius)),
+                },
+                "landmarks": {
+                    "a_site": ribo.a_site_center.tolist(),
+                    "ptc": ribo.ptc_center.tolist(),
+                    "exit_tunnel_axis": ribo.exit_tunnel_axis.tolist(),
+                },
+                "domains": domain_meta,
+                "benchmark": bench_data,
+            }
+        ).encode("utf-8")
+
+    @staticmethod
+    def _guess_element_id(radii: np.ndarray, charges: np.ndarray) -> np.ndarray:
+        """Infer canonical CPK element ID from Bondi radius & charge."""
+        el = np.zeros(len(radii), dtype=np.uint32)  # 0 = C (1.70)
+        el[np.isclose(radii, 1.55, atol=0.02)] = 1  # N
+        el[np.isclose(radii, 1.52, atol=0.02)] = 2  # O
+        el[np.isclose(radii, 1.80, atol=0.02) & (charges < -0.2)] = 3  # P
+        el[np.isclose(radii, 1.80, atol=0.02) & (charges >= -0.2)] = 4  # S
+        el[np.isclose(radii, 1.73, atol=0.02)] = 5  # Mg
+        el[np.isclose(radii, 1.39, atol=0.02)] = 6  # Zn
+        return el
+
+    def _pack_domains(self, ribo: Any) -> tuple[bytes, int, list[dict]]:
+        chunks: list[np.ndarray] = []
+        meta: list[dict] = []
+        for d_idx, dom in enumerate(ribo.shell_domains):
+            n = len(dom.pos_radius)
+            # Store in local domain frame so shader applies live articulation matrix around dom.origin!
+            arr = np.empty((n, 6), dtype=np.float32)
+            arr[:, :4] = dom.pos_radius
+            arr[:, 4] = dom.props[:, 0]  # charge_e
+            flags = dom.props[:, 2].astype(np.uint32) & 0x7
+            el_id = self._guess_element_id(dom.pos_radius[:, 3], dom.props[:, 0]) & 0xF
+            packed = (np.uint32(d_idx & 0x7)) | (flags << 3) | (el_id << 6)
+            arr[:, 5] = packed.astype(np.float32)
+            chunks.append(arr)
+            meta.append(
+                {
+                    "id": d_idx,
+                    "name": dom.name,
+                    "atom_count": n,
+                    "origin": dom.origin.tolist(),
+                    "bounding_radius": float(dom.bounding_radius),
+                }
+            )
+        cat = np.ascontiguousarray(np.concatenate(chunks, axis=0))
+        return cat.tobytes(), len(cat), meta
+
+    def _pack_full(self, ribo: Any) -> tuple[bytes, int]:
+        # Load cached domain_ids so full 142k atoms also carry domain coloring & articulation!
+        cache_npz = Path(__file__).resolve().parents[3] / "data" / "structures" / "7K00_parsed.npz"
+        domain_ids = np.load(cache_npz, allow_pickle=False)["domain_ids"].astype(np.uint32)
+        origins = np.stack([d.origin for d in ribo.shell_domains], axis=0)
+
+        pr = ribo.full_atoms.pos_radius
+        props = ribo.full_atoms.props
+        n = len(pr)
+        arr = np.empty((n, 6), dtype=np.float32)
+        # Convert full atoms into each domain's local frame so articulation works identically!
+        d_clamped = np.minimum(domain_ids, len(origins) - 1)
+        arr[:, :3] = pr[:, :3] - origins[d_clamped]
+        arr[:, 3] = pr[:, 3]
+        arr[:, 4] = props[:, 0]
+        flags = props[:, 2].astype(np.uint32) & 0x7
+        el_id = self._guess_element_id(pr[:, 3], props[:, 0]) & 0xF
+        packed = (d_clamped & 0x7) | (flags << 3) | (el_id << 6)
+        arr[:, 5] = packed.astype(np.float32)
+        return np.ascontiguousarray(arr).tobytes(), n
+
+
+def make_handler(assets: MicroscopeAssets):
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, fmt: str, *args: Any) -> None:
+            # Quiet standard access logs
+            pass
+
+        def _send(self, code: int, content_type: str, payload: bytes) -> None:
+            self.send_response(code)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(payload)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(payload)
+
+        def do_GET(self) -> None:
+            path = self.path.split("?", 1)[0]
+            if path in ("/", "/index.html"):
+                html = (STATIC_DIR / "index.html").read_bytes()
+                self._send(HTTPStatus.OK, "text/html; charset=utf-8", html)
+            elif path == "/api/meta":
+                self._send(HTTPStatus.OK, "application/json", assets.meta_json)
+            elif path == "/api/atoms_shell.bin":
+                self._send(HTTPStatus.OK, "application/octet-stream", assets.shell_bytes)
+            elif path == "/api/atoms_full.bin":
+                self._send(HTTPStatus.OK, "application/octet-stream", assets.full_bytes)
+            elif path == "/health":
+                self._send(HTTPStatus.OK, "application/json", b'{"ok":true}')
+            else:
+                self._send(HTTPStatus.NOT_FOUND, "text/plain", b"Not Found")
+
+    return Handler
+
+
+def serve(host: str = "127.0.0.1", port: int = 8765) -> None:
+    print(f"[MoleScope] Loading 7K00 70S ribosome assets...", flush=True)
+    assets = MicroscopeAssets()
+    server = ThreadingHTTPServer((host, port), make_handler(assets))
+    print(f"[MoleScope] Computational Microscope live at http://{host}:{port}", flush=True)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="MoleScope WebGL2 Computational Microscope")
+    parser.add_argument("--host", default="127.0.0.1")
+    parser.add_argument("--port", type=int, default=8765)
+    args = parser.parse_args()
+    serve(host=args.host, port=args.port)
+
+
+if __name__ == "__main__":
+    main()
