@@ -372,16 +372,22 @@
   </svg>
 </div>
 
-<!-- AGTC Live Sequence Bar (Replisome mode) -->
-<div class="agtc-bar" id="agtc-bar" style="display:none;">
-  <span class="nt-badge nt-A">A dATP</span>
-  <span class="nt-badge nt-T">T dTTP</span>
-  <span class="nt-badge nt-G">G dGTP</span>
-  <span class="nt-badge nt-C">C dCTP</span>
+<!-- AGTC Live Causal Replisome Bar (Replisome mode) -->
+<div class="agtc-bar" id="agtc-bar" style="gap:9px;display:none;">
+  <span class="nt-badge" id="rp-regime" style="background:rgba(45,212,191,0.22);color:#5eead4;border:1px solid rgba(45,212,191,0.45);">WT FORK</span>
+  <span class="nt-badge nt-A">A</span>
+  <span class="nt-badge nt-T">T</span>
+  <span class="nt-badge nt-G">G</span>
+  <span class="nt-badge nt-C">C</span>
+  <span style="color:#64748b;">|</span>
+  <span>Exo <b id="rp-exo" style="color:#c084fc;">0</b></span>
+  <span>Err <b id="rp-err" style="color:#fb7185;">0</b></span>
+  <span>RNA <b id="rp-pri" style="color:#fbbf24;">0</b></span>
+  <span>Fork <b id="rp-gap" style="color:#38bdf8;">+6 bp</b></span>
   <span style="color:#64748b;">|</span>
   <span class="seq-tape" id="seq-tape">...</span>
   <span style="color:#64748b;">|</span>
-  <span id="seq-status" style="color:var(--accent2);">Seeking dNTP…</span>
+  <span id="seq-status" style="color:var(--accent2);max-width:340px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Seeking dNTP…</span>
 </div>
 
 <!-- Right Controls Panel -->
@@ -437,6 +443,21 @@
     </div>
     <div style="font-size:10.5px;color:#94a3b8;line-height:1.35;" id="mt-desc">Cytosol Pyruvate/ADP -> VDAC1 -> MPC/ANT -> PDH &amp; TCA -> CI/CII -> CIII -> CIV -> PMF -> F0F1 ATP!</div>
     <button class="chip" id="btn-mt-reset">Reset Organelle Pools</button>
+    <div class="divider"></div>
+  </div>
+
+  <div class="section" id="sec-rep-ctrl" style="display:none;">
+    <div class="sec-title"><span>Replisome Perturbations</span><span class="slider-val" id="val-rp-bp">0 bp · 0 exo</span></div>
+    <div class="pill-grid">
+      <button class="chip active" data-rep="wt" style="grid-column: span 2;">WT Active Fork (4 PDBs)</button>
+      <button class="chip" data-rep="ddctp">+ ddCTP (Terminator)</button>
+      <button class="chip" data-rep="dgtp_starve">dGTP Starvation (0%)</button>
+      <button class="chip" data-rep="dttpgs">+ dTTPgS (Helicase)</button>
+      <button class="chip" data-rep="exo_minus">Exo- Mutant (D5A/E7A)</button>
+      <button class="chip" data-rep="mismatch_stress" style="grid-column: span 2;">Mismatch Proofread Stress</button>
+    </div>
+    <div style="font-size:10.5px;color:#94a3b8;line-height:1.35;" id="rp-desc">6N7V gp4 Helicase burns dTTP to unwind -> 1T7P Pol/Exo synthesizes &amp; proofreads -> 1NUI Primase + 1JE5 SSB coat lagging strand!</div>
+    <button class="chip" id="btn-rp-reset">Reset Replication Fork</button>
     <div class="divider"></div>
   </div>
 
@@ -716,11 +737,20 @@ vec3 paletteSubunit(int dom, int flags) {
     else if (dom == 5) base = vec3(0.32, 0.62, 0.96); // F sky
     return base;
   } else if (u_scene_kind == 1) {
-    // Replisome palette: Pol Palm slate-blue, Pol Fingers warm coral, Helicase rings teal & seafoam
+    // Real 4-PDB T7 DNA Replisome palette (6 domains):
+    // 0=1T7P Pol Palm/Clamp steel-blue, 1=1T7P Fingers coral, 2/3=6N7V Helicase teal/seafoam,
+    // 4=1T7P 3'->5' Exonuclease amethyst, 5=1NUI Primase amber-gold (isPocket) + 1JE5 SSB emerald (isReact)
     base = vec3(0.26, 0.44, 0.68);
     if (dom == 1) base = vec3(0.90, 0.52, 0.34);
     else if (dom == 2) base = vec3(0.18, 0.62, 0.64);
     else if (dom == 3) base = vec3(0.28, 0.72, 0.68);
+    else if (dom == 4) base = vec3(0.68, 0.42, 0.88);
+    else if (dom == 5) {
+      base = vec3(0.26, 0.78, 0.56);
+      if (isPocket) base = vec3(0.92, 0.72, 0.26); // 1NUI T7 gp4 Primase
+      else if (isReact) base = vec3(0.22, 0.76, 0.58); // 1JE5 T7 gp2.5 SSB
+      return base;
+    }
   } else {
     base = vec3(0.24, 0.56, 0.64);
     if (dom == 1) base = vec3(0.84, 0.49, 0.36);
@@ -1104,175 +1134,331 @@ const COMPLEMENT = [1, 0, 3, 2]; // A<->T, G<->C
 const TEMPLATE_STR = "ATGGCTAGCATGACTGGTGGACAGCAAATGGGTACGAATTCGTACGCTAGCTTGGCGTAATCATGGTCATAGCTGTTTCCTGTGTGAAATTGTTATCCGCTCACAATTCCACACAACATACGAGCCGGAAGCATAAAGTGTAAAGCCTGGGGTGCCTAATGAGTGAGCTAACTCACATTAATTGCGTTGCGCTCACTG";
 const TEMPLATE_BASES = Array.from(TEMPLATE_STR).map(ch => BASE_NAMES.indexOf(ch));
 
-function createReplisomeSim() {
-  // 96 bp continuous conveyor spanning x = -188..+140 A (3.4 A / bp, 34.3 deg / bp)
+function createReplisomeSim(repMeta) {
+  // 100% Causal 4-PDB T7 DNA Replisome Engine (1T7P Pol/Exo + 6N7V Helicase + 1NUI Primase + 1JE5 SSB)
+  // ZERO fake downstream unzipping, ZERO scripted helicase spin without real dTTP fuel!
+  const lm = (repMeta && repMeta.landmarks) ? repMeta.landmarks : {};
+  const polSite = lm.active_site || [-46.0, 0.0, 0.0];
+  const exoSite = lm.exo_site || [-68.2, 22.5, 23.4];
+  const helSite = lm.helicase_fork || [62.0, 0.0, 0.0];
+  const priSite = lm.primase_site || [46.0, 56.0, 22.0];
+
+  const PRESETS = {
+    wt:              { badge: "WT ACTIVE FORK",      ddctp: false, noG: false, helLock: false, exoDead: false, slipProb: 0.08, desc: "6N7V Helicase burns dTTP to unwind -> 1T7P Pol/Exo synthesizes & proofreads -> 1NUI Primase + 1JE5 SSB coat lagging strand!" },
+    ddctp:           { badge: "ddCTP TERMINATOR",    ddctp: true,  noG: false, helLock: false, exoDead: false, slipProb: 0.00, desc: "2',3'-dideoxy-CTP incorporates opposite G with NO 3'-OH -> permanent covalent chain termination at 1T7P!" },
+    dgtp_starve:     { badge: "dGTP STARVATION",     ddctp: false, noG: true,  helLock: false, exoDead: false, slipProb: 0.04, desc: "0% dGTP -> 1T7P stalls at the first template C while 6N7V Helicase uncouples & unwinds ssDNA onto 1JE5 SSB!" },
+    dttpgs:          { badge: "dTTPgS HELICASE LOCK",ddctp: false, noG: false, helLock: true,  exoDead: false, slipProb: 0.05, desc: "Non-hydrolyzable dTTPgS locks 6N7V Helicase ring (0 rad/s) -> template runs dry -> 1T7P halts at the fork!" },
+    exo_minus:       { badge: "EXO- MUTANT (D5A)",   ddctp: false, noG: false, helLock: false, exoDead: true,  slipProb: 0.30, desc: "1T7P Exo- (D5A/E7A) disables 3'->5' proofreading -> misincorporations permanently bake into daughter dsDNA!" },
+    mismatch_stress: { badge: "EXO PROOFREAD STRESS",ddctp: false, noG: false, helLock: false, exoDead: false, slipProb: 0.38, desc: "Elevated mismatch pressure -> watch primer 3'-end fray 39 A into 1T7P Exo pocket, excise dNMP, and snap back!" },
+  };
+
+  let presetKey = "wt";
+  let cfg = PRESETS.wt;
+
   const N_BP = 96;
-  const N_FREE = 140; // 140 free multi-atom A/G/T/C nucleotides in solution (4 spheres each!)
-  const N_PPI = 24;   // ejected pyrophosphate (PPi) Leaving groups
-  const MAX_SPHERES = N_BP * 8 + N_FREE * 4 + N_PPI * 2;
+  const N_FREE = 120; // conserved dNTP pool (30 each of A, T, G, C; dTTP also fuels 6N7V Helicase!)
+  const N_PRODUCTS = 36; // ejected PPi dimers & excised dNMPs + reaction sparks
+  const MAX_SPHERES = N_BP * 10 + N_FREE * 4 + N_PRODUCTS * 3 + 120;
   const buf = new Float32Array(MAX_SPHERES * 6);
 
-  // Free dNTP molecules (equal mix of A, T, G, C floating around the fork)
-  const free = [];
-  for (let i = 0; i < N_FREE; i++) {
-    const base = i % 4;
-    const m = {
-      base,
-      x: 0, y: 0, z: 0,
-      vx: 0, vy: 0, vz: 0,
-      ang: Math.random() * 6.283,
-      vang: (Math.random() - 0.5) * 3.0,
-      state: 0, // 0=free, 1=docking/clamping in 1T7P active site, 2=rejecting flash
-      timer: 0,
-    };
-    respawnFree(m, true);
-    free.push(m);
-  }
-  const ppis = [];
-  for (let i = 0; i < N_PPI; i++) ppis.push({ alive: 0, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0 });
+  let free = [];
+  let products = []; // { kind: "ppi"|"dnmp"|"spark", alive, maxAlive, x, y, z, vx, vy, vz, el }
+  let okazakiPrimers = []; // { startBp, len } synthesized by real 1NUI Primase on lagging strand!
+  let mismatchMap = new Map(); // globalBp -> wrongBase (permanent lesions under Exo- mutant!)
 
-  function respawnFree(m, wide) {
-    // Cluster around the open fork & Replicase active site (-80..+50 A)
-    const r = (wide ? 28 : 42) + Math.random() * 78;
-    const th = Math.random() * 6.28318, ph = Math.acos(2 * Math.random() - 1);
-    m.x = -36 + r * Math.sin(ph) * Math.cos(th) * 1.15;
-    m.y = r * Math.sin(ph) * Math.sin(th);
-    m.z = r * Math.cos(ph);
-    m.vx = (Math.random() - 0.5) * 22;
-    m.vy = (Math.random() - 0.5) * 22;
-    m.vz = (Math.random() - 0.5) * 22;
-    m.state = 0;
-    m.timer = 0;
-  }
-
-  let bpIndex = 0;       // integer base-pairs synthesized so far
-  let scrollFrac = 0.0;  // smooth 0..1 advance after incorporation
-  let advancing = false;
-  let fingersClose = 0.0; // 0 = open, 1 = clamped closed on matching dNTP
-  let activeDock = null;  // currently docking matching nucleotide
+  let bpIndex = 0;        // integer leading-strand bp synthesized by 1T7P
+  let unwoundBp = 8;      // integer bp unwound by 6N7V Helicase (must stay > bpIndex for Pol to advance!)
+  let scrollFrac = 0.0;
+  let phase = "SEEK_DNTP"; // SEEK_DNTP | CLAMPING | ADVANCING | EXO_TRANSFER | EXO_EXCISE | STALL_DDCTP | STALL_STARVED | STALL_FORK
+  let phaseTimer = 0.0;
+  let exoProgress = 0.0;  // 0 = primer 3'-end in Pol Palm, 1 = frayed 4 nt docked inside 1T7P Exo pocket!
+  let pendingWrongBase = -1;
+  let fingersClose = 0.0;
+  let activeDock = null;
+  let helAngle = 0.0;
+  let helOmega = 0.0;
+  let helDttpBurned = 0;
+  let helCooldown = 0.0;
   let rejectedCount = 0;
+  let exoExcised = 0;
+  let errorCount = 0;
+  let primersBuilt = 0;
+  let nextPrimerBp = 10;
   let statusText = "Seeking matching dNTP…";
-  let ppiCursor = 0;
 
   function templateBaseAt(globalBp) {
     const idx = ((globalBp % TEMPLATE_BASES.length) + TEMPLATE_BASES.length) % TEMPLATE_BASES.length;
     return TEMPLATE_BASES[idx];
   }
 
+  function respawnFree(m, wide) {
+    const r = (wide ? 28 : 44) + Math.random() * 82;
+    const th = Math.random() * 6.28318, ph = Math.acos(2 * Math.random() - 1);
+    const cx = (m.base === 1 && Math.random() < 0.45) ? helSite[0] : -12;
+    m.x = cx + r * Math.sin(ph) * Math.cos(th) * 1.15;
+    m.y = r * Math.sin(ph) * Math.sin(th);
+    m.z = r * Math.cos(ph);
+    m.vx = (Math.random() - 0.5) * 24;
+    m.vy = (Math.random() - 0.5) * 24;
+    m.vz = (Math.random() - 0.5) * 24;
+    m.state = 0;
+    m.timer = 0;
+  }
+
+  function spawnProduct(kind, x, y, z, el, maxAlive = 1.6) {
+    const out = v3.norm([(Math.random() - 0.5) * 1.2, (Math.random() - 0.5) + 0.4, (Math.random() - 0.5) + 0.4]);
+    const spd = kind === "spark" ? 6.0 : 42.0;
+    products.push({ kind, alive: maxAlive, maxAlive, x, y, z, vx: out[0] * spd, vy: out[1] * spd, vz: out[2] * spd, el });
+    if (products.length > N_PRODUCTS) products.shift();
+  }
+
+  function reset(newPreset = null) {
+    if (newPreset && PRESETS[newPreset]) { presetKey = newPreset; cfg = PRESETS[newPreset]; }
+    bpIndex = 0;
+    unwoundBp = 8;
+    scrollFrac = 0.0;
+    phase = "SEEK_DNTP";
+    phaseTimer = 0.0;
+    exoProgress = 0.0;
+    pendingWrongBase = -1;
+    fingersClose = 0.0;
+    activeDock = null;
+    helAngle = 0.0;
+    helOmega = 0.0;
+    helDttpBurned = 0;
+    helCooldown = 0.0;
+    rejectedCount = 0;
+    exoExcised = 0;
+    errorCount = 0;
+    primersBuilt = 0;
+    nextPrimerBp = 10;
+    products = [];
+    okazakiPrimers = [{ startBp: 4, len: 4 }];
+    mismatchMap = new Map();
+    free = [];
+    for (let i = 0; i < N_FREE; i++) {
+      let base = i % 4;
+      if (cfg.noG && base === 2) base = (i % 3 === 0) ? 0 : ((i % 3 === 1) ? 1 : 3); // 0% dGTP!
+      const isDd = cfg.ddctp && base === 3 && (Math.floor(i / 4) % 2 === 0);
+      const m = {
+        base, isDd,
+        x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0,
+        ang: Math.random() * 6.283, vang: (Math.random() - 0.5) * 3.0,
+        state: 0, timer: 0,
+      };
+      respawnFree(m, true);
+      free.push(m);
+    }
+    const descEl = document.getElementById("rp-desc");
+    if (descEl) descEl.textContent = cfg.desc;
+  }
+
+  function setPreset(k) {
+    if (!PRESETS[k]) return;
+    reset(k);
+  }
+
   function step(dt, speed, active) {
-    const sDt = dt * speed;
+    const sDt = Math.min(0.05, dt) * speed;
     const reqTemplate = templateBaseAt(bpIndex);
     const reqIncoming = COMPLEMENT[reqTemplate];
+    const forkGap = Math.max(0, unwoundBp - bpIndex);
 
     if (active) {
-      // Smoothly advance DNA 1 bp after fingers clamp & bond forms
-      if (advancing) {
-        scrollFrac += sDt * 2.8;
+      // --- A. 6N7V HEXAMERIC HELICASE: REAL dTTP-FUELED UNWINDING + 1NUI PRIMASE ---
+      helCooldown = Math.max(0.0, helCooldown - sDt);
+      helOmega *= Math.exp(-sDt * 2.4);
+      if (cfg.helLock) {
+        helOmega = 0.0;
+      } else {
+        helAngle += helOmega * sDt;
+      }
+
+      // --- B. 1T7P POLYMERASE & 3'->5' EXONUCLEASE CAUSAL STATE MACHINE ---
+      if (phase === "STALL_DDCTP") {
+        fingersClose *= Math.exp(-sDt * 4.0);
+        statusText = `CHAIN TERMINATED: ddCTP lacks 3'-OH at bp #${bpIndex} (1T7P permanently locked!)`;
+      } else if (phase === "EXO_TRANSFER") {
+        // Physically transfer frayed 3'-end of nascent strand 39.4 A into 1T7P Exo pocket!
+        fingersClose *= Math.exp(-sDt * 8.0);
+        phaseTimer += sDt * 1.8;
+        exoProgress = Math.min(1.0, phaseTimer);
+        statusText = `MISMATCH DETECTED (${BASE_NAMES[pendingWrongBase]} vs ${BASE_NAMES[reqTemplate]}) -> Fraying 3'-end 39 A into 1T7P Exo site!`;
+        if (exoProgress >= 1.0) {
+          phase = "EXO_EXCISE";
+          phaseTimer = 0.0;
+          spawnProduct("dnmp", exoSite[0], exoSite[1], exoSite[2], pendingWrongBase, 2.2);
+          spawnProduct("spark", exoSite[0], exoSite[1], exoSite[2], 1, 0.75);
+          exoExcised += 1;
+        }
+      } else if (phase === "EXO_EXCISE") {
+        // Retract clean excised primer 3'-end back into 1T7P Pol Palm!
+        phaseTimer += sDt * 2.4;
+        exoProgress = Math.max(0.0, 1.0 - phaseTimer);
+        statusText = `1T7P 3'->5' Exo excised bad ${BASE_NAMES[pendingWrongBase]} dNMP -> Snapping primer back to Pol Palm!`;
+        if (exoProgress <= 0.0) {
+          pendingWrongBase = -1;
+          phase = "SEEK_DNTP";
+          phaseTimer = 0.0;
+        }
+      } else if (phase === "ADVANCING") {
+        scrollFrac += sDt * 2.9;
         fingersClose = Math.max(0.0, 1.0 - scrollFrac * 1.5);
         if (scrollFrac >= 1.0) {
           scrollFrac = 0.0;
-          advancing = false;
           bpIndex += 1;
           fingersClose = 0.0;
+          phase = "SEEK_DNTP";
         }
-      } else if (activeDock) {
-        // Pull matched nucleotide smoothly into active site (-46, 0, 0) and clamp Fingers!
+      } else if (phase === "CLAMPING" && activeDock) {
         activeDock.timer += sDt * 3.6;
         const p = Math.min(1.0, activeDock.timer);
-        const targetPhi = ((bpIndex) * 34.3) * Math.PI / 180;
-        const tx = -46.0;
+        const targetPhi = (bpIndex * 34.3) * Math.PI / 180;
+        const tx = polSite[0];
         const ty = -Math.cos(targetPhi) * 5.2;
         const tz = -Math.sin(targetPhi) * 5.2;
         activeDock.x += (tx - activeDock.x) * Math.min(1.0, sDt * 14.0);
         activeDock.y += (ty - activeDock.y) * Math.min(1.0, sDt * 14.0);
         activeDock.z += (tz - activeDock.z) * Math.min(1.0, sDt * 14.0);
         fingersClose = Math.sin(p * Math.PI * 0.5);
-        statusText = `Matched ${BASE_DNTP[reqIncoming]} (${BASE_NAMES[reqIncoming]}↔${BASE_NAMES[reqTemplate]}) — Fingers Clamping`;
+        const isWrong = activeDock.base !== reqIncoming;
+        statusText = activeDock.isDd
+          ? `Incorporating 2',3'-ddCTP opposite G — NO 3'-OH!`
+          : (isWrong
+            ? `Near-cognate ${BASE_DNTP[activeDock.base]} slipped into 1T7P Palm!`
+            : `Matched ${BASE_DNTP[reqIncoming]} (${BASE_NAMES[reqIncoming]}↔${BASE_NAMES[reqTemplate]}) — O-Helix Fingers Clamping`);
 
         if (p >= 1.0) {
-          // Eject pyrophosphate (PPi) into solution!
-          const ppi = ppis[ppiCursor++ % N_PPI];
-          ppi.alive = 1.6;
-          ppi.x = -46.0; ppi.y = ty * 1.6; ppi.z = tz * 1.6;
-          const out = v3.norm([Math.random() - 0.5, ty + 1, tz + 1]);
-          ppi.vx = out[0] * 48; ppi.vy = out[1] * 48; ppi.vz = out[2] * 48;
-
+          spawnProduct("ppi", polSite[0], ty * 1.5, tz * 1.5, 6, 1.6);
+          const wasDd = activeDock.isDd;
+          const dockedBase = activeDock.base;
           respawnFree(activeDock, false);
           activeDock = null;
-          advancing = true;
-          scrollFrac = 0.0;
+
+          if (wasDd) {
+            bpIndex += 1;
+            phase = "STALL_DDCTP";
+          } else if (isWrong) {
+            if (cfg.exoDead) {
+              // Exo- mutant: mismatch is NOT excised — permanently baked into daughter dsDNA!
+              mismatchMap.set(bpIndex, dockedBase);
+              errorCount += 1;
+              spawnProduct("spark", polSite[0], 0, 0, 1, 0.8);
+              phase = "ADVANCING";
+              scrollFrac = 0.0;
+            } else {
+              // Real 3'->5' Exo proofreading excursion!
+              pendingWrongBase = dockedBase;
+              phase = "EXO_TRANSFER";
+              phaseTimer = 0.0;
+              exoProgress = 0.0;
+            }
+          } else {
+            phase = "ADVANCING";
+            scrollFrac = 0.0;
+          }
         }
       } else {
         fingersClose *= Math.exp(-sDt * 6.0);
-        statusText = `Template [${BASE_NAMES[reqTemplate]}] → Seeking ${BASE_DNTP[reqIncoming]} (${BASE_NAMES[reqIncoming]})`;
+        if (forkGap <= 0) {
+          phase = "STALL_FORK";
+          statusText = cfg.helLock
+            ? `FORK STALLED: dTTPgS locked 6N7V Helicase (0 rad/s) — no unwound template!`
+            : `Waiting for 6N7V Helicase to burn dTTP and unwind template…`;
+        } else if (cfg.noG && reqIncoming === 2) {
+          phase = "STALL_STARVED";
+          statusText = `dGTP STARVED at template [C] (bp #${bpIndex}) — 6N7V Helicase uncoupling (+${forkGap} bp ssDNA on 1JE5 SSB)!`;
+        } else {
+          phase = "SEEK_DNTP";
+          statusText = `Template [${BASE_NAMES[reqTemplate]}] → Seeking ${BASE_DNTP[reqIncoming]} (${BASE_NAMES[reqIncoming]})`;
+        }
       }
 
-      // Step free diffusing A/G/T/C molecules
+      // --- C. STEP CONSERVED FREE dNTP POOL (FEEDS BOTH 1T7P POL & 6N7V HELICASE!) ---
       const kick = Math.sqrt(Math.max(sDt, 1e-4)) * 52.0;
-      for (let i = 0; i < N_FREE; i++) {
+      const canPolCapture = (phase === "SEEK_DNTP" && !activeDock && forkGap > 0);
+      const canHelBurn = (!cfg.helLock && helCooldown <= 0.0 && forkGap < (cfg.noG ? 22 : 12));
+
+      for (let i = 0; i < free.length; i++) {
         const m = free[i];
         if (m === activeDock) continue;
         m.ang += m.vang * sDt;
-
-        if (m.state === 2) {
-          m.timer -= sDt;
-          if (m.timer <= 0) m.state = 0;
-        }
+        if (m.state === 2) { m.timer -= sDt; if (m.timer <= 0) m.state = 0; }
 
         m.vx = m.vx * 0.89 + (Math.random() - 0.5) * kick;
         m.vy = m.vy * 0.89 + (Math.random() - 0.5) * kick;
         m.vz = m.vz * 0.89 + (Math.random() - 0.5) * kick;
 
-        const dx = -46.0 - m.x, dy = -m.y, dz = -m.z;
-        const dA = Math.hypot(dx, dy, dz);
-
-        // Mild electrostatic steering toward active-site mouth (-46, 0, 0)
-        if (dA < 68.0 && dA > 4.0 && m.state === 0) {
-          const pull = (m.base === reqIncoming && !activeDock && !advancing) ? 34.0 / (dA + 6.0) : 14.0 / (dA + 8.0);
-          m.vx += (dx / dA) * pull;
-          m.vy += (dy / dA) * pull;
-          m.vz += (dz / dA) * pull;
+        // 1) Helicase 6N7V captures real dTTP fuel (base === 1) to unwind 1 bp!
+        if (m.base === 1 && canHelBurn && m.state === 0) {
+          const hx = helSite[0] - m.x, hy = helSite[1] - m.y, hz = helSite[2] - m.z;
+          const dH = Math.hypot(hx, hy, hz);
+          if (dH < 95.0 && dH > 4.0) {
+            const hp = 40.0 / (dH + 8.0);
+            m.vx += (hx / dH) * hp; m.vy += (hy / dH) * hp; m.vz += (hz / dH) * hp;
+          }
+          if (dH < 24.0) {
+            // REAL dTTP HYDROLYSIS AT 6N7V HEXAMER CLEFT -> +1 bp unwound + mechanical hexamer twist!
+            unwoundBp += 1;
+            helDttpBurned += 1;
+            helOmega = Math.min(4.8, helOmega + 2.4);
+            helCooldown = 0.22;
+            spawnProduct("ppi", helSite[0], helSite[1] + 12, helSite[2], 6, 1.3);
+            if (unwoundBp >= nextPrimerBp) {
+              // REAL 1NUI PRIMASE synthesizes a 4-nt RNA Okazaki primer on the displaced lagging strand!
+              okazakiPrimers.push({ startBp: unwoundBp - 2, len: 4 });
+              if (okazakiPrimers.length > 6) okazakiPrimers.shift();
+              primersBuilt += 1;
+              nextPrimerBp += 10;
+              spawnProduct("spark", priSite[0], priSite[1], priSite[2], 2, 0.70);
+            }
+            respawnFree(m, false);
+            continue;
+          }
         }
 
-        m.x += m.vx * sDt * 2.1;
-        m.y += m.vy * sDt * 2.1;
-        m.z += m.vz * sDt * 2.1;
+        // 2) 1T7P Polymerase mouth electrostatic & steric encounter
+        const dx = polSite[0] - m.x, dy = polSite[1] - m.y, dz = polSite[2] - m.z;
+        const dA = Math.hypot(dx, dy, dz);
+        if (dA < 74.0 && dA > 4.0 && m.state === 0) {
+          const want = (m.base === reqIncoming && canPolCapture);
+          const pull = want ? 36.0 / (dA + 6.0) : 12.0 / (dA + 8.0);
+          m.vx += (dx / dA) * pull; m.vy += (dy / dA) * pull; m.vz += (dz / dA) * pull;
+        }
+        m.x += m.vx * sDt * 2.1; m.y += m.vy * sDt * 2.1; m.z += m.vz * sDt * 2.1;
 
-        // Active-site encounter check at x = -46 A!
-        if (dA < 17.0 && m.state === 0 && !activeDock && !advancing) {
+        if (dA < 17.5 && m.state === 0 && canPolCapture && !activeDock) {
           if (m.base === reqIncoming) {
-            m.state = 1;
-            m.timer = 0.0;
-            activeDock = m;
+            m.state = 1; m.timer = 0.0; activeDock = m; phase = "CLAMPING";
+          } else if (cfg.slipProb > 0 && Math.random() < cfg.slipProb) {
+            // Rare near-cognate misincorporation slip -> triggers real 1T7P Exo proofreading (or permanent error if Exo-!)
+            m.state = 1; m.timer = 0.0; activeDock = m; phase = "CLAMPING";
           } else {
-            // Wrong Watson-Crick base -> steric rejection bounce!
-            m.state = 2;
-            m.timer = 0.45;
+            m.state = 2; m.timer = 0.45;
             const out = v3.norm([-dx + 0.1, -dy + 0.2, -dz + 0.1]);
             m.vx = out[0] * 55; m.vy = out[1] * 55; m.vz = out[2] * 55;
             rejectedCount += 1;
           }
         }
 
-        // Keep free pool inside a 155 A box around the fork
-        const distC = Math.hypot(m.x + 10, m.y, m.z);
-        if (distC > 155.0) {
-          const inv = 148.0 / distC;
-          m.x = -10 + (m.x + 10) * inv; m.y *= inv; m.z *= inv;
+        const distC = Math.hypot(m.x - 4, m.y, m.z);
+        if (distC > 165.0) {
+          const inv = 156.0 / distC;
+          m.x = 4 + (m.x - 4) * inv; m.y *= inv; m.z *= inv;
           m.vx *= -0.7; m.vy *= -0.7; m.vz *= -0.7;
         }
       }
 
-      // Step ejected pyrophosphates (PPi)
-      for (const p of ppis) {
-        if (p.alive > 0) {
-          p.alive -= sDt;
-          p.x += p.vx * sDt; p.y += p.vy * sDt; p.z += p.vz * sDt;
-        }
+      // Step ejected PPi, excised dNMPs, and sparks
+      for (let i = products.length - 1; i >= 0; i--) {
+        const p = products[i];
+        p.alive -= sDt;
+        if (p.alive <= 0) { products.splice(i, 1); continue; }
+        p.x += p.vx * sDt; p.y += p.vy * sDt; p.z += p.vz * sDt;
       }
     }
 
-    // ---- Pack all dynamic DNA + free AGTC + PPi spheres into `buf` ----
+    // ---- Pack all dynamic DNA + frayed Exo primer + RNA Okazaki primers + free dNTPs + PPi/dNMP ----
     let outIdx = 0;
     const emit = (x, y, z, r, elCode, flags) => {
       if (outIdx >= MAX_SPHERES) return;
@@ -1284,98 +1470,108 @@ function createReplisomeSim() {
     };
 
     const tNow = performance.now() * 0.001;
-    const xActive = -46.0;
+    const xActive = polSite[0];
     const pitchA = 3.4;
     const twistRad = (34.3 * Math.PI) / 180.0;
+    // Fork vertex X shifts rightward when Helicase uncouples ahead of stalled Pol (dGTP starvation)!
+    const forkExtraA = Math.max(0, Math.min(48.0, (forkGap - 8) * 2.4));
 
-    // Draw 96 base pairs indexed relative to current active-site bp (`k = 0` sits right at x = -46 A)
-    // k in [-44 .. +51]:
-    //   k < 0   : newly synthesized dsDNA exiting 1T7P; for x < -112 A (~4-5s after joining) spontaneously unzips!
-    //   k = 0   : active-site template base waiting for matching dNTP
-    //   k > 0   : exposed template between Replicase & Helicase (x in [-46, +58]);
-    //             for x > +58 (inside/ahead of 6N7V Helicase) duplex DNA being split by the rotating ring!
     for (let k = -44; k <= 51; k++) {
       const globalBp = bpIndex + k;
       const x = xActive + (k - scrollFrac) * pitchA;
-      const phi = (globalBp) * twistRad;
+      const phi = globalBp * twistRad;
       const c = Math.cos(phi), s = Math.sin(phi);
       const tBase = templateBaseAt(globalBp);
-      const cBase = COMPLEMENT[tBase];
-
-      // --- 1. Template strand (continuous through BOTH 6N7V Helicase pore & 1T7P Replicase!) ---
-      // Spontaneous downstream unzipping (> ~4s after synthesis, x < -108 A):
-      let meltDown = 0.0;
-      if (x < -108.0) {
-        const u = Math.min(1.0, (-108.0 - x) / 62.0);
-        meltDown = u * u * (3.0 - 2.0 * u); // smooth S-curve unzip!
-      }
-      const breatheY = meltDown * (18.0 + 4.0 * Math.sin(tNow * 2.2 + k * 0.35));
+      const cBase = mismatchMap.has(globalBp) ? mismatchMap.get(globalBp) : COMPLEMENT[tBase];
+      const isErrBp = mismatchMap.has(globalBp);
       const rBack = 9.0;
-      const txB = x, tyB = c * rBack + breatheY, tzB = s * rBack;
-      const isAct = (k === 0) ? 1 : 0;
-      // Phosphate + sugar backbone spheres
-      emit(txB, tyB, tzB, 2.15, 4, 0);
-      emit(x + 1.1, c * 6.8 + breatheY, s * 6.8, 1.85, 4, 0);
-      // Template Base spheres (purines A/G = 2-ring double sphere, pyrimidines T/C = 1-ring)
-      const isPurT = (tBase === 0 || tBase === 2);
-      emit(x, c * 4.2 + breatheY, s * 4.2, 2.05, tBase, isAct);
-      if (isPurT) emit(x, c * 1.9 + breatheY, s * 1.9, 1.90, tBase, isAct);
 
-      // --- 2. Complementary strand (3 distinct biological regions!) ---
+      // 1. Continuous Template Strand (ZERO fake downstream unzipping — intact B-DNA duplex for k < 0!)
+      const isAct = (k === 0) ? 1 : 0;
+      emit(x, c * rBack, s * rBack, 2.15, 4, 0);
+      emit(x + 1.1, c * 6.8, s * 6.8, 1.85, 4, 0);
+      const isPurT = (tBase === 0 || tBase === 2);
+      emit(x, c * 4.2, s * 4.2, 2.05, tBase, isAct);
+      if (isPurT) emit(x, c * 1.9, s * 1.9, 1.90, tBase, isAct);
+
+      // 2. Leading Daughter Strand (k < 0) — with REAL 3'->5' Exonuclease Primer Fraying for k in [-4..-1]!
       if (k < 0) {
-        // Newly synthesized strand (joined at 1T7P, then spontaneously unzips ~4s downstream at x < -108 A!)
-        const cyB = -c * rBack - breatheY;
-        const czB = -s * rBack;
-        const freshFlash = (k === -1 && advancing) ? 1 : 0;
-        emit(x, cyB, czB, 2.15, 5, freshFlash);
-        emit(x - 1.1, -c * 6.8 - breatheY, -s * 6.8, 1.85, 5, freshFlash);
-        const isPurC = (cBase === 0 || cBase === 2);
-        emit(x, -c * 4.2 - breatheY, -s * 4.2, 2.05, cBase, freshFlash);
-        if (isPurC) emit(x, -c * 1.9 - breatheY, -s * 1.9, 1.90, cBase, freshFlash);
-      } else if (x > 26.0) {
-        // Upstream duplex being actively split apart by the 6N7V Hexameric Helicase!
-        // x > 86 A: zipped duplex entering helicase. x in [26, 86]: helicase wedges strand outward!
+        let bx = x, by = -c * rBack, bz = -s * rBack;
+        let sx = x - 1.1, sy = -c * 6.8, sz = -s * 6.8;
+        let nx = x, ny = -c * 4.2, nz = -s * 4.2;
+        let isExoFray = false;
+        if (exoProgress > 0.01 && k >= -4) {
+          // Smooth physical fray of the 3'-terminal 4 nt right into 1T7P Exo pocket [-68.2, 22.5, 23.4]!
+          const u = ((k + 5) / 4.0) * exoProgress; // k=-4 -> 0.25*e, k=-1 -> 1.0*e
+          const smooth = u * u * (3.0 - 2.0 * u);
+          bx = bx + (exoSite[0] - bx) * smooth;
+          by = by + (exoSite[1] - by) * smooth;
+          bz = bz + (exoSite[2] - bz) * smooth;
+          sx = bx + 1.5; sy = by - 1.2; sz = bz - 1.0;
+          nx = bx + 2.6; ny = by - 2.2; nz = bz - 1.8;
+          isExoFray = (k === -1);
+        }
+        const freshFlash = (isErrBp || isExoFray) ? 2 : ((k === -1 && phase === "ADVANCING") ? 1 : 0);
+        const showBase = (isExoFray && pendingWrongBase >= 0) ? pendingWrongBase : cBase;
+        emit(bx, by, bz, 2.15, isErrBp ? 1 : 5, freshFlash);
+        emit(sx, sy, sz, 1.85, isErrBp ? 1 : 5, freshFlash);
+        emit(nx, ny, nz, 2.05, isErrBp ? 1 : showBase, freshFlash);
+        if ((showBase === 0 || showBase === 2) && !isExoFray) {
+          emit(x, -c * 1.9, -s * 1.9, 1.90, isErrBp ? 1 : showBase, freshFlash);
+        }
+      } else if (x > -24.0) {
+        // 3. Displaced Lagging Strand splitting off 6N7V Helicase -> threaded past 1NUI Primase -> coated by 1JE5 SSB!
+        const splitStart = 84.0 + forkExtraA * 0.4;
         let split = 0.0;
-        if (x < 86.0) {
-          const u = Math.min(1.0, (86.0 - x) / 60.0);
+        if (x < splitStart) {
+          const u = Math.min(1.0, (splitStart - x) / 58.0);
           split = u * u * (3.0 - 2.0 * u);
         }
-        // Displaced strand peels smoothly up & outside the helicase outer rim (radius ~68 A)
-        const peelY = split * (58.0 + 5.0 * Math.sin(tNow * 2.5 + k * 0.4));
+        const peelY = split * (64.0 + 3.5 * Math.sin(tNow * 2.2 + k * 0.35));
         const peelZ = split * 26.0;
-        const fadeR = (x < 36.0) ? Math.max(0.0, (x - 26.0) / 10.0) : 1.0;
-        if (fadeR > 0.08) {
-          emit(x, -c * rBack + peelY, -s * rBack + peelZ, 2.15 * fadeR, 5, 0);
-          emit(x, -c * 6.8 + peelY, -s * 6.8 + peelZ, 1.85 * fadeR, 5, 0);
-          const isPurC = (cBase === 0 || cBase === 2);
-          emit(x, -c * 4.2 + peelY, -s * 4.2 + peelZ, 2.05 * fadeR, cBase, 0);
-          if (isPurC) emit(x, -c * 1.9 + peelY, -s * 1.9 + peelZ, 1.90 * fadeR, cBase, 0);
+        const fadeR = (x < -12.0) ? Math.max(0.0, (x + 24.0) / 12.0) : 1.0;
+        if (fadeR > 0.1) {
+          emit(x, -c * rBack + peelY, -s * rBack + peelZ, 2.10 * fadeR, 5, 0);
+          emit(x, -c * 6.8 + peelY, -s * 6.8 + peelZ, 1.80 * fadeR, 5, 0);
+          emit(x, -c * 4.2 + peelY, -s * 4.2 + peelZ, 2.00 * fadeR, cBase, 0);
+          // Check if a real 1NUI-synthesized 4-nt RNA Okazaki primer is hybridized to this lagging-strand bp!
+          for (const pr of okazakiPrimers) {
+            if (globalBp >= pr.startBp && globalBp < pr.startBp + pr.len) {
+              // Glowing amber-emerald nascent RNA primer annealed to the lagging ssDNA!
+              emit(x, -c * 1.2 + peelY + 4.8, -s * 1.2 + peelZ + 3.2, 2.15 * fadeR, 2, 1);
+              emit(x, -c * 3.0 + peelY + 7.2, -s * 3.0 + peelZ + 4.8, 1.90 * fadeR, 0, 1);
+              break;
+            }
+          }
         }
       }
     }
 
-    // --- 3. Free floating A / G / T / C multi-atom nucleotides in solution ---
-    for (let i = 0; i < N_FREE; i++) {
+    // 4. Free conserved dATP / dTTP / dGTP / dCTP molecules
+    for (let i = 0; i < free.length; i++) {
       const m = free[i];
       const ca = Math.cos(m.ang), sa = Math.sin(m.ang);
-      const fl = (m.state === 1) ? 1 : ((m.state === 2) ? 2 : 0);
-      // 4-sphere nucleotide cluster: colored base (larger) + deoxyribose sugar + alpha-P + beta/gamma-PPi tail!
-      emit(m.x, m.y, m.z, 2.35, m.base, fl);
+      const fl = (m.state === 1 || m.isDd) ? 1 : ((m.state === 2) ? 2 : 0);
+      emit(m.x, m.y, m.z, 2.35, m.isDd ? 1 : m.base, fl);
       emit(m.x + ca * 2.8, m.y + sa * 2.8, m.z + 0.6, 1.75, 5, fl);
       emit(m.x + ca * 5.2, m.y + sa * 5.2, m.z + 1.4, 1.60, 6, fl);
       emit(m.x + ca * 7.4, m.y + sa * 7.4, m.z + 2.0, 1.45, 6, fl);
     }
 
-    // --- 4. Ejected pyrophosphate (PPi) dimers ---
-    for (const p of ppis) {
-      if (p.alive > 0) {
-        const s = Math.min(1.0, p.alive);
-        emit(p.x, p.y, p.z, 1.65 * s, 6, 1);
-        emit(p.x + 2.2, p.y + 1.1, p.z, 1.55 * s, 6, 1);
+    // 5. Ejected PPi dimers, Excised dNMPs (from 1T7P Exo), & Reaction Sparks
+    for (const p of products) {
+      const f = Math.max(0.0, p.alive / p.maxAlive);
+      if (p.kind === "dnmp") {
+        emit(p.x, p.y, p.z, 2.45 * (0.5 + 0.5 * f), p.el, 2);
+        emit(p.x + 2.4, p.y + 1.2, p.z, 1.75 * (0.5 + 0.5 * f), 6, 1);
+      } else if (p.kind === "ppi") {
+        emit(p.x, p.y, p.z, 1.65 * Math.min(1.0, f * 1.4), 6, 1);
+        emit(p.x + 2.2, p.y + 1.1, p.z, 1.55 * Math.min(1.0, f * 1.4), 6, 1);
+      } else {
+        emit(p.x, p.y, p.z, 3.8 * f + 0.8, p.el, 1);
       }
     }
 
-    // Build live scrolling sequence tape
     let tape = "";
     for (let k = -5; k <= 6; k++) {
       const ch = BASE_NAMES[templateBaseAt(bpIndex + k)];
@@ -1383,19 +1579,18 @@ function createReplisomeSim() {
     }
 
     return {
-      count: outIdx,
-      buf,
-      fingersClose,
-      bpIndex,
-      rejectedCount,
-      tape,
-      statusText,
-      reqTemplate,
-      reqIncoming,
+      count: outIdx, buf, presetKey, badge: cfg.badge,
+      fingersClose, bpIndex, unwoundBp, forkGap,
+      helAngle, helOmega, helDttpBurned,
+      rejectedCount, exoExcised, errorCount, primersBuilt,
+      phase, exoProgress,
+      tape, statusText, reqTemplate, reqIncoming,
+      free, products, okazakiPrimers,
     };
   }
 
-  return { step, maxSpheres: MAX_SPHERES };
+  reset("wt");
+  return { step, reset, setPreset, maxSpheres: MAX_SPHERES };
 }
 
 /* ===================== Phase 3B: 100% Causal Double-Membrane Mitochondrion Engine ===================== */
@@ -2518,9 +2713,10 @@ async function boot() {
     "1T7P": makeAtomVAO(stitchAssets["1T7P"].data),
   };
 
-  // Replisome dynamic DNA + AGTC buffer
-  const repSim = createReplisomeSim();
+  // Replisome dynamic DNA + conserved dNTP / Exo / Primase buffer
+  const repSim = createReplisomeSim(repMeta);
   const repDynMesh = makeAtomVAO(new Float32Array(repSim.maxSpheres * 6), true);
+  window.__msRep = repSim;
 
   const aSite = riboMeta.landmarks.a_site;
   const ptc = riboMeta.landmarks.ptc;
@@ -2743,11 +2939,11 @@ async function boot() {
       { id: "cut", label: "Core Cutaway", fn: () => { cam.tTarget = [0, 0, 0]; cam.tDist = 170; cam.tYaw = 0.55; cam.tPitch = 0.20; state.cutAxis = "view"; syncCutAxisUI(); setCut(true, 10); } },
     ],
     replisome: [
-      { id: "overview", label: "Replisome Harmony", fn: () => { cam.tTarget = [2, 8, 0]; cam.tDist = 330; cam.tYaw = 0.25; cam.tPitch = 0.24; setCut(false, 0); } },
-      { id: "pol", label: "Replicase Active Site", fn: () => { cam.tTarget = [-46, 0, 0]; cam.tDist = 115; cam.tYaw = 0.42; cam.tPitch = 0.16; setCut(true, 10); } },
-      { id: "hel", label: "Helicase Fork", fn: () => { cam.tTarget = [62, 10, 0]; cam.tDist = 150; cam.tYaw = -0.58; cam.tPitch = 0.22; setCut(false, 0); } },
-      { id: "slice", label: "Pore Cutaway", fn: () => { cam.tTarget = [4, 4, 0]; cam.tDist = 250; cam.tYaw = 0.05; cam.tPitch = 0.12; state.cutAxis = "tunnel"; syncCutAxisUI(); setCut(true, 6); } },
-      { id: "unzip", label: "Downstream Unzip", fn: () => { cam.tTarget = [-135, 0, 0]; cam.tDist = 165; cam.tYaw = 0.32; cam.tPitch = 0.20; setCut(false, 0); } },
+      { id: "overview", label: "4-PDB Fork Overview", fn: () => { cam.tTarget = [2, 18, 8]; cam.tDist = 345; cam.tYaw = 0.20; cam.tPitch = 0.22; setCut(false, 0); } },
+      { id: "pol", label: "1T7P Pol & Fingers", fn: () => { cam.tTarget = [-46, 4, 4]; cam.tDist = 128; cam.tYaw = 0.42; cam.tPitch = 0.16; setCut(true, 10); } },
+      { id: "exo", label: "3'→5' Exo Proofread", fn: () => { cam.tTarget = [-58, 14, 14]; cam.tDist = 135; cam.tYaw = -0.35; cam.tPitch = 0.22; setCut(false, 0); } },
+      { id: "hel", label: "6N7V Helicase Pore", fn: () => { cam.tTarget = [62, 10, 0]; cam.tDist = 155; cam.tYaw = -0.58; cam.tPitch = 0.22; setCut(false, 0); } },
+      { id: "primase", label: "1NUI Primase & 1JE5 SSB", fn: () => { cam.tTarget = [18, 60, 24]; cam.tDist = 195; cam.tYaw = 0.14; cam.tPitch = 0.14; setCut(false, 0); } },
     ],
     ribosome: [
       { id: "causal", label: "Causal Machinery", fn: () => {
@@ -2804,10 +3000,12 @@ async function boot() {
       { id: 1, label: "Thioredoxin B", color: "#eb7561" },
     ],
     replisome: [
-      { id: 0, label: "Pol Palm/Clamp", color: "#4270ad" },
-      { id: 1, label: "Pol Fingers", color: "#e68457" },
-      { id: 2, label: "Helicase A/C/E", color: "#2e9ea3" },
-      { id: 3, label: "Helicase B/D/F", color: "#47b8ad" },
+      { id: 0, label: "1T7P Pol Palm/Clamp", color: "#4270ad" },
+      { id: 1, label: "1T7P Fingers (O-Helix)", color: "#e68457" },
+      { id: 2, label: "6N7V Helicase A/C/E", color: "#2e9ea3" },
+      { id: 3, label: "6N7V Helicase B/D/F", color: "#47b8ad" },
+      { id: 4, label: "1T7P 3'→5' Exo Site", color: "#ad6be0" },
+      { id: 5, label: "1NUI Primase + 1JE5 SSB", color: "#ebb842" },
     ],
     mito: [
       { id: 0, label: "Complex I (4HEA)", color: "#2e94d6" },
@@ -2894,6 +3092,7 @@ async function boot() {
     document.getElementById("agtc-bar").style.display = isRep ? "flex" : "none";
     document.getElementById("sec-stitch-ctrl").style.display = isSt ? "flex" : "none";
     document.getElementById("sec-mito-ctrl").style.display = isMito ? "flex" : "none";
+    document.getElementById("sec-rep-ctrl").style.display = isRep ? "flex" : "none";
     document.getElementById("sec-ribo-geom").style.display = isRibo ? "flex" : "none";
     document.getElementById("row-speed").style.display = "flex";
     document.getElementById("lbl-motion").textContent = isMito ? "Live OXPHOS Coupling" : (isSt ? "310 K Thermal Breathing" : (isRep ? "Replisome Harmony" : "Live Rodnina Ratchet"));
@@ -2917,7 +3116,7 @@ async function boot() {
         `PDB ${sa.complex.source_id} · ${sa.complex.total_full_atoms.toLocaleString()} atoms · RT-Core ${traj ? traj.summary.mean_gpu_ms.toFixed(2) : "--"} ms/step`;
     } else if (isRep) {
       document.getElementById("prov-sub").textContent =
-        `PDB 1T7P (2.2 Å Pol) + 6N7V (3.8 Å Helicase) · ${repMeta.provenance.full_atom_count.toLocaleString()} protein atoms`;
+        `PDB ${repMeta.provenance.source_id} · ${repMeta.provenance.full_atom_count.toLocaleString()} heavy atoms · Causal Leading + Lagging Fork`;
     } else {
       document.getElementById("prov-sub").textContent =
         `PDB ${riboMeta.provenance.source_id} · ${riboMeta.provenance.resolution_a.toFixed(2)} Å Cryo-EM · ${riboMeta.provenance.full_atom_count.toLocaleString()} atoms`;
@@ -2989,6 +3188,14 @@ async function boot() {
       document.querySelectorAll("[data-mito]").forEach(b => b.classList.toggle("active", b.dataset.mito === k));
     }));
   document.getElementById("btn-mt-reset").addEventListener("click", () => mitoSim.reset());
+
+  document.querySelectorAll("[data-rep]").forEach(btn =>
+    btn.addEventListener("click", () => {
+      const k = btn.dataset.rep;
+      repSim.setPreset(k);
+      document.querySelectorAll("[data-rep]").forEach(b => b.classList.toggle("active", b.dataset.rep === k));
+    }));
+  document.getElementById("btn-rp-reset").addEventListener("click", () => repSim.reset());
 
   document.querySelectorAll("[data-stpdb]").forEach(btn =>
     btn.addEventListener("click", () => {
@@ -5625,30 +5832,41 @@ async function boot() {
         : "Unbiased RT-Core Atomic Self-Stitching (Pol + Clamp · 0 Target Bias)";
     } else if (isRep) {
       lastRepOut = repSim.step(dt, state.speed, state.ratchet);
+      window.__msRepOut = lastRepOut;
       gl.bindBuffer(gl.ARRAY_BUFFER, repDynMesh.vbo);
       gl.bufferSubData(gl.ARRAY_BUFFER, 0, lastRepOut.buf.subarray(0, lastRepOut.count * 6));
 
       const doms = repMeta.domains;
       const kin = repMeta.kinematics;
-      // 1T7P Palm/Clamp: subtle thermal recoil
+      const lm = repMeta.landmarks || {};
+      // 1T7P Palm/Clamp
       m0 = mat4Translate(doms[0].origin);
-      // 1T7P Fingers: physically swings closed (~14 deg) around h-hinge when matching AGTC docks!
+      // 1T7P O-Helix Fingers: physically swings closed (~14 deg) when matching dNTP docks!
       const fAng = lastRepOut.fingersClose * 0.24;
       const fRot = mat4RotAroundPivot(kin.fingers_axis, fAng, kin.fingers_pivot);
       m1 = mat4Mul(fRot, mat4Translate(doms[1].origin));
-      // 6N7V Hexameric Helicase: continuous hand-over-hand spiral rotation around +X DNA pore!
-      const helSpin = state.ratchet ? (tSec * 0.85 * state.speed) : 0.0;
-      const pumpA = state.ratchet ? Math.sin(tSec * 4.2 * state.speed) * 1.4 : 0.0;
+      // 6N7V Hexameric Helicase: REAL dTTP-fueled mechanical hand-over-hand spiral rotation (0 rad/s under dTTPgS!)
+      const helSpin = lastRepOut.helAngle;
+      const pumpAmp = Math.min(1.5, Math.abs(lastRepOut.helOmega) * 0.65);
+      const pumpA = Math.sin(helSpin * 3.0) * pumpAmp;
       const pumpB = -pumpA;
       const hRotA = mat4Mul(mat4Translate([pumpA, 0, 0]), mat4RotAroundPivot([1, 0, 0], helSpin, kin.helicase_center));
       const hRotB = mat4Mul(mat4Translate([pumpB, 0, 0]), mat4RotAroundPivot([1, 0, 0], helSpin, kin.helicase_center));
       m2 = mat4Mul(hRotA, mat4Translate(doms[2].origin));
       m3 = mat4Mul(hRotB, mat4Translate(doms[3].origin));
+      // Domain 4: 1T7P 3'->5' Proofreading Exonuclease Domain
+      m4 = doms[4] ? mat4Translate(doms[4].origin) : I4;
+      // Domain 5: Real 1NUI T7 gp4 Primase + 1JE5 T7 gp2.5 SSB dimer coating lagging ssDNA!
+      m5 = doms[5] ? mat4Translate(doms[5].origin) : I4;
 
-      l1Pt = [-46, 26, 0]; l2Pt = [62, 48, 0]; l3Pt = [-138, 22, 0];
-      lm1.textContent = "DNA Replicase (1T7P · Fingers Clamp)";
-      lm2.textContent = "DNA Helicase (6N7V · Splits Duplex)";
-      lm3.textContent = "Spontaneous Unzip (~4s post-join)";
+      l1Pt = [-46, -28, 0];
+      l2Pt = lm.exo_site ? [lm.exo_site[0], lm.exo_site[1] + 18, lm.exo_site[2]] : [-68, 40, 24];
+      l3Pt = [62, -46, 0];
+      l4Pt = lm.primase_site ? [lm.primase_site[0] - 20, lm.primase_site[1] + 24, lm.primase_site[2]] : [24, 80, 22];
+      lm1.textContent = "1T7P Pol & Fingers";
+      lm2.textContent = "1T7P 3'→5' Exo";
+      lm3.textContent = "6N7V Helicase (dTTP)";
+      lm4.textContent = "1NUI Primase + 1JE5 SSB";
     } else {
       advancePhase2Ribosome(state.copies === 1);
       m0 = mRibo0; m1 = mRibo1; m2 = mRibo2; m3 = mRibo3;
@@ -6221,6 +6439,60 @@ async function boot() {
       } else {
         hoverTip.style.display = "none";
       }
+    } else if (mouseHover.active && !dragMode && isRep && lastRepOut) {
+      const vw = window.innerWidth, vh = window.innerHeight;
+      const lm = repMeta.landmarks || {};
+      const ro = lastRepOut;
+      let bestHit = null, bestPx = 36.0;
+      const testR = (wp, maxR, infoFn) => {
+        if (!wp) return;
+        const pr = projectPoint(wp, view, proj, vw, vh);
+        if (!pr) return;
+        const d = Math.hypot(pr[0] - mouseHover.x, pr[1] - mouseHover.y);
+        if (d < Math.min(bestPx, maxR)) { bestPx = d; bestHit = infoFn(); }
+      };
+      testR(lm.active_site, 44, () => ({
+        title: "T7 DNA Polymerase · Palm & O-Helix Fingers (PDB 1T7P · 2.2 Å)",
+        attach: "Leading-strand 3' primer catalytic site + Thioredoxin processivity clamp",
+        live: `Live: ${ro.phase} · ${ro.bpIndex} bp built · ${ro.rejectedCount} steric rejections · ${ro.errorCount} permanent errors`,
+        fact: "Checks Watson-Crick minor-groove geometry by clamping its O-helix Fingers ~14 deg around incoming dNTPs before catalyzing phosphodiester bond formation and ejecting PPi!",
+      }));
+      testR(lm.exo_site, 40, () => ({
+        title: "1T7P 3'→5' Proofreading Exonuclease Domain (Asp5 · Glu7 · Asp65 · Asp174)",
+        attach: "39.4 Å from Pol Palm — two-metal-ion Mg²⁺ hydrolytic excision pocket",
+        live: `Live: ${ro.exoExcised} mismatches excised · Fray transfer=${Math.round(ro.exoProgress * 100)}%${ro.presetKey === "exo_minus" ? " — CATALYTICALLY DEAD (D5A/E7A)!" : ""}`,
+        fact: "When a mismatched base slips into the primer 3'-end, weakened base-pairing frays the terminal 4 nt ~39 Å into this Exo pocket, excising the bad dNMP before snapping back to resume synthesis!",
+      }));
+      testR(lm.helicase_fork, 48, () => ({
+        title: "T7 gp4 Hexameric DNA Helicase (PDB 6N7V · 3.8 Å Cryo-EM)",
+        attach: "6-subunit ring encircling leading-strand ssDNA ahead of 1T7P",
+        live: `Live: ω=${ro.helOmega.toFixed(2)} rad/s · ${ro.helDttpBurned} dTTP burned · ${ro.unwoundBp} bp unwound (Fork gap +${ro.forkGap} bp)`,
+        fact: "Burns real dTTP molecules hand-over-hand around its hexameric ring to wedge parental dsDNA apart! Locking it with non-hydrolyzable dTTPgS halts unwinding and starves 1T7P!",
+      }));
+      testR(lm.primase_site, 42, () => ({
+        title: "T7 gp4 Primase · Zn-Binding & RNA Pol Domain (PDB 1NUI · 1.8 Å)",
+        attach: "Mounted on lagging-strand exit of 6N7V Helicase",
+        live: `Live: ${ro.primersBuilt} RNA Okazaki primers synthesized on displaced lagging ssDNA`,
+        fact: "Because DNA polymerases cannot start de novo, T7 gp4 Primase synthesizes short 4-nt RNA primers (5'-GGGU-3') on the displaced lagging strand to initiate each Okazaki fragment!",
+      }));
+      testR(lm.ssb_site, 46, () => ({
+        title: "T7 gp2.5 ssDNA-Binding Protein Dimer (PDB 1JE5 · 1.9 Å)",
+        attach: "Coating exposed single-stranded lagging DNA loop behind 1NUI Primase",
+        live: `Live: Protecting +${ro.forkGap} bp single-stranded lagging DNA from hairpins & nucleases`,
+        fact: "Coats exposed lagging-strand ssDNA immediately as 6N7V unwinds it (expanding further during dGTP starvation uncoupling!), preventing secondary hairpins and recruiting Pol!",
+      }));
+      if (bestHit) {
+        hoverTip.innerHTML =
+          `<div class="ht-title">${bestHit.title}</div>` +
+          `<div class="ht-attach">${bestHit.attach}</div>` +
+          `<div class="ht-state">${bestHit.live}</div>` +
+          `<div class="ht-fact">${bestHit.fact}</div>`;
+        hoverTip.style.left = Math.min(vw - 325, mouseHover.x + 16) + "px";
+        hoverTip.style.top = Math.min(vh - 160, Math.max(12, mouseHover.y + 16)) + "px";
+        hoverTip.style.display = "block";
+      } else {
+        hoverTip.style.display = "none";
+      }
     } else if (hoverTip.style.display !== "none") {
       hoverTip.style.display = "none";
     }
@@ -6262,10 +6534,22 @@ async function boot() {
         document.getElementById("hud-stat1").innerHTML = `RT-Core <b class="hi">${stMetric.gpu_ms.toFixed(2)} ms/step</b>`;
         document.getElementById("hud-stat2").innerHTML = `Q<sub>nat</sub> <b class="hi">${(stMetric.q_nat * 100).toFixed(1)}%</b>`;
       } else if (isRep && lastRepOut) {
-        document.getElementById("hud-stat1").innerHTML = `Synthesized <b class="hi">${lastRepOut.bpIndex} bp</b>`;
-        document.getElementById("hud-stat2").innerHTML = `Mismatches Rejected <b>${lastRepOut.rejectedCount}</b>`;
-        document.getElementById("seq-tape").innerHTML = lastRepOut.tape.replace(/\[(.)\]/, '<span class="seq-cur">$1</span>');
-        document.getElementById("seq-status").textContent = lastRepOut.statusText;
+        const ro = lastRepOut;
+        const regEl = document.getElementById("rp-regime");
+        regEl.textContent = ro.badge;
+        const isFault = ro.presetKey !== "wt";
+        regEl.style.background = isFault ? "rgba(244,63,94,0.28)" : "rgba(45,212,191,0.22)";
+        regEl.style.color = isFault ? "#fda4af" : "#5eead4";
+        regEl.style.borderColor = isFault ? "rgba(244,63,94,0.65)" : "rgba(45,212,191,0.45)";
+        document.getElementById("rp-exo").textContent = `${ro.exoExcised}`;
+        document.getElementById("rp-err").textContent = `${ro.errorCount}`;
+        document.getElementById("rp-pri").textContent = `${ro.primersBuilt}`;
+        document.getElementById("rp-gap").textContent = `+${ro.forkGap} bp`;
+        document.getElementById("val-rp-bp").textContent = `${ro.bpIndex} bp · ${ro.exoExcised} exo`;
+        document.getElementById("hud-stat1").innerHTML = `Synthesized <b class="hi">${ro.bpIndex} bp</b> · Unwound <b>${ro.unwoundBp} bp</b>`;
+        document.getElementById("hud-stat2").innerHTML = `Exo Excised <b class="hi">${ro.exoExcised}</b> · Errors <b>${ro.errorCount}</b> · Hel <b>${ro.helOmega.toFixed(1)} rad/s</b>`;
+        document.getElementById("seq-tape").innerHTML = ro.tape.replace(/\[(.)\]/, '<span class="seq-cur">$1</span>');
+        document.getElementById("seq-status").textContent = ro.statusText;
       } else {
         const eff = riboMeta.provenance.full_atom_count * state.copies;
         document.getElementById("hud-stat1").innerHTML = `Effective Atoms <b class="hi">${eff >= 1e6 ? (eff/1e6).toFixed(2)+"M" : eff.toLocaleString()}</b>`;

@@ -1,18 +1,23 @@
-"""Real experimental T7 DNA Replisome assembly (1T7P Replicase + 6N7V Hexameric Helicase).
+"""Real experimental 4-PDB T7 DNA Replisome assembly (1T7P + 6N7V + 1NUI + 1JE5).
 
-Aligns two real RCSB PDB structures coaxially onto a shared +X replication fork axis:
-- `1T7P` (2.20 Å X-ray): T7 DNA Polymerase (Palm/Thumb/Exonuclease + Thioredoxin + articulating
-  O-helix Fingers domain) with its real primer 3'-end / dNTP active site placed at x = -46 Å.
-- `6N7V` (3.80 Å cryo-EM): T7 gp4 Hexameric DNA Helicase ring (6 subunits) with its real central
-  ssDNA channel aligned along +X and centered at x = +62 Å ahead of the polymerase.
+Aligns four real RCSB PDB structures onto a shared +X replication fork coordinate frame:
+- `1T7P` (2.20 Å X-ray): T7 DNA Polymerase + Thioredoxin split into 3 functional domains:
+    * Domain 0: Palm/Thumb + Thioredoxin Processivity Clamp (active site at x = -46 Å)
+    * Domain 1: Articulating O-helix Fingers domain (Chain A res 480..570)
+    * Domain 4: Real 3'->5' Proofreading Exonuclease domain (Chain A res 1..185; Asp5/Glu7/Asp65/Asp174)
+- `6N7V` (3.80 Å cryo-EM): T7 gp4 Hexameric DNA Helicase ring (6 subunits, Domains 2 & 3)
+  aligned coaxially along +X at x = +62 Å ahead of the polymerase.
+- `1NUI` (1.80 Å X-ray): T7 gp4 Primase domain (Chain A) positioned at the N-terminal
+  lagging-strand exit face of 6N7V to synthesize real RNA Okazaki primers.
+- `1JE5` (1.90 Å X-ray): T7 gp2.5 ssDNA-Binding Protein (Chains A+B dimer) coating the
+  displaced lagging-strand ssDNA loop peeling off the helicase.
 
-Static crystal/cryo-EM DNA chains are stripped so the microscope can thread a live, dynamic,
-base-by-base atomic B-DNA helix continuously through both pores.
+Static crystal DNA chains are stripped so the microscope threads a live, causal, base-by-base
+atomic B-DNA leading + lagging replication fork through all 4 experimental PDBs.
 """
 
 from __future__ import annotations
 
-import json
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -37,9 +42,13 @@ class ReplisomeAssembly:
     hel_provenance: Provenance
     domains: list[SphereSpecies]
     active_site_center: np.ndarray  # (3,) Replicase catalytic site (x = -46, y = 0, z = 0)
+    exo_site_center: np.ndarray  # (3,) Real 1T7P 3'->5' Exo catalytic Mg2+ pocket (Asp5/Glu7/Asp65/Asp174)
     helicase_center: np.ndarray  # (3,) Helicase ring center (x = +62, y = 0, z = 0)
+    primase_site_center: np.ndarray  # (3,) Real 1NUI T7 gp4 Primase catalytic site on lagging exit
+    ssb_center: np.ndarray  # (3,) Real 1JE5 T7 gp2.5 SSB dimer center coating lagging ssDNA
     fingers_pivot: np.ndarray  # (3,) Hinge pivot for 1T7P Fingers domain closing
     fingers_axis: np.ndarray  # (3,) Unit rotation axis for Fingers clamping
+    total_source_atoms: int = 0
 
 
 def _align_axis_to_x(axis: np.ndarray) -> np.ndarray:
@@ -59,7 +68,7 @@ def _align_axis_to_x(axis: np.ndarray) -> np.ndarray:
 
 
 def load_t7_replisome(cache_dir: Path = CACHE_DIR) -> ReplisomeAssembly:
-    """Load and coaxially align real 1T7P (Replicase) + 6N7V (Helicase) on the +X DNA axis."""
+    """Load and coaxially align real 1T7P + 6N7V + 1NUI + 1JE5 on the +X DNA replication fork."""
     cache_dir.mkdir(parents=True, exist_ok=True)
 
     # --- 1. 1T7P: T7 DNA Polymerase (Replicase) + Thioredoxin (2.2 Å X-ray) ---
@@ -87,7 +96,6 @@ def load_t7_replisome(cache_dir: Path = CACHE_DIR) -> ReplisomeAssembly:
     active_raw = d_pol["xyz"][m_dg3].mean(axis=0) if m_dg3.any() else p3
 
     R_pol = _align_axis_to_x(pol_axis)
-    # Place catalytic active site right at (-46, 0, 0) on the shared DNA axis
     active_target = np.array([-46.0, 0.0, 0.0], dtype=np.float64)
     pol_xyz = ((d_pol["xyz"].astype(np.float64) - active_raw) @ R_pol.T + active_target).astype(
         np.float32
@@ -95,24 +103,40 @@ def load_t7_replisome(cache_dir: Path = CACHE_DIR) -> ReplisomeAssembly:
 
     # Keep protein + catalytic Mg2+ (strip static crystal DNA chains P, T and crystal dNTP)
     m_pol_keep = (~m_p) & (~m_t) & (~np.isin(d_pol["res_names"], ["2DA", "DG3", "DTP", "TTP"]))
-    # Split 1T7P into:
-    #   Domain 0: Palm/Thumb/Exo + Thioredoxin + catalytic Mg2+
-    #   Domain 1: O-helix Fingers domain (Chain A residues 480..570) which clamps on Watson-Crick match!
+    # Split 1T7P into 3 real functional domains:
+    #   Domain 0: Palm/Thumb + Thioredoxin clamp + catalytic Mg2+
+    #   Domain 1: O-helix Fingers domain (Chain A residues 480..570)
+    #   Domain 4: 3'->5' Proofreading Exonuclease domain (Chain A residues 1..185)
     m_fingers = (
         m_pol_keep
         & (d_pol["chains"] == "A")
         & (d_pol["res_seqs"] >= 480)
         & (d_pol["res_seqs"] <= 570)
     )
-    m_palm = m_pol_keep & (~m_fingers)
+    m_exo = (
+        m_pol_keep
+        & (d_pol["chains"] == "A")
+        & (d_pol["res_seqs"] >= 1)
+        & (d_pol["res_seqs"] <= 185)
+    )
+    m_palm = m_pol_keep & (~m_fingers) & (~m_exo)
+
+    # Exact experimental 1T7P Exo catalytic pocket (Asp5 / Glu7 / Asp65 / Asp174)
+    m_exo_cat = m_exo & np.isin(d_pol["res_seqs"], [5, 7, 65, 174])
+    exo_site = (
+        pol_xyz[m_exo_cat].mean(axis=0).astype(np.float64)
+        if m_exo_cat.any()
+        else np.array([-68.2, 22.5, 23.4], dtype=np.float64)
+    )
 
     # Fingers hinge pivot: base residues near 480 & 570
     m_hinge = m_fingers & ((d_pol["res_seqs"] <= 488) | (d_pol["res_seqs"] >= 562))
     fingers_pivot = (
-        pol_xyz[m_hinge].mean(axis=0) if m_hinge.any() else np.array([-46.0, 14.0, 0.0], dtype=np.float32)
+        pol_xyz[m_hinge].mean(axis=0)
+        if m_hinge.any()
+        else np.array([-46.0, 14.0, 0.0], dtype=np.float32)
     )
     fingers_com = pol_xyz[m_fingers].mean(axis=0)
-    # Rotation axis perpendicular to (fingers_com - fingers_pivot) and (active_target - fingers_pivot)
     v_fc = (fingers_com - fingers_pivot).astype(np.float64)
     v_fa = (active_target - fingers_pivot).astype(np.float64)
     f_ax = np.cross(v_fc, v_fa)
@@ -133,9 +157,27 @@ def load_t7_replisome(cache_dir: Path = CACHE_DIR) -> ReplisomeAssembly:
     hel_xyz = ((d_hel["xyz"].astype(np.float64) - ht_c) @ R_hel.T + hel_target).astype(np.float32)
 
     m_hel_keep = ~m_ht
-    # Split alternating hexamer subunits (A/C/E vs B/D/F) for authentic hand-over-hand peristaltic motion!
     m_hel_ace = m_hel_keep & np.isin(d_hel["chains"], ["A", "C", "E"])
     m_hel_bdf = m_hel_keep & np.isin(d_hel["chains"], ["B", "D", "F"])
+
+    # --- 3. 1NUI: Real T7 gp4 Primase (1.8 Å X-ray, Chain A) on lagging-strand exit of 6N7V ---
+    d_pri = parse_mmcif_heavy_atoms(fetch_rcsb_cif("1NUI", cache_dir), "1NUI")
+    pri_prov: Provenance = d_pri["provenance"]
+    m_pri_a = d_pri["chains"] == "A"
+    pri_raw = d_pri["xyz"][m_pri_a].astype(np.float64)
+    pri_c = pri_raw.mean(axis=0)
+    primase_target = np.array([46.0, 56.0, 22.0], dtype=np.float64)
+    pri_xyz = (pri_raw - pri_c + primase_target).astype(np.float32)
+
+    # --- 4. 1JE5: Real T7 gp2.5 ssDNA-Binding Protein (1.9 Å X-ray, Chains A+B dimer) ---
+    d_ssb = parse_mmcif_heavy_atoms(fetch_rcsb_cif("1JE5", cache_dir), "1JE5")
+    ssb_raw = d_ssb["xyz"].astype(np.float64)
+    ssb_c = ssb_raw.mean(axis=0)
+    # Align longest principal axis of gp2.5 dimer roughly along the displaced lagging ssDNA path
+    _, _, vt_s = np.linalg.svd(ssb_raw - ssb_c)
+    R_ssb = _align_axis_to_x(vt_s[0])
+    ssb_target = np.array([-8.0, 68.0, 28.0], dtype=np.float64)
+    ssb_xyz = ((ssb_raw - ssb_c) @ R_ssb.T + ssb_target).astype(np.float32)
 
     def _pack_dom(
         name: str, xyz: np.ndarray, rad: np.ndarray, chg: np.ndarray, prov: Provenance, site: np.ndarray
@@ -178,13 +220,36 @@ def load_t7_replisome(cache_dir: Path = CACHE_DIR) -> ReplisomeAssembly:
         hel_prov,
         hel_target,
     )
+    dom4 = _pack_dom(
+        "Pol_Exo_3to5",
+        pol_xyz[m_exo],
+        d_pol["radii"][m_exo],
+        d_pol["charges"][m_exo],
+        pol_prov,
+        exo_site,
+    )
+    # Domain 5 combines real 1NUI T7 gp4 Primase (isPocket=true) + real 1JE5 gp2.5 SSB dimer (isReact=true)!
+    comb_xyz = np.concatenate([pri_xyz, ssb_xyz], axis=0)
+    comb_rad = np.concatenate([d_pri["radii"][m_pri_a], d_ssb["radii"]], axis=0)
+    comb_chg = np.concatenate([d_pri["charges"][m_pri_a], d_ssb["charges"]], axis=0)
+    comb_flags = np.empty(len(comb_xyz), dtype=np.uint32)
+    comb_flags[: len(pri_xyz)] = FLAG_SHELL | FLAG_POCKET
+    comb_flags[len(pri_xyz) :] = FLAG_SHELL | FLAG_REACTIVE
+    dom5 = _make_species("Primase_1NUI_SSB_1JE5", comb_xyz, comb_rad, comb_chg, comb_flags, pri_prov, recenter=True)
+
+    domains = [dom0, dom1, dom2, dom3, dom4, dom5]
+    total_atoms = sum(len(d.pos_radius) for d in domains)
 
     return ReplisomeAssembly(
         pol_provenance=pol_prov,
         hel_provenance=hel_prov,
-        domains=[dom0, dom1, dom2, dom3],
+        domains=domains,
         active_site_center=active_target.astype(np.float32),
+        exo_site_center=exo_site.astype(np.float32),
         helicase_center=hel_target.astype(np.float32),
+        primase_site_center=primase_target.astype(np.float32),
+        ssb_center=ssb_target.astype(np.float32),
         fingers_pivot=fingers_pivot.astype(np.float32),
         fingers_axis=f_ax.astype(np.float32),
+        total_source_atoms=total_atoms,
     )

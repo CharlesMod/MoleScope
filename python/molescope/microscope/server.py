@@ -102,23 +102,26 @@ class MicroscopeAssets:
             }
         ).encode("utf-8")
 
-        # Load real T7 DNA Replisome (1T7P Replicase + 6N7V Hexameric Helicase)
+        # Load real 4-PDB T7 DNA Replisome (1T7P Replicase + Exo + 6N7V Helicase + 1NUI Primase + 1JE5 SSB)
         rep = load_t7_replisome()
         self.replisome = rep
         self.replisome_bytes, rep_count, rep_dom_meta = self._pack_species_list(rep.domains)
         self.replisome_meta_json = json.dumps(
             {
                 "provenance": {
-                    "source_id": "1T7P + 6N7V",
-                    "method": "2.2 Å X-Ray + 3.8 Å Cryo-EM",
-                    "resolution_a": 2.2,
-                    "title": "T7 DNA Replisome (Pol Replicase 1T7P + gp4 Hexamer Helicase 6N7V)",
+                    "source_id": "1T7P + 6N7V + 1NUI + 1JE5",
+                    "method": "1.8–2.2 Å X-Ray + 3.8 Å Cryo-EM",
+                    "resolution_a": 1.8,
+                    "title": "T7 DNA Replisome (Pol/Exo 1T7P + gp4 Helicase 6N7V + Primase 1NUI + gp2.5 SSB 1JE5)",
                     "full_atom_count": rep_count,
                     "shell_atom_count": rep_count,
                 },
                 "landmarks": {
                     "active_site": rep.active_site_center.tolist(),
+                    "exo_site": rep.exo_site_center.tolist(),
                     "helicase_fork": rep.helicase_center.tolist(),
+                    "primase_site": rep.primase_site_center.tolist(),
+                    "ssb_site": rep.ssb_center.tolist(),
                 },
                 "kinematics": {
                     "fingers_pivot": rep.fingers_pivot.tolist(),
