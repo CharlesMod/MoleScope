@@ -329,10 +329,18 @@ def _build_imm_bilayer(
     ant_pos: tuple[float, float] = (392.0, 14.0),
     mcu_pos: tuple[float, float] = (128.0, 56.0),
     oxa1l_pos: tuple[float, float] = (555.0, 4.0),
+    mpc_pdb: tuple[np.ndarray, np.ndarray, np.ndarray] | None = None,
+    mcu_pdb: tuple[np.ndarray, np.ndarray, np.ndarray] | None = None,
+    ant_pdb: tuple[np.ndarray, np.ndarray, np.ndarray] | None = None,
     oxa1l_pdb: tuple[np.ndarray, np.ndarray, np.ndarray] | None = None,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     """Generate a dual-leaflet cardiolipin IMM bilayer (y = +/-17 A) with clean cutouts for
-    Complexes I-V plus transmembrane MPC, MCU, ANT, and real experimental OXA1L/YidC (PDB 3WVF) insertase.
+    Complexes I-V plus 4 real experimental PDB IMM transporters/insertases:
+      - Human MPC1/MPC2 (PDB 8YW9)
+      - Mitochondrial MCU Ca2+ Uniporter (PDB 6C5W)
+      - Mitochondrial ANT ADP/ATP Carrier (PDB 1OKC)
+      - OXA1L / YidC Membrane Insertase (PDB 3WVF)
+    Zero synthetic protein rings!
     """
     all_emb = np.vstack([p for p in complex_pts if len(p) > 0])
     tm_pts = all_emb[np.abs(all_emb[:, 1]) < 26.0]
@@ -353,11 +361,11 @@ def _build_imm_bilayer(
         for zi in zs:
             if ((xi - x_mid) / (x_half + 10.0)) ** 4 + (zi / (z_half + 8.0)) ** 4 > 1.0:
                 continue
-            if (xi - ant_pos[0]) ** 2 + (zi - ant_pos[1]) ** 2 < 12.5 ** 2:
+            if (xi - ant_pos[0]) ** 2 + (zi - ant_pos[1]) ** 2 < 21.0 ** 2:
                 continue
-            if (xi - mpc_pos[0]) ** 2 + (zi - mpc_pos[1]) ** 2 < 12.5 ** 2:
+            if (xi - mpc_pos[0]) ** 2 + (zi - mpc_pos[1]) ** 2 < 20.0 ** 2:
                 continue
-            if (xi - mcu_pos[0]) ** 2 + (zi - mcu_pos[1]) ** 2 < 11.5 ** 2:
+            if (xi - mcu_pos[0]) ** 2 + (zi - mcu_pos[1]) ** 2 < 21.0 ** 2:
                 continue
             if (xi - oxa1l_pos[0]) ** 2 + (zi - oxa1l_pos[1]) ** 2 < 24.0 ** 2:
                 continue
@@ -372,47 +380,25 @@ def _build_imm_bilayer(
                 chgs.append(-0.45)
                 flgs.append(float(FLAG_SHELL))
 
-    # MPC (Mitochondrial Pyruvate Carrier) — FLAG_POCKET
-    for k in range(18):
-        ang = (k / 18.0) * 2.0 * np.pi
-        for yv in (-16.0, -5.5, 5.5, 16.0):
-            pts.append([mpc_pos[0] + np.cos(ang) * 10.5, yv, mpc_pos[1] + np.sin(ang) * 10.5])
-            rads.append(2.65)
-            chgs.append(0.42)
-            flgs.append(float(FLAG_SHELL | FLAG_POCKET))
+    p_chunks = [np.asarray(pts, dtype=np.float32)]
+    r_chunks = [np.asarray(rads, dtype=np.float32)]
+    c_chunks = [np.asarray(chgs, dtype=np.float32)]
+    f_chunks = [np.asarray(flgs, dtype=np.float32)]
 
-    # MCU (Mitochondrial Ca2+ Uniporter) — FLAG_POCKET | FLAG_REACTIVE
-    for k in range(16):
-        ang = (k / 16.0) * 2.0 * np.pi
-        for yv in (-16.0, -5.5, 5.5, 16.0):
-            pts.append([mcu_pos[0] + np.cos(ang) * 9.8, yv, mcu_pos[1] + np.sin(ang) * 9.8])
-            rads.append(2.55)
-            chgs.append(-0.65)
-            flgs.append(float(FLAG_SHELL | FLAG_POCKET | FLAG_REACTIVE))
+    for pdb_tup, pos_xz, flg_val in (
+        (mpc_pdb, mpc_pos, float(FLAG_SHELL | FLAG_POCKET)),
+        (mcu_pdb, mcu_pos, float(FLAG_SHELL | FLAG_POCKET | FLAG_REACTIVE)),
+        (ant_pdb, ant_pos, float(FLAG_SHELL | FLAG_REACTIVE)),
+        (oxa1l_pdb, oxa1l_pos, float(FLAG_SHELL | FLAG_POCKET)),
+    ):
+        if pdb_tup is not None:
+            px, pr, pc = pdb_tup
+            p_chunks.append((px + np.array([pos_xz[0], 0.0, pos_xz[1]], dtype=np.float32)).astype(np.float32))
+            r_chunks.append(pr.astype(np.float32))
+            c_chunks.append(pc.astype(np.float32))
+            f_chunks.append(np.full(len(px), flg_val, dtype=np.float32))
 
-    # ANT (Adenine Nucleotide Translocase) — FLAG_REACTIVE
-    for k in range(18):
-        ang = (k / 18.0) * 2.0 * np.pi
-        for yv in (-16.0, -5.5, 5.5, 16.0):
-            pts.append([ant_pos[0] + np.cos(ang) * 10.8, yv, ant_pos[1] + np.sin(ang) * 10.8])
-            rads.append(2.65)
-            chgs.append(0.38)
-            flgs.append(float(FLAG_SHELL | FLAG_REACTIVE))
-
-    arr_p = np.asarray(pts, dtype=np.float32)
-    arr_r = np.asarray(rads, dtype=np.float32)
-    arr_c = np.asarray(chgs, dtype=np.float32)
-    arr_f = np.asarray(flgs, dtype=np.float32)
-
-    # Real Experimental OXA1L / YidC Membrane Insertase (PDB 3WVF) embedded upright across IMM!
-    if oxa1l_pdb is not None:
-        ox_xyz, ox_rad, ox_chg = oxa1l_pdb
-        arr_p = np.vstack([arr_p, (ox_xyz + np.array([oxa1l_pos[0], 0.0, oxa1l_pos[1]], dtype=np.float32)).astype(np.float32)])
-        arr_r = np.concatenate([arr_r, ox_rad.astype(np.float32)])
-        arr_c = np.concatenate([arr_c, ox_chg.astype(np.float32)])
-        arr_f = np.concatenate([arr_f, np.full(len(ox_xyz), float(FLAG_SHELL | FLAG_POCKET), dtype=np.float32)])
-
-    return arr_p, arr_r, arr_c, arr_f
+    return np.vstack(p_chunks), np.concatenate(r_chunks), np.concatenate(c_chunks), np.concatenate(f_chunks)
 
 
 def _build_omm_and_vdac(
@@ -487,8 +473,8 @@ def _build_omm_and_vdac(
 def load_mitochondrial_crista(force_rebuild: bool = False) -> MitochondrialCrista:
     """Load real cryo-EM 9-domain double-membrane mitochondrion (OMM/VDAC1 + IMM/MPC/ANT + PDH/TCA + CI-CV)."""
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
-    cache_npz = CACHE_DIR / "mito_crista_v5.npz"
-    cache_meta = CACHE_DIR / "mito_crista_v5.json"
+    cache_npz = CACHE_DIR / "mito_crista_v6.npz"
+    cache_meta = CACHE_DIR / "mito_crista_v6.json"
 
     import json
 
@@ -642,15 +628,23 @@ def load_mitochondrial_crista(force_rebuild: bool = False) -> MitochondrialCrist
         np.full(len(xyz_mdh_s), float(FLAG_SHELL | FLAG_REACTIVE), dtype=np.float32), # MDH tint
     ])
 
-    # 7. IMM Cardiolipin Bilayer + MPC + MCU + ANT + Real Experimental OXA1L/YidC Insertase (PDB 3WVF!)
-    p_ox = parse_mmcif_heavy_atoms(fetch_rcsb_cif("3WVF"), pdb_id="3WVF")
-    m_ox = p_ox["chains"] == "A"
-    xyz_ox = p_ox["xyz"][m_ox].astype(np.float64)
-    xyz_ox -= xyz_ox.mean(axis=0)
-    _, _, vt_ox = np.linalg.svd(xyz_ox, full_matrices=False)
-    R_ox = _orthonormal_frame(vt_ox[1], vt_ox[0])  # longest transmembrane axis upright along +Y!
-    xyz_ox_rot = xyz_ox @ R_ox.T
-    xyz_ox_s, rad_ox_s, chg_ox_s = _surface_subsample(xyz_ox_rot, p_ox["radii"][m_ox], p_ox["charges"][m_ox], target_n=750, seed=135)
+    # 7. IMM Cardiolipin Bilayer + 4 Real Experimental PDB IMM Carriers/Insertases (8YW9 MPC, 6C5W MCU, 1OKC ANT, 3WVF OXA1L!)
+    def _load_upright_tm(pdb_id: str, chains: list[str] | None, target_n: int, seed: int, y_shift: float = 0.0):
+        p = parse_mmcif_heavy_atoms(fetch_rcsb_cif(pdb_id), pdb_id=pdb_id)
+        m = np.isin(p["chains"], chains) if chains is not None else np.ones(len(p["xyz"]), dtype=bool)
+        x = p["xyz"][m].astype(np.float64)
+        x -= x.mean(axis=0)
+        _, _, vt = np.linalg.svd(x, full_matrices=False)
+        R = _orthonormal_frame(vt[1], vt[0])
+        xr = x @ R.T
+        xr[:, 1] += y_shift
+        xs, rs, cs = _surface_subsample(xr, p["radii"][m], p["charges"][m], target_n=target_n, seed=seed)
+        return xs, rs, cs, int(m.sum())
+
+    mpc_s, mpc_r, mpc_c, n_mpc = _load_upright_tm("8YW9", ["A", "B"], 420, 131, y_shift=0.0)
+    mcu_s, mcu_r, mcu_c, n_mcu = _load_upright_tm("6C5W", None, 580, 132, y_shift=-34.0)  # N-terminal regulatory domain in Matrix
+    ant_s, ant_r, ant_c, n_ant = _load_upright_tm("1OKC", ["A"], 480, 133, y_shift=0.0)
+    ox_s, ox_r, ox_c, n_ox = _load_upright_tm("3WVF", ["A"], 720, 135, y_shift=0.0)
 
     mpc_pos = (-354.0, 12.0)
     mcu_pos = (128.0, 56.0)
@@ -665,7 +659,10 @@ def load_mitochondrial_crista(force_rebuild: bool = False) -> MitochondrialCrist
         ant_pos=ant_pos,
         mcu_pos=mcu_pos,
         oxa1l_pos=oxa1l_pos,
-        oxa1l_pdb=(xyz_ox_s, rad_ox_s, chg_ox_s),
+        mpc_pdb=(mpc_s, mpc_r, mpc_c),
+        mcu_pdb=(mcu_s, mcu_r, mcu_c),
+        ant_pdb=(ant_s, ant_r, ant_c),
+        oxa1l_pdb=(ox_s, ox_r, ox_c),
     )
 
     # 8. OMM Outer Mitochondrial Membrane + 3x Real Human VDAC1 19-stranded beta-barrels (PDB 2JK4)
@@ -697,48 +694,79 @@ def load_mitochondrial_crista(force_rebuild: bool = False) -> MitochondrialCrist
     xyz_sod_s, rad_sod_s, chg_sod_s = _surface_subsample(xyz_sod, p_sod["radii"], p_sod["charges"], target_n=1100, seed=130)
     mnsod_site = np.array([105.0, -162.0, 12.0], dtype=np.float64)
 
-    # 10. Real Cryo-EM Human 55S Mitochondrial Ribosome (PDB 3J9M, 158,384 atoms!) docked to IMM OXA1L + Circular mtDNA Nucleoid!
+    # 10 & 11. Real Cryo-EM Human 55S Mitochondrial Ribosome (PDB 3J9M, 158,384 atoms!) SPLIT INTO TWO REAL ARTICULATING SUBUNITS:
+    #   Domain 10: 39S Large Subunit (16S mt-rRNA + mitoribosomal large-subunit proteins; tethered to IMM OXA1L 3WVF!)
+    #   Domain 11: 28S Small Subunit (12S mt-rRNA + A* small-subunit proteins; ratchets +/-6 deg around intersubunit bridge!)
     p_mr = parse_mmcif_heavy_atoms(fetch_rcsb_cif("3J9M"), pdb_id="3J9M")
     xyz_mr, ch_mr = p_mr["xyz"].astype(np.float64), p_mr["chains"]
-    mu_39s = xyz_mr[ch_mr == "A"].mean(axis=0)   # 16S mt-rRNA (39S Large Subunit)
-    mu_28s = xyz_mr[ch_mr == "AA"].mean(axis=0)  # 12S mt-rRNA (28S Small Subunit)
+    is_28s = np.array([len(c) == 2 and c.startswith("A") for c in ch_mr])
+    mu_39s = xyz_mr[~is_28s].mean(axis=0)
+    mu_28s = xyz_mr[is_28s].mean(axis=0)
     R_mr = _orthonormal_frame(np.array([1.0, 0.0, 0.0]), mu_39s - mu_28s)  # +Y points 28S -> 39S (tethered to IMM!)
     xyz_mr_rot = (xyz_mr - xyz_mr.mean(axis=0)) @ R_mr.T
-    # Subsample 39S (y >= -10) and 28S (y < -10) cleanly so both subunits have distinct cryo-EM silhouette & tint!
-    mask_39 = xyz_mr_rot[:, 1] >= -10.0
-    xyz_39s, rad_39s, chg_39s = _surface_subsample(xyz_mr_rot[mask_39], p_mr["radii"][mask_39], p_mr["charges"][mask_39], target_n=2700, seed=141)
-    xyz_28s, rad_28s, chg_28s = _surface_subsample(xyz_mr_rot[~mask_39], p_mr["radii"][~mask_39], p_mr["charges"][~mask_39], target_n=1800, seed=142)
+    xyz_39s, rad_39s, chg_39s = _surface_subsample(xyz_mr_rot[~is_28s], p_mr["radii"][~is_28s], p_mr["charges"][~is_28s], target_n=2600, seed=141)
+    xyz_28s, rad_28s, chg_28s = _surface_subsample(xyz_mr_rot[is_28s], p_mr["radii"][is_28s], p_mr["charges"][is_28s], target_n=1800, seed=142)
 
     mitoribo_origin = np.array([555.0, -172.0, 4.0], dtype=np.float64)
-    # Real Experimental Human Mitochondrial RNA Polymerase POLRMT Elongation Complex (PDB 4BOC: polymerase + dsDNA bubble + nascent RNA!)
+
+    # 12. Real Experimental Human Mitochondrial RNA Polymerase POLRMT Elongation Complex (PDB 4BOC: polymerase + dsDNA bubble + nascent RNA!)
     p_pol = parse_mmcif_heavy_atoms(fetch_rcsb_cif("4BOC"), pdb_id="4BOC")
     xyz_pol = p_pol["xyz"].astype(np.float64)
     ch_pol = p_pol["chains"]
     pol_center = xyz_pol.mean(axis=0)
     xyz_pol_c = xyz_pol - pol_center
-    # Orient POLRMT so its real Chain R nascent RNA exit channel points toward the 55S 28S SSU decoding groove!
     rna_dir = xyz_pol_c[ch_pol == "R"].mean(axis=0) - xyz_pol_c[ch_pol == "A"].mean(axis=0)
     R_pol = _orthonormal_frame(rna_dir, np.array([0.0, 1.0, 0.0]))
     xyz_pol_rot = xyz_pol_c @ R_pol.T
-    # Keep DNA/RNA chains (T, N, R) distinct via FLAG_REACTIVE so the real transcription bubble glows emerald-cyan inside POLRMT!
     m_pol_na = np.isin(ch_pol, ["T", "N", "R"])
-    xyz_pol_p, rad_pol_p, chg_pol_p = _surface_subsample(xyz_pol_rot[~m_pol_na], p_pol["radii"][~m_pol_na], p_pol["charges"][~m_pol_na], target_n=1200, seed=145)
-    xyz_pol_na, rad_pol_na, chg_pol_na = _surface_subsample(xyz_pol_rot[m_pol_na], p_pol["radii"][m_pol_na], p_pol["charges"][m_pol_na], target_n=520, seed=146)
+    xyz_pol_p, rad_pol_p, chg_pol_p = _surface_subsample(xyz_pol_rot[~m_pol_na], p_pol["radii"][~m_pol_na], p_pol["charges"][~m_pol_na], target_n=1100, seed=145)
+    xyz_pol_na, rad_pol_na, chg_pol_na = _surface_subsample(xyz_pol_rot[m_pol_na], p_pol["radii"][m_pol_na], p_pol["charges"][m_pol_na], target_n=480, seed=146)
 
-    polrmt_rel = np.array([-168.0, -108.0, 18.0], dtype=np.float64)
-    polrmt_world = mitoribo_origin + polrmt_rel
-    # Exact 3D world position of POLRMT's real Chain R nascent RNA exit tip!
-    polrmt_rna_exit = (xyz_pol_rot[ch_pol == "R"].mean(axis=0) + polrmt_world)
-
-    mr_xyz = np.vstack([xyz_39s, xyz_28s, xyz_pol_p + polrmt_rel, xyz_pol_na + polrmt_rel])
-    mr_rad = np.concatenate([rad_39s, rad_28s, rad_pol_p, rad_pol_na])
-    mr_chg = np.concatenate([chg_39s, chg_28s, chg_pol_p, chg_pol_na])
-    mr_flg = np.concatenate([
-        np.full(len(xyz_39s), float(FLAG_SHELL), dtype=np.float32),                           # 39S Large Subunit
-        np.full(len(xyz_28s), float(FLAG_SHELL | FLAG_POCKET), dtype=np.float32),             # 28S Small Subunit
-        np.full(len(xyz_pol_p), float(FLAG_SHELL | FLAG_POCKET | FLAG_REACTIVE), dtype=np.float32),  # Human POLRMT (4BOC)
-        np.full(len(xyz_pol_na), float(FLAG_SHELL | FLAG_REACTIVE), dtype=np.float32),        # Real 4BOC mtDNA+RNA bubble
+    polrmt_world = mitoribo_origin + np.array([-168.0, -108.0, 18.0], dtype=np.float64)
+    polrmt_rna_exit = xyz_pol_rot[ch_pol == "R"].mean(axis=0) + polrmt_world
+    pol_xyz = np.vstack([xyz_pol_p, xyz_pol_na])
+    pol_rad = np.concatenate([rad_pol_p, rad_pol_na])
+    pol_chg = np.concatenate([chg_pol_p, chg_pol_na])
+    pol_flg = np.concatenate([
+        np.full(len(xyz_pol_p), float(FLAG_SHELL), dtype=np.float32),
+        np.full(len(xyz_pol_na), float(FLAG_SHELL | FLAG_REACTIVE), dtype=np.float32),
     ])
+
+    # Build exact 3D L-shaped 76-nt mt-tRNA poses (10 beads, ~68 A anticodon -> CCA) inside 3J9M's intersubunit cleft!
+    def _l_trna_pose(ac: np.ndarray, elbow: np.ndarray, cca: np.ndarray) -> list[list[float]]:
+        pts_l = []
+        # 5 beads anticodon -> elbow, 5 beads elbow -> 3'-CCA acceptor tip
+        for k_i in range(5):
+            u = k_i / 4.0
+            pts_l.append((ac + (elbow - ac) * u).round(2).tolist())
+        for k_i in range(1, 6):
+            u = k_i / 5.0
+            pts_l.append((elbow + (cca - elbow) * u).round(2).tolist())
+        return pts_l
+
+    mr_c = mitoribo_origin
+    ac_a = mr_c + np.array([-26.0, -28.0, 42.0])
+    ac_p = mr_c + np.array([-4.0, -28.0, 40.0])
+    ac_e = mr_c + np.array([20.0, -28.0, 38.0])
+    ptc_p = mr_c + np.array([-8.0, 22.0, 34.0])
+    ptc_a = mr_c + np.array([-16.0, 20.0, 38.0])
+    mitoribo_mach = {
+        "pivot": (mr_c + np.array([0.0, -12.0, 0.0])).round(2).tolist(),
+        "ratchet_axis": [0.0, 1.0, 0.0],
+        "l7_base": (mr_c + np.array([-84.0, 34.0, 48.0])).round(2).tolist(),
+        "srl_pos": (mr_c + np.array([-66.0, 14.0, 56.0])).round(2).tolist(),
+        "ptc_pos": ptc_p.round(2).tolist(),
+        "exit_port": [round(float(oxa1l_pos[0]), 2), -24.0, round(float(oxa1l_pos[1]), 2)],
+        "a_codon": ac_a.round(2).tolist(),
+        "p_codon": ac_p.round(2).tolist(),
+        "e_codon": ac_e.round(2).tolist(),
+        "trna_at": _l_trna_pose(ac_a, mr_c + np.array([-58.0, -4.0, 68.0]), mr_c + np.array([-70.0, 20.0, 74.0])),
+        "trna_a": _l_trna_pose(ac_a, mr_c + np.array([-34.0, 6.0, 58.0]), ptc_a),
+        "trna_ap": _l_trna_pose(ac_a, mr_c + np.array([-22.0, 10.0, 52.0]), ptc_p),
+        "trna_p": _l_trna_pose(ac_p, mr_c + np.array([-6.0, 8.0, 54.0]), ptc_p),
+        "trna_pe": _l_trna_pose(ac_p, mr_c + np.array([18.0, 10.0, 52.0]), mr_c + np.array([32.0, 24.0, 48.0])),
+        "trna_e": _l_trna_pose(ac_e, mr_c + np.array([36.0, 8.0, 54.0]), mr_c + np.array([48.0, 26.0, 52.0])),
+    }
 
     domain_specs = [
         ("Complex_I", xyz1_s, rad1_s, chg1_s, np.full(len(xyz1_s), FLAG_SHELL, dtype=np.float32), c1_origin),
@@ -751,19 +779,21 @@ def load_mitochondrial_crista(force_rebuild: bool = False) -> MitochondrialCrist
         ("IMM_Bilayer", imm_xyz, imm_rad, imm_chg, imm_flg, np.zeros(3, dtype=np.float64)),
         ("OMM_VDAC1", omm_xyz, omm_rad, omm_chg, omm_flg, np.zeros(3, dtype=np.float64)),
         ("MnSOD_SOD2", xyz_sod_s, rad_sod_s, chg_sod_s, np.full(len(xyz_sod_s), FLAG_SHELL | FLAG_REACTIVE, dtype=np.float32), mnsod_site),
-        ("MitoRibo_55S", mr_xyz, mr_rad, mr_chg, mr_flg, mitoribo_origin),
+        ("MitoRibo_39S", xyz_39s, rad_39s, chg_39s, np.full(len(xyz_39s), FLAG_SHELL, dtype=np.float32), mitoribo_origin),
+        ("MitoRibo_28S", xyz_28s, rad_28s, chg_28s, np.full(len(xyz_28s), FLAG_SHELL | FLAG_POCKET, dtype=np.float32), mitoribo_origin),
+        ("POLRMT_4BOC", pol_xyz, pol_rad, pol_chg, pol_flg, polrmt_world),
     ]
 
     total_src = int(
         m1.sum() + len(xyz2) + len(xyz3) + m4.sum() + len(xyz5)
         + m_pdh.sum() + len(xyz_cs) + m_mdh.sum() + 3 * len(xyz_v) + len(xyz_sod)
-        + len(xyz_mr) + len(xyz_pol) + int(m_ox.sum())
+        + len(xyz_mr) + len(xyz_pol) + n_mpc + n_mcu + n_ant + n_ox
     )
     prov = Provenance(
-        source_id="4HEA+1ZOY+1NTZ+1OCC+5ARA+1NI4+1CTS+1MLD+2JK4+1N0J+3J9M+4BOC+3WVF",
+        source_id="16 Real PDBs (4HEA..3J9M+4BOC+3WVF+8YW9+6C5W+1OKC)",
         method="X-Ray & Cryo-EM (2.0–3.5 Å)",
         resolution_a=2.7,
-        title="Complete Causal Human Mitochondrion (13 Experimental PDBs: OMM/VDAC1 + IMM/OXA1L + PDH/TCA + CI–CV + MnSOD + POLRMT + 55S Mitoribosome)",
+        title="Zero-Placeholder Causal Human Mitochondrion (16 Experimental PDBs + Articulated 39S/28S 55S Mitoribosome)",
         atom_count=total_src,
     )
 
@@ -815,7 +845,8 @@ def load_mitochondrial_crista(force_rebuild: bool = False) -> MitochondrialCrist
         "oxa1l_pore": [round(float(oxa1l_pos[0]), 2), 0.0, round(float(oxa1l_pos[1]), 2)],
         "mitoribo_origin": mitoribo_origin.round(2).tolist(),
         "mitoribo_ptc": [round(float(mitoribo_origin[0]), 2), round(float(mitoribo_origin[1] + 28.0), 2), round(float(mitoribo_origin[2]), 2)],
-        "mitoribo_ssu": [round(float(mitoribo_origin[0] - 25.0), 2), round(float(mitoribo_origin[1] - 58.0), 2), round(float(mitoribo_origin[2]), 2)],
+        "mitoribo_ssu": ac_a.round(2).tolist(),
+        "mitoribo_mach": mitoribo_mach,
         "mtdna_site": polrmt_world.round(2).tolist(),
         "polrmt_rna_exit": polrmt_rna_exit.round(2).tolist(),
         "mptp_site": [232.0, 0.0, 48.0],

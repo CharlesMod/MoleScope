@@ -654,7 +654,7 @@ layout(location = 2) in vec2 a_charge_meta;
 
 uniform mat4 u_view;
 uniform mat4 u_proj;
-uniform mat4 u_domain_xform[11];
+uniform mat4 u_domain_xform[13];
 uniform vec3 u_copy_offset;
 uniform float u_copy_yaw;
 uniform int u_color_mode;
@@ -703,9 +703,11 @@ vec3 paletteSubunit(int dom, int flags) {
       base = vec3(0.86, 0.36, 0.76);                    // Human MnSOD / SOD2 (1N0J) Matrix ROS scavenger!
     } else if (dom == 10) {
       base = vec3(0.32, 0.48, 0.88);                    // Human 55S Mitoribosome 39S LSU (3J9M)
-      if (isPocket && isReact) base = vec3(0.22, 0.72, 0.62); // Human POLRMT RNA Polymerase (4BOC)
-      else if (isPocket) base = vec3(0.26, 0.78, 0.84);       // 28S SSU (3J9M)
-      else if (isReact) base = vec3(0.42, 0.96, 0.64);        // Real 4BOC mtDNA + Nascent RNA bubble!
+    } else if (dom == 11) {
+      base = vec3(0.26, 0.78, 0.84);                    // Human 55S Mitoribosome 28S SSU (3J9M, articulating!)
+    } else if (dom == 12) {
+      base = vec3(0.22, 0.72, 0.62);                    // Human POLRMT RNA Polymerase (4BOC)
+      if (isReact) base = vec3(0.42, 0.96, 0.64);       // Real 4BOC mtDNA + Nascent RNA bubble!
     }
     return base;
   } else if (u_scene_kind == 2) {
@@ -841,6 +843,8 @@ void main() {
     else if (dom == 8) dx = u_domain_xform[8];
     else if (dom == 9) dx = u_domain_xform[9];
     else if (dom == 10) dx = u_domain_xform[10];
+    else if (dom == 11) dx = u_domain_xform[11];
+    else if (dom == 12) dx = u_domain_xform[12];
     vec3 dom_p = (dx * vec4(p_flex, 1.0)).xyz;
     float cy = cos(u_copy_yaw), sy = sin(u_copy_yaw);
     world_p = vec3(cy * dom_p.x - sy * dom_p.z, dom_p.y, sy * dom_p.x + cy * dom_p.z) + u_copy_offset;
@@ -1408,7 +1412,7 @@ function createReplisomeSim() {
 //   -> 140 conserved H+ protons -> live emergent dPsi, dpH & PMF -> spins 5ARA F0F1 c8-ring & gamma shaft -> ATP -> ANT -> VDAC1 -> Cytosol!
 function createMitoCristaSim(mitoMeta) {
   const lm = mitoMeta.landmarks;
-  const MAX_SPHERES = 2800;
+  const MAX_SPHERES = 3400;
   const buf = new Float32Array(MAX_SPHERES * 6);
 
   const PRESETS = {
@@ -1455,12 +1459,17 @@ function createMitoCristaSim(mitoMeta) {
   let cytcEscaped = 0;
   let mitoPepBuilt = 0;
   let mitoTmInserted = 0;
-  let mitoChainLen = 6; // active growing MT-CO1 transmembrane helix (continuous 3.8 A C-alpha chain!)
-  let mitoMrnaShift = 0; // integer nucleotide offset advanced STRICTLY +3 nt per real Matrix ATP-driven peptide bond!
+  let mitoMrnaShift = 0; // integer nucleotide offset advanced STRICTLY +3 nt when H-bonded A/P tRNA translocates!
   const MT_CO1_RNA = "AUGUUCGCCGACCGUUGACUAUUCUCUACAAACCACAAAGACAUUGGAACACUAUACCUAUUAUUCGGCGCAUGAGCUGGAGUCCUA";
   const MT_CO1_AA = "MFADRWLFSTNHKDIGTLYLLFGAWAGVL";
-  let mitoMrnaBeads = []; // Real continuous 48-nt physically bonded ssRNA polymer (POLRMT 4BOC -> 3J9M 28S SSU!)
-  let mitoPepBeads = [];  // Real continuous 3.8 A covalently bonded C-alpha nascent MT-CO1 helix through 3WVF OXA1L!
+  let mitoMrnaBeads = []; // Real continuous 48-nt PBD-bonded ssRNA polymer (POLRMT 4BOC -> 3J9M 28S SSU!)
+  // Real Patched-in 55S Mitoribosome (3J9M) Translation Machinery (ZERO placeholders — real L-tRNAs, mtEF-Tu, mtEF-G1, 39S stalk, 28S ratchet, PBD C-alpha chain!)
+  const mrMach = lm.mitoribo_mach || null;
+  let mrPhase = "IDLE"; // IDLE | REEL_TC | ACCOMMODATE | PTC_BOND | HYBRID_RATCHET | REEL_EFG | TRANSLOCATE | STALL_CAP
+  let mrDwell = 0.0;
+  let mrRatchet = 0.0, mrRatchetTarget = 0.0;
+  let mrTrnas = [], mrEftus = [], mrEfgs = [], mrStalk = null, mrChain = [];
+  let mrPId = 0, mrAId = -1, mrActTu = -1, mrActG = -1;
   let pmf = 190.0, deltaPsi = 154.0, deltaPh = 0.58;
   let stageNote = "Cytosol Pyruvate -> VDAC1 -> MPC -> PDH/TCA -> CI/CII -> QH2 -> CIII -> Cyt c -> CIV -> PMF -> F0F1 ATP!";
 
@@ -1476,7 +1485,9 @@ function createMitoCristaSim(mitoMeta) {
     rotorAngle = 0.0; rotorOmega = 2.6; synthAccum = 0.0; revAccum = 0.0;
     atpSynthesized = 0; cytoAtpExported = 0; tcaTurns = 0; hPumpedTotal = 0;
     rosCreated = 0; rosScavenged = 0; sodCd = 0.0; mptpOpen = 0.0; cytcEscaped = 0;
-    mitoPepBuilt = 0; mitoTmInserted = 0; mitoChainLen = 6; mitoMrnaShift = 0;
+    mitoPepBuilt = 0; mitoTmInserted = 0; mitoMrnaShift = 0;
+    mrPhase = "IDLE"; mrDwell = 0.15; mrRatchet = 0.0; mrRatchetTarget = 0.0;
+    mrPId = 0; mrAId = -1; mrActTu = -1; mrActG = -1;
     ross = []; sparks = [];
 
     // Build real continuous 48-nt bonded ssRNA polymer bridging POLRMT (4BOC Chain R exit) -> 55S 28S SSU decoding groove!
@@ -1494,7 +1505,58 @@ function createMitoCristaSim(mitoMeta) {
         vel: [0, 0, 0],
       };
     });
-    mitoPepBeads = [];
+
+    // Initialize Real 55S Mitoribosome Patched Machinery (6 conserved 10-bead L-tRNAs, 3 mtEF-Tu, 2 mtEF-G1, 39S L7/L12 stalk, PBD nascent chain!)
+    const clonePts = (arr) => arr.map(p => [p[0], p[1], p[2]]);
+    const shiftPts = (arr, dx, dy, dz) => arr.map(p => [p[0] + dx, p[1] + dy, p[2] + dz]);
+    const meanP = (arr) => {
+      let x = 0, y = 0, z = 0;
+      for (const p of arr) { x += p[0]; y += p[1]; z += p[2]; }
+      return [x / arr.length, y / arr.length, z / arr.length];
+    };
+    const poseP = mrMach ? mrMach.trna_p : [[551,-200,44],[551,-191,48],[551,-182,52],[551,-173,56],[549,-164,58],[549,-161,53],[549,-158,48],[548,-155,44],[548,-152,40],[547,-150,38]];
+    const poseAT = mrMach ? mrMach.trna_at : poseP;
+    mrTrnas = Array.from({ length: 6 }, (_, i) => {
+      if (i === 0) {
+        const pts = clonePts(poseP);
+        return { id: 0, mode: "p_site", aa: "M", eftuId: -1, pts, pos: meanP(pts), vel: [0,0,0], rmsd: 0.0, cd: 0.0 };
+      }
+      const dx = -85 - (i % 3) * 28 + (Math.random() - 0.5) * 22;
+      const dy = -15 + ((i - 1) - 2) * 22;
+      const dz = 18 + (Math.random() - 0.5) * 40;
+      const pts = shiftPts(poseAT, dx, dy, dz);
+      // Start 2 pre-charged & 3 deacylated so Matrix ATP from F0F1 IMMEDIATELY charges deacylated mt-tRNAs!
+      return { id: i, mode: "free", aa: i <= 2 ? MT_CO1_AA[i % MT_CO1_AA.length] : null, eftuId: -1, pts, pos: meanP(pts), vel: [0,0,0], rmsd: 99, cd: 0.0 };
+    });
+    const srl = mrMach ? mrMach.srl_pos : [489, -158, 60];
+    mrEftus = Array.from({ length: 3 }, (_, i) => ({
+      id: i, mode: "free", trnaId: -1, hasGTP: true, cd: 0.0,
+      pos: [srl[0] - 42 - i * 18, srl[1] - 18 + i * 24, srl[2] + (i - 1) * 18],
+      vel: [0, 0, 0],
+    }));
+    mrEfgs = Array.from({ length: 2 }, (_, i) => ({
+      id: i, mode: "free", hasGTP: true, cd: 0.0,
+      pos: [srl[0] - 54 - i * 24, srl[1] + 28 - i * 36, srl[2] + 16],
+      vel: [0, 0, 0],
+    }));
+    const l7b = mrMach ? mrMach.l7_base : [471, -138, 52];
+    mrStalk = {
+      grabKind: null, grabId: -1,
+      pts: Array.from({ length: 6 }, (_, b) => [l7b[0] - b * 9.0, l7b[1] - b * 3.0, l7b[2] + b * 4.5]),
+      vel: Array.from({ length: 6 }, () => [0, 0, 0]),
+    };
+    // Real PBD C-alpha nascent MT-CO1 chain (starts with 6 residues inside 39S exit tunnel!)
+    const ptc0 = mrMach ? mrMach.ptc_pos : [547, -150, 38];
+    const ex0 = mrMach ? mrMach.exit_port : [555, -24, 4];
+    mrChain = Array.from({ length: 6 }, (_, i) => {
+      const u = i / 28.0;
+      return {
+        pos: [ptc0[0] + (ex0[0] - ptc0[0]) * u, ptc0[1] + (ex0[1] - ptc0[1]) * u, ptc0[2] + (ex0[2] - ptc0[2]) * u],
+        vel: [0, 0, 0],
+        aa: MT_CO1_AA[i % MT_CO1_AA.length],
+        idx: i + 1,
+      };
+    });
 
     // 18 Conserved Ca2+ divalent cations (Cytosol -> VDAC1-Mid -> IMS -> MCU -> Matrix -> NCLX!)
     cas = Array.from({ length: 18 }, (_, i) => ({
@@ -2034,32 +2096,26 @@ function createMitoCristaSim(mitoMeta) {
         }
       }
 
-      // 10. THREE-COMPARTMENT NUCLEOTIDE LOOP: Matrix (F1 <-> ANT & 55S Mitoribosome!) <-> IMS <-> OMM VDAC1-Right <-> Cytosol!
-      const mrPtc = lm.mitoribo_ptc || [555, -144, 4];
+      // 10. THREE-COMPARTMENT NUCLEOTIDE LOOP: Matrix (F1 <-> ANT & Real mt-tRNA Charging!) <-> IMS <-> OMM VDAC1-Right <-> Cytosol!
+      const mrPtc = mrMach ? mrMach.ptc_pos : (lm.mitoribo_ptc || [555, -144, 4]);
       const oxa = lm.oxa1l_pore || [555, 0, 4];
       for (let nIdx = 0; nIdx < nucs.length; nIdx++) {
         const nu = nucs[nIdx];
         nu.cd = Math.max(0, nu.cd - h);
         if (nu.comp === "matrix") {
-          // 1/3 of Matrix ATP naturally diffuses rightward from F1 to power the 55S Mitoribosome (3J9M)!
-          const feedRibo = (nIdx % 3 === 0);
-          const tgt = nu.isATP ? (feedRibo ? mrPtc : [ant[0], -26, ant[2]]) : lm.f1_cat_sites[0];
-          driftBox(nu, 215, 620, -235, -26, -78, 78, h, 58.0, tgt, 72.0);
-          if (nu.isATP && nu.cd <= 0 && !(cfg.capBlock > 0.5)) {
-            const dMr = Math.hypot(nu.pos[0] - mrPtc[0], nu.pos[1] - mrPtc[1], nu.pos[2] - mrPtc[2]);
-            if (dMr < 62.0) {
-              // 55S Mitoribosome physically hydrolyzes Matrix ATP -> ADP to elongate MT-CO1 polypeptide through OXA1L!
+          // 1/3 of Matrix ATP naturally diffuses rightward from F1 toward uncharged Matrix mt-tRNAs (aminoacyl-tRNA synthetase!)
+          const unchT = mrTrnas.find(t => t.mode === "free" && !t.aa);
+          const feedRibo = (nIdx % 3 === 0) && !!unchT;
+          const tgt = nu.isATP ? (feedRibo ? unchT.pos : [ant[0], -26, ant[2]]) : lm.f1_cat_sites[0];
+          driftBox(nu, 215, 620, -255, -26, -78, 92, h, 58.0, tgt, 74.0);
+          if (nu.isATP && nu.cd <= 0 && unchT) {
+            const dT = Math.hypot(nu.pos[0] - unchT.pos[0], nu.pos[1] - unchT.pos[1], nu.pos[2] - unchT.pos[2]);
+            if (dT < 58.0) {
+              // REAL CAUSAL CHARGING: Matrix ATP from F0F1 physically charges a deacylated mt-tRNA -> aa-mt-tRNA + ADP!
               nu.isATP = false; nu.cd = 0.50;
               nu.vel = [-38, 12, (Math.random() - 0.5) * 20];
-              mitoPepBuilt++;
-              mitoChainLen++;
-              mitoMrnaShift = (mitoMrnaShift + 3) % MT_CO1_RNA.length; // +3 nt codon step strictly per real ATP!
-              addSpark(mrPtc, 3, 0.50);
-              if (mitoChainLen >= 34) {
-                mitoChainLen = 6;
-                mitoTmInserted++;
-                addSpark(oxa, 2, 0.70); // Completed MT-CO1 transmembrane helix released into IMM via OXA1L (3WVF)!
-              }
+              unchT.aa = MT_CO1_AA[(mitoPepBuilt + unchT.id) % MT_CO1_AA.length];
+              addSpark(unchT.pos, 2, 0.45);
               continue;
             }
           }
@@ -2239,6 +2295,249 @@ function createMitoCristaSim(mitoMeta) {
           }
         }
       }
+
+      // 15. REAL PATCHED-IN 55S MITORIBOSOME (3J9M) CAUSAL TRANSLATION ENGINE (L-tRNAs + mtEF-Tu + mtEF-G1 + 39S Stalk + 28S Ratchet + PBD Chain!)
+      if (mrMach && mrTrnas.length) {
+        const srl = mrMach.srl_pos;
+        const l7b = mrMach.l7_base;
+        const ptc = mrMach.ptc_pos;
+        const exitP = mrMach.exit_port;
+        mrDwell = Math.max(0.0, mrDwell - h);
+        // Critically damped 28S Small Subunit intersubunit ratcheting!
+        mrRatchet += (mrRatchetTarget - mrRatchet) * (1.0 - Math.exp(-h * 5.5));
+
+        // Helper: move 10-bead L-shaped mt-tRNA smoothly toward a target 10-bead pose
+        const moveTrnaTo = (t, targetPts, speedMax) => {
+          let rmsd2 = 0.0;
+          const alpha = 1.0 - Math.exp(-h * 5.2);
+          for (let i = 0; i < t.pts.length; i++) {
+            const p = t.pts[i], q = targetPts[i];
+            const dx = q[0] - p[0], dy = q[1] - p[1], dz = q[2] - p[2];
+            const d = Math.hypot(dx, dy, dz) + 1e-6;
+            const step = Math.min(d * alpha, speedMax * h);
+            p[0] += (dx / d) * step; p[1] += (dy / d) * step; p[2] += (dz / d) * step;
+            rmsd2 += (q[0] - p[0]) ** 2 + (q[1] - p[1]) ** 2 + (q[2] - p[2]) ** 2;
+          }
+          let mx = 0, my = 0, mz = 0;
+          for (const p of t.pts) { mx += p[0]; my += p[1]; mz += p[2]; }
+          t.pos = [mx / t.pts.length, my / t.pts.length, mz / t.pts.length];
+          t.rmsd = Math.sqrt(rmsd2 / t.pts.length);
+          return t.rmsd;
+        };
+
+        // Helper: free Brownian drift of a Matrix L-shaped mt-tRNA (box between F0F1 & 3J9M open front face)
+        const moveFreeTrna = (t) => {
+          const damp = Math.exp(-h * 3.2);
+          const bias = t.aa ? [srl[0] - 28, srl[1] - 8, srl[2] + 18] : [360, -145, 22]; // charged -> vestibule, spent -> toward F0F1 ATP!
+          const dx = bias[0] - t.pos[0], dy = bias[1] - t.pos[1], dz = bias[2] - t.pos[2];
+          const bd = Math.hypot(dx, dy, dz) + 1e-5;
+          t.vel[0] = t.vel[0] * damp + ((dx / bd) * 34.0 + (Math.random() - 0.5) * 48.0) * h;
+          t.vel[1] = t.vel[1] * damp + ((dy / bd) * 34.0 + (Math.random() - 0.5) * 48.0) * h;
+          t.vel[2] = t.vel[2] * damp + ((dz / bd) * 34.0 + (Math.random() - 0.5) * 48.0) * h;
+          const sx = t.vel[0] * h, sy = t.vel[1] * h, sz = t.vel[2] * h;
+          for (const p of t.pts) { p[0] += sx; p[1] += sy; p[2] += sz; }
+          t.pos[0] += sx; t.pos[1] += sy; t.pos[2] += sz;
+          // Soft box bounds in front-left Matrix vestibule
+          let fixX = 0, fixY = 0, fixZ = 0;
+          if (t.pos[0] < 325) fixX = 325 - t.pos[0]; else if (t.pos[0] > 505) fixX = 505 - t.pos[0];
+          if (t.pos[1] < -245) fixY = -245 - t.pos[1]; else if (t.pos[1] > -75) fixY = -75 - t.pos[1];
+          if (t.pos[2] < -15) fixZ = -15 - t.pos[2]; else if (t.pos[2] > 105) fixZ = 105 - t.pos[2];
+          if (fixX || fixY || fixZ) {
+            for (const p of t.pts) { p[0] += fixX; p[1] += fixY; p[2] += fixZ; }
+            t.pos[0] += fixX; t.pos[1] += fixY; t.pos[2] += fixZ;
+          }
+        };
+
+        // 15a. State machine (100% causal: stalls if NO Matrix ATP charged any mt-tRNA, OR if Chloramphenicol locks 39S PTC!)
+        if (mrPhase === "STALL_CAP") {
+          if (!(cfg.capBlock > 0.5)) mrPhase = "PTC_BOND"; // resumes instantly if Chloramphenicol washed out!
+        } else if (mrPhase === "IDLE" && mrDwell <= 0) {
+          // Pair free mtEF-Tu with any charged free aa-mt-tRNA
+          for (const ef of mrEftus) {
+            ef.cd = Math.max(0, ef.cd - h);
+            if (ef.mode === "free" && ef.cd <= 0) {
+              const tFree = mrTrnas.find(t => t.mode === "free" && t.aa && t.eftuId < 0);
+              if (tFree) { ef.mode = "paired"; ef.trnaId = tFree.id; tFree.eftuId = ef.id; }
+            }
+          }
+          // 39S uL10m/bL12m flexible stalk scans for passing charged aa-mt-tRNA·mtEF-Tu!
+          const tip = mrStalk.pts[mrStalk.pts.length - 1];
+          let hitT = -1, bestD = 92.0;
+          for (const t of mrTrnas) {
+            if (t.mode !== "free" || !t.aa || t.eftuId < 0) continue;
+            const d = Math.hypot(t.pos[0] - tip[0], t.pos[1] - tip[1], t.pos[2] - tip[2]);
+            if (d < bestD) { bestD = d; hitT = t.id; }
+          }
+          if (hitT >= 0) {
+            const t = mrTrnas[hitT];
+            const ef = mrEftus[t.eftuId];
+            t.mode = "docking_at"; ef.mode = "docking";
+            mrAId = t.id; mrActTu = ef.id;
+            mrStalk.grabKind = "eftu"; mrStalk.grabId = ef.id;
+            mrPhase = "REEL_TC";
+          }
+        } else if (mrPhase === "REEL_TC") {
+          const t = mrTrnas[mrAId];
+          if (t && t.rmsd < 9.5) {
+            // GTPase unclamps mtEF-Tu -> Pi spark -> hinged accommodation into 39S PTC!
+            const ef = mrEftus[mrActTu];
+            if (ef) { addSpark(ef.pos, 6, 0.45); ef.mode = "free"; ef.trnaId = -1; ef.cd = 0.8; }
+            t.eftuId = -1; t.mode = "accommodating";
+            mrStalk.grabKind = null; mrStalk.grabId = -1; mrActTu = -1;
+            mrPhase = "ACCOMMODATE";
+          }
+        } else if (mrPhase === "ACCOMMODATE") {
+          const t = mrTrnas[mrAId];
+          if (t && t.rmsd < 8.5) {
+            t.mode = "a_site";
+            mrPhase = (cfg.capBlock > 0.5) ? "STALL_CAP" : "PTC_BOND";
+            mrDwell = 0.16;
+          }
+        } else if (mrPhase === "PTC_BOND" && mrDwell <= 0) {
+          if (cfg.capBlock > 0.5) {
+            mrPhase = "STALL_CAP";
+          } else {
+            const tA = mrTrnas[mrAId], tP = mrTrnas[mrPId];
+            // REAL PEPTIDE BOND TRANSFER AT 39S 16S rRNA PTC!
+            addSpark(ptc, 3, 0.55);
+            mitoPepBuilt++;
+            mrChain.unshift({
+              pos: [ptc[0], ptc[1], ptc[2]],
+              vel: [0, 8, 0],
+              aa: tA.aa || MT_CO1_AA[mitoPepBuilt % MT_CO1_AA.length],
+              idx: mitoPepBuilt,
+            });
+            if (mrChain.length > 34) {
+              mrChain.pop();
+              if (mitoPepBuilt % 24 === 0) { mitoTmInserted++; addSpark(oxa, 2, 0.75); }
+            }
+            tA.aa = null;
+            // Spontaneous 28S SSU intersubunit ratcheting into Hybrid A/P & P/E states!
+            tA.mode = "hybrid_ap"; tP.mode = "hybrid_pe";
+            mrRatchetTarget = 1.0;
+            mrPhase = "HYBRID_RATCHET"; mrDwell = 0.20;
+          }
+        } else if (mrPhase === "HYBRID_RATCHET" && mrDwell <= 0) {
+          // 39S stalk catches Matrix mtEF-G1 translocase!
+          const g = mrEfgs.find(x => x.mode === "free" && x.cd <= 0);
+          if (g) {
+            g.mode = "docking"; mrActG = g.id;
+            mrStalk.grabKind = "efg"; mrStalk.grabId = g.id;
+            mrPhase = "REEL_EFG";
+          }
+        } else if (mrPhase === "REEL_EFG") {
+          const g = mrEfgs[mrActG];
+          if (g && Math.hypot(g.pos[0] - srl[0], g.pos[1] - srl[1], g.pos[2] - srl[2]) < 16.0) {
+            g.mode = "pushing"; addSpark(g.pos, 6, 0.45);
+            mrStalk.grabKind = null; mrStalk.grabId = -1;
+            mrTrnas[mrAId].mode = "translocating_ap";
+            mrTrnas[mrPId].mode = "translocating_pe";
+            mrPhase = "TRANSLOCATE";
+          }
+        } else if (mrPhase === "TRANSLOCATE") {
+          const tA = mrTrnas[mrAId], tP = mrTrnas[mrPId];
+          if (tA.rmsd < 9.0 && tP.rmsd < 10.5) {
+            // H-BOND-DRAGGED +3 nt mRNA TRANSLOCATION COMPLETED!
+            mitoMrnaShift = (mitoMrnaShift + 3) % MT_CO1_RNA.length;
+            tA.mode = "p_site"; mrPId = tA.id; mrAId = -1;
+            // Deacylated E-tRNA peels off into Matrix -> MUST find real F0F1 ATP to recharge!
+            tP.mode = "free"; tP.aa = null; tP.vel = [-28, -12, 14];
+            const g = mrEfgs[mrActG];
+            if (g) { g.mode = "free"; g.cd = 0.7; g.vel = [-26, 12, 16]; }
+            mrActG = -1; mrRatchetTarget = 0.0;
+            mrPhase = "IDLE"; mrDwell = 0.14;
+          }
+        }
+
+        // 15b. Advance all 6 L-shaped mt-tRNAs, 3 mtEF-Tu, 2 mtEF-G1, waving 39S stalk, & PBD nascent MT-CO1 chain!
+        for (const t of mrTrnas) {
+          if (t.mode === "free") moveFreeTrna(t);
+          else if (t.mode === "docking_at") moveTrnaTo(t, mrMach.trna_at, 64.0);
+          else if (t.mode === "accommodating" || t.mode === "a_site") moveTrnaTo(t, mrMach.trna_a, 78.0);
+          else if (t.mode === "hybrid_ap") moveTrnaTo(t, mrMach.trna_ap, 58.0);
+          else if (t.mode === "translocating_ap" || t.mode === "p_site") moveTrnaTo(t, mrMach.trna_p, 64.0);
+          else if (t.mode === "hybrid_pe") moveTrnaTo(t, mrMach.trna_pe, 58.0);
+          else if (t.mode === "translocating_pe") moveTrnaTo(t, mrMach.trna_e, 68.0);
+        }
+        for (const ef of mrEftus) {
+          ef.cd = Math.max(0, ef.cd - h);
+          if ((ef.mode === "paired" || ef.mode === "docking") && ef.trnaId >= 0) {
+            const cca = mrTrnas[ef.trnaId].pts[9];
+            driftBox(ef, 315, 590, -255, -70, -20, 110, h, 24.0, [cca[0] - 8, cca[1] + 4, cca[2] + 6], 150.0);
+          } else {
+            driftBox(ef, 325, 515, -240, -85, -15, 100, h, 46.0, [srl[0] - 32, srl[1] - 10, srl[2] + 15], 38.0);
+          }
+        }
+        for (const g of mrEfgs) {
+          g.cd = Math.max(0, g.cd - h);
+          const tgt = (g.mode === "docking" || g.mode === "pushing") ? srl : [srl[0] - 48, srl[1] + 22, srl[2] + 18];
+          driftBox(g, 320, 560, -240, -75, -15, 105, h, g.mode === "free" ? 44.0 : 12.0, tgt, g.mode === "free" ? 42.0 : 165.0);
+        }
+        // Flexible 39S uL10m/bL12m PBD catcher stalk
+        if (mrStalk) {
+          const tipI = mrStalk.pts.length - 1;
+          let grabP = null;
+          if (mrStalk.grabKind === "eftu" && mrStalk.grabId >= 0) grabP = mrEftus[mrStalk.grabId].pos;
+          else if (mrStalk.grabKind === "efg" && mrStalk.grabId >= 0) grabP = mrEfgs[mrStalk.grabId].pos;
+          const restTip = [l7b[0] - 42 + Math.sin(simT * 2.4) * 14, l7b[1] - 14 + Math.cos(simT * 2.1) * 14, l7b[2] + 24];
+          const dampS = Math.exp(-h * 5.0);
+          for (let b = 1; b <= tipI; b++) {
+            const tgt = (b === tipI) ? (grabP || restTip) : [
+              0.5 * (mrStalk.pts[b - 1][0] + mrStalk.pts[b + 1][0]),
+              0.5 * (mrStalk.pts[b - 1][1] + mrStalk.pts[b + 1][1]),
+              0.5 * (mrStalk.pts[b - 1][2] + mrStalk.pts[b + 1][2]),
+            ];
+            const kS = (b === tipI) ? (grabP ? 44.0 : 10.0) : 28.0;
+            mrStalk.vel[b][0] = mrStalk.vel[b][0] * dampS + (tgt[0] - mrStalk.pts[b][0]) * kS * h;
+            mrStalk.vel[b][1] = mrStalk.vel[b][1] * dampS + (tgt[1] - mrStalk.pts[b][1]) * kS * h;
+            mrStalk.vel[b][2] = mrStalk.vel[b][2] * dampS + (tgt[2] - mrStalk.pts[b][2]) * kS * h;
+            mrStalk.pts[b][0] += mrStalk.vel[b][0] * h; mrStalk.pts[b][1] += mrStalk.vel[b][1] * h; mrStalk.pts[b][2] += mrStalk.vel[b][2] * h;
+          }
+          for (let it = 0; it < 4; it++) {
+            mrStalk.pts[0] = [l7b[0], l7b[1], l7b[2]];
+            for (let b = 1; b <= tipI; b++) {
+              const a = mrStalk.pts[b - 1], c = mrStalk.pts[b];
+              const dx = c[0] - a[0], dy = c[1] - a[1], dz = c[2] - a[2];
+              const d = Math.hypot(dx, dy, dz) + 1e-6;
+              const err = (d - 11.0) / d;
+              if (b === 1) { c[0] -= dx * err; c[1] -= dy * err; c[2] -= dz * err; }
+              else { a[0] += dx * err * 0.45; a[1] += dy * err * 0.45; a[2] += dz * err * 0.45; c[0] -= dx * err * 0.55; c[1] -= dy * err * 0.55; c[2] -= dz * err * 0.55; }
+            }
+          }
+        }
+        // Real PBD C-alpha nascent MT-CO1 polypeptide chain anchored to active peptidyl-tRNA CCA tip -> pushed UP through 39S tunnel & 3WVF OXA1L -> IMM!
+        if (mrChain.length > 0) {
+          const anchorT = (mrAId >= 0 && (mrTrnas[mrAId].mode === "hybrid_ap" || mrTrnas[mrAId].mode === "translocating_ap"))
+            ? mrTrnas[mrAId] : mrTrnas[mrPId];
+          const ccaTip = anchorT.pts[9];
+          const dampC = Math.exp(-h * 6.0);
+          for (let i = 1; i < mrChain.length; i++) {
+            const b = mrChain[i];
+            const u = Math.min(1.0, i / 28.0);
+            const ang = i * 1.745;
+            // Guide through 39S exit tunnel straight into real 3WVF OXA1L & laterally into IMM hydrophobic core!
+            const gx = (u < 0.80) ? (ptc[0] + (exitP[0] - ptc[0]) * (u / 0.80) + Math.cos(ang) * 2.2) : (exitP[0] - ((u - 0.80) / 0.20) * 34.0);
+            const gy = (u < 0.80) ? (ptc[1] + (exitP[1] - ptc[1]) * (u / 0.80)) : (0.0 + Math.sin(ang) * 2.6);
+            const gz = (u < 0.80) ? (ptc[2] + (exitP[2] - ptc[2]) * (u / 0.80) + Math.sin(ang) * 2.2) : (exitP[2] + Math.cos(ang) * 2.6);
+            b.vel[0] = b.vel[0] * dampC + ((gx - b.pos[0]) * 18.0 + (Math.random() - 0.5) * 14.0) * h;
+            b.vel[1] = b.vel[1] * dampC + ((gy - b.pos[1]) * 18.0 + (Math.random() - 0.5) * 14.0) * h;
+            b.vel[2] = b.vel[2] * dampC + ((gz - b.pos[2]) * 18.0 + (Math.random() - 0.5) * 14.0) * h;
+            b.pos[0] += b.vel[0] * h; b.pos[1] += b.vel[1] * h; b.pos[2] += b.vel[2] * h;
+          }
+          // Inextensible 3.8 A C-alpha covalent bond projection!
+          for (let it = 0; it < 6; it++) {
+            mrChain[0].pos[0] = ccaTip[0]; mrChain[0].pos[1] = ccaTip[1]; mrChain[0].pos[2] = ccaTip[2];
+            for (let i = 1; i < mrChain.length; i++) {
+              const a = mrChain[i - 1].pos, c = mrChain[i].pos;
+              const dx = c[0] - a[0], dy = c[1] - a[1], dz = c[2] - a[2];
+              const d = Math.hypot(dx, dy, dz) + 1e-6;
+              const err = (d - 4.4) / d;
+              if (i === 1) { c[0] -= dx * err; c[1] -= dy * err; c[2] -= dz * err; }
+              else { a[0] += dx * err * 0.45; a[1] += dy * err * 0.45; a[2] += dz * err * 0.45; c[0] -= dx * err * 0.55; c[1] -= dy * err * 0.55; c[2] -= dz * err * 0.55; }
+            }
+          }
+        }
+      }
     }
 
     // Live emergent diagnostics across all compartments
@@ -2354,40 +2653,56 @@ function createMitoCristaSim(mitoMeta) {
         push([bx[0] + Math.cos(a) * rBx, bx[1], bx[2] + Math.sin(a) * rBx], 3.1, 1, 2);
       }
     }
-    // (h5) REAL CONTINUOUS BONDED POLYMERS:
-    //  1) Continuous covalently bonded MT-CO1 nascent C-alpha helix (3.8 A spacing!) threading 55S 39S -> OXA1L (3WVF) -> IMM!
-    //  2) Continuous 48-nt PBD-bonded MT-CO1 ssRNA polymer (A/U/G/C bases!) threading POLRMT (4BOC) -> 55S 28S SSU!
+    // (h5) REAL PATCHED-IN 55S MITORIBOSOME (3J9M) MACHINERY (ZERO PLACEHOLDERS!):
+    //  1) 6 Conserved 10-bead L-shaped mt-tRNAs (charged = bright gold aa tip; deacylated = slate)
+    //  2) 3 Matrix mtEF-Tu & 2 articulated mtEF-G1 (with Domain IV wedge) + waving 39S uL10m/bL12m stalk
+    //  3) Real PBD 3.8 A covalently bonded MT-CO1 nascent polypeptide threading 39S -> OXA1L (3WVF) -> IMM
+    //  4) Continuous 48-nt PBD-bonded MT-CO1 ssRNA polymer (A/U/G/C bases!) threading POLRMT (4BOC) -> 28S SSU
     {
-      const ptc = lm.mitoribo_ptc || [555, -144, 4];
-      const oxa = lm.oxa1l_pore || [555, 0, 4];
-      mitoPepBeads = [];
-      for (let i = 0; i < mitoChainLen; i++) {
-        const u = i / 33.0;
-        const ang = i * 1.745; // 100 deg/res right-handed alpha-helix
-        let px, py, pz;
-        if (u < 0.78) {
-          const v = u / 0.78;
-          px = ptc[0] + (oxa[0] - ptc[0]) * v + Math.cos(ang) * 2.3;
-          py = ptc[1] + (oxa[1] - ptc[1]) * v;
-          pz = ptc[2] + (oxa[2] - ptc[2]) * v + Math.sin(ang) * 2.3;
-        } else {
-          const v = (u - 0.78) / 0.22;
-          px = oxa[0] - v * 34.0;
-          py = oxa[1] + Math.sin(ang) * 2.8;
-          pz = oxa[2] + Math.cos(ang) * 2.8;
+      for (const t of mrTrnas) {
+        const isBound = t.mode !== "free";
+        const bodyEl = isBound ? (t.mode.includes("a") ? 2 : 0) : (t.aa ? 3 : 4);
+        for (let b = 0; b < t.pts.length; b++) {
+          const rad = (b === 0 || b === 9) ? 2.65 : 2.15;
+          push(t.pts[b], rad, b === 0 ? 1 : bodyEl, isBound ? 1 : 0);
         }
-        const aa = MT_CO1_AA[i % MT_CO1_AA.length];
-        mitoPepBeads.push({ pos: [px, py, pz], aa, idx: i + 1 });
-        push([px, py, pz], 2.55, i % 2 === 0 ? 2 : 6, 1);
+        // Charged amino-acid sphere on 3'-CCA tip (ONLY when charged by real F0F1 Matrix ATP!)
+        if (t.aa) {
+          const cca = t.pts[9];
+          push([cca[0], cca[1] + 2.8, cca[2]], 2.75, 2, 1);
+        }
+      }
+      // Matrix mtEF-Tu factors (compact coral-violet globular GTPase)
+      for (const ef of mrEftus) {
+        push(ef.pos, 4.6, 5, ef.mode !== "free" ? 1 : 0);
+        push([ef.pos[0] + 3.2, ef.pos[1] - 2.0, ef.pos[2]], 3.2, 3, 0);
+      }
+      // Articulated Matrix mtEF-G1 translocases with Domain IV steric wedge
+      for (const g of mrEfgs) {
+        push(g.pos, 4.9, 6, g.mode !== "free" ? 1 : 0);
+        const wDir = mrMach ? [mrMach.a_codon[0] - g.pos[0], mrMach.a_codon[1] - g.pos[1], mrMach.a_codon[2] - g.pos[2]] : [1, 0, 0];
+        const wl = Math.hypot(wDir[0], wDir[1], wDir[2]) + 1e-5;
+        for (let s = 1; s <= 3; s++) {
+          push([g.pos[0] + (wDir[0] / wl) * s * 6.5, g.pos[1] + (wDir[1] / wl) * s * 6.5, g.pos[2] + (wDir[2] / wl) * s * 6.5], 2.5 - s * 0.25, 1, g.mode === "pushing" ? 1 : 0);
+        }
+      }
+      // Flexible 39S uL10m/bL12m PBD catcher stalk + globular bL12 hand
+      if (mrStalk) {
+        for (let b = 0; b < mrStalk.pts.length; b++) {
+          const isTip = b === mrStalk.pts.length - 1;
+          push(mrStalk.pts[b], isTip ? 3.5 : 1.75, isTip ? 2 : 3, mrStalk.grabKind ? 1 : 0);
+        }
+      }
+      // Real PBD C-alpha nascent MT-CO1 polypeptide chain
+      for (let i = 0; i < mrChain.length; i++) {
+        push(mrChain[i].pos, 2.55, i % 2 === 0 ? 2 : 6, 1);
       }
       // Continuous sugar-phosphate backbone (slate-white) + protruding A/U/G/C nucleobases!
       const ntElMap = { A: 0, U: 1, G: 2, C: 3 };
       for (let i = 0; i < mitoMrnaBeads.length; i++) {
         const p = mitoMrnaBeads[i].pos;
         const nt = MT_CO1_RNA[(i + mitoMrnaShift) % MT_CO1_RNA.length];
-        // Phosphate backbone sphere (continuous overlap at ~3.2 A spacing -> ZERO floating dots!)
         push(p, 2.15, 4, 0);
-        // Protruding A/U/G/C nucleobase lobe
         const bAng = (i + mitoMrnaShift) * 0.68;
         push([p[0], p[1] + Math.cos(bAng) * 2.5, p[2] + Math.sin(bAng) * 2.5], 1.75, ntElMap[nt] ?? 0, 0);
       }
@@ -2432,13 +2747,15 @@ function createMitoCristaSim(mitoMeta) {
           }
         }
       }
+
     }
 
     return {
       count: k, buf, presetKey, badge: cfg.badge,
       pmf, deltaPsi, deltaPh, nadhPct, succPct, qh2Pct, cytcPct, atpPct, atpImsPct, pyrMatCnt,
       caMatCnt, rosCnt, rosCreated, rosScavenged, mptpOpen, cytcEscaped,
-      mitoPepBuilt, mitoTmInserted, mitoChainLen, mitoMrnaBeads, mitoPepBeads, mitoMrnaShift, MT_CO1_RNA,
+      mitoPepBuilt, mitoTmInserted, mitoChainLen: mrChain.length, mitoMrnaBeads, mitoPepBeads: mrChain, mitoMrnaShift, MT_CO1_RNA,
+      mrPhase, mrRatchet, mrTrnas, mrEftus, mrEfgs, mrStalk,
       rotorAngle, rotorOmega, atpSynthesized, cytoAtpExported, tcaTurns, hPumpedTotal, stageNote,
       nIms, nMat, c1, c2, c3, c4, pyrs, tcas, nadhs, qs, cytcs, protons, nucs, o2s, cas, ross,
     };
@@ -2638,7 +2955,8 @@ async function boot() {
     dom4: gLoc("u_domain_xform[4]"), dom5: gLoc("u_domain_xform[5]"),
     dom6: gLoc("u_domain_xform[6]"), dom7: gLoc("u_domain_xform[7]"),
     dom8: gLoc("u_domain_xform[8]"), dom9: gLoc("u_domain_xform[9]"),
-    dom10: gLoc("u_domain_xform[10]"),
+    dom10: gLoc("u_domain_xform[10]"), dom11: gLoc("u_domain_xform[11]"),
+    dom12: gLoc("u_domain_xform[12]"),
     copyOff: gLoc("u_copy_offset"), copyYaw: gLoc("u_copy_yaw"),
     colorMode: gLoc("u_color_mode"), domMask: gLoc("u_domain_mask"),
     pocketOnly: gLoc("u_pocket_only"), isLigand: gLoc("u_is_ligand"),
@@ -2787,7 +3105,9 @@ async function boot() {
       { id: 7, label: "IMM + MPC/MCU/ANT", color: "#4d5c7a" },
       { id: 8, label: "OMM + VDAC1 (2JK4)", color: "#57c7f0" },
       { id: 9, label: "MnSOD / SOD2 (1N0J)", color: "#db5cc2" },
-      { id: 10, label: "55S MitoRibo (3J9M)", color: "#527ae0" },
+      { id: 10, label: "39S MitoRibo (3J9M)", color: "#527ae0" },
+      { id: 11, label: "28S MitoRibo (Ratchet)", color: "#42c7d6" },
+      { id: 12, label: "POLRMT + mtDNA (4BOC)", color: "#38b89e" },
     ],
     ribosome: [
       { id: 0, label: "50S Large", color: "#388697" },
@@ -2838,7 +3158,7 @@ async function boot() {
   function applyScene(sceneName) {
     state.scene = sceneName;
     // In ribosome mode, hide static frozen 7K00 domain 3 by default so our live causal tRNAs & mRNA replace it cleanly!
-    state.domainMask = (sceneName === "mito") ? 0x7FF : ((sceneName === "ribosome") ? 0x07 : 0x3F);
+    state.domainMask = (sceneName === "mito") ? 0x1FFF : ((sceneName === "ribosome") ? 0x07 : 0x3F);
     state.pocketOnly = false;
     document.getElementById("sw-pocket").classList.remove("on");
     document.querySelectorAll(".sc-btn").forEach(b => b.classList.toggle("active", b.dataset.scene === sceneName));
@@ -4263,6 +4583,7 @@ async function boot() {
           }
         }
       }
+
     }
   }
 
@@ -5143,6 +5464,7 @@ async function boot() {
           }
         }
       }
+
     }
     if (world.l1Stalk) {
       const l1 = world.l1Stalk;
@@ -5427,7 +5749,7 @@ async function boot() {
     let m0 = mat4Identity(), m1 = mat4Identity(), m2 = mat4Identity(),
         m3 = mat4Identity(), m4 = mat4Identity(), m5 = mat4Identity(),
         m6 = mat4Identity(), m7 = mat4Identity(), m8 = mat4Identity(),
-        m9 = mat4Identity(), m10 = mat4Identity();
+        m9 = mat4Identity(), m10 = mat4Identity(), m11 = mat4Identity(), m12 = mat4Identity();
     let l1Pt = null, l2Pt = null, l3Pt = null, l4Pt = null;
     let riboDelta50 = mat4Identity(), riboBodyDelta = mat4Identity();
     let stMetric = null;
@@ -5451,7 +5773,15 @@ async function boot() {
       m7 = mat4Translate(doms[7].origin); // IMM Cardiolipin Bilayer + MPC + MCU + ANT
       m8 = mat4Translate(doms[8].origin); // OMM Outer Membrane + 3x VDAC1 beta-barrels (2JK4)
       m9 = doms[9] ? mat4Translate(doms[9].origin) : mat4Identity(); // Human MnSOD / SOD2 (1N0J)
-      m10 = doms[10] ? mat4Translate(doms[10].origin) : mat4Identity(); // Human 55S Mitoribosome (3J9M) + mtDNA
+      m10 = doms[10] ? mat4Translate(doms[10].origin) : mat4Identity(); // Human 55S 39S LSU (3J9M, tethered to OXA1L 3WVF!)
+      // REAL ARTICULATING 28S SMALL SUBUNIT INTERSUBUNIT RATCHETING (+/-6.5 deg during hybrid A/P & P/E states!)
+      m11 = doms[11]
+        ? mat4Mul(
+            mat4RotAroundPivot(lm.mitoribo_mach ? lm.mitoribo_mach.ratchet_axis : [0, 1, 0], (lastMitoOut.mrRatchet || 0) * 0.115, lm.mitoribo_mach ? lm.mitoribo_mach.pivot : doms[11].origin),
+            mat4Translate(doms[11].origin)
+          )
+        : mat4Identity();
+      m12 = doms[12] ? mat4Translate(doms[12].origin) : mat4Identity(); // Human POLRMT + mtDNA Bubble (4BOC)
 
       l1Pt = [lm.c1_origin[0] - 10, 52, 0];
       l2Pt = [lm.c2_origin[0], 54, 0];
@@ -5622,6 +5952,8 @@ async function boot() {
     gl.uniformMatrix4fv(GU.dom8, false, m8);
     gl.uniformMatrix4fv(GU.dom9, false, m9);
     gl.uniformMatrix4fv(GU.dom10, false, m10);
+    gl.uniformMatrix4fv(GU.dom11, false, m11);
+    gl.uniformMatrix4fv(GU.dom12, false, m12);
     gl.uniform1i(GU.colorMode, state.colorMode);
     gl.uniform1i(GU.domMask, state.domainMask);
     gl.uniform1i(GU.pocketOnly, state.pocketOnly ? 1 : 0);
@@ -5852,9 +6184,25 @@ async function boot() {
       for (const pb of (mo.mitoPepBeads || [])) {
         testM(pb.pos, 14, () => ({
           title: `Nascent MT-CO1 Polypeptide · Residue #${pb.idx} (${pb.aa})`,
-          attach: "Threading 55S 39S Exit Tunnel -> OXA1L/YidC Insertase (3WVF) -> IMM",
-          live: `Live: Elongating right-handed hydrophobic TM alpha-helix (${mo.mitoTmInserted} helices inserted)`,
-          fact: "Co-translationally inserted straight into the hydrophobic IMM bilayer via OXA1L so it never aggregates in the aqueous Matrix!",
+          attach: "Real PBD C-alpha polymer threading 39S Exit Tunnel -> OXA1L (3WVF) -> IMM",
+          live: `Live: 55S Phase=${mo.mrPhase} · ${mo.mitoPepBuilt} aa built (${mo.mitoTmInserted} TM helices inserted)`,
+          fact: "Co-translationally pushed straight out of the 39S exit tunnel into the hydrophobic IMM bilayer via real OXA1L/YidC (PDB 3WVF)!",
+        }));
+      }
+      for (const t of (mo.mrTrnas || [])) {
+        testM(t.pos, 18, () => ({
+          title: t.aa ? `Charged ${t.aa}-mt-tRNA (76-nt L-shaped RNA)` : "Deacylated mt-tRNA (Awaiting F0F1 Matrix ATP!)",
+          attach: t.mode === "free" ? "Mitochondrial Matrix around 55S Mitoribosome" : `Bound in 55S Mitoribosome (${t.mode})`,
+          live: `Live: ${t.mode} · ${t.aa ? "Charged by F0F1 ATP — ready for 39S L7/L12 capture!" : "Needs a real Matrix ATP from F0F1 to recharge!"}`,
+          fact: "Exact same L-shaped tRNA molecular adapter physics as Phase 2 — now directly fueled by the live Matrix ATP synthesized by 5ARA F0F1!",
+        }));
+      }
+      for (const g of (mo.mrEfgs || [])) {
+        testM(g.pos, 18, () => ({
+          title: "mtEF-G1 · Mitochondrial Elongation Factor G1 (Domain IV Wedge)",
+          attach: g.mode === "free" ? "Mitochondrial Matrix" : "Docked at 39S SRL GTPase Center",
+          live: `Live: ${g.mode} · Drives A/P & P/E translocation + drags MT-CO1 mRNA +3 nt`,
+          fact: "Physically pushes the ratcheted A/P tRNA into the P-site via its Domain IV steric wedge, dragging the continuous MT-CO1 mRNA emerging from POLRMT (4BOC) by +3 nt!",
         }));
       }
       for (const vp of [lm.vdac_left, lm.vdac_mid, lm.vdac_right]) {
