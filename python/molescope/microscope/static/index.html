@@ -91,9 +91,9 @@
     border-color: rgba(56, 189, 248, 0.45);
   }
 
-  /* Nucleotide Legend Pill (Replisome Mode) */
+  /* Live Telemetry Bar (below Topbar + Bookmarks — zero overlap!) */
   .agtc-bar {
-    position: fixed; top: 68px; left: 16px;
+    position: fixed; top: 112px; left: 16px;
     display: flex; align-items: center; gap: 10px;
     background: var(--panel); border: 1px solid var(--panel-border);
     backdrop-filter: blur(16px); padding: 6px 12px; border-radius: 10px;
@@ -1402,24 +1402,23 @@ async function boot() {
   const tunnelTotalArc = tunnelArc[tunnelArc.length - 1] || tunnelLen;
 
   // Unified dynamic buffer for ALL 100% causal translation machinery:
-  // sliding mRNA + P/A/E tRNAs + EF-Tu.GTP + EF-G.GTP + Pi + physical folding polypeptide + ambient factors
-  const MAX_CAUSAL_SPHERES = 1800;
+  // solid L-shaped P/A/E tRNAs + sliding mRNA + EF-Tu + EF-G + Pi + physical folding polypeptide
+  const MAX_CAUSAL_SPHERES = 3200;
   const causalFloat = new Float32Array(MAX_CAUSAL_SPHERES * 6);
   const riboCausalMesh = makeAtomVAO(causalFloat, true);
   let riboCausalCount = 0;
 
-  // Ambient cytoplasm pool (real intact ternary complexes & EF-G.GTP gently diffusing at r = 135..215 A)
+  // Ambient cytoplasm pool (compact L-shaped ternary complexes & EF-G gently diffusing at r = 170..235 A)
   const ambientPool = [];
-  for (let i = 0; i < 12; i++) {
-    const th = (i / 12) * 6.28318 + 0.4;
+  for (let i = 0; i < 8; i++) {
+    const th = (i / 8) * 6.28318 + 0.5;
     const ph = 0.65 + (i % 3) * 0.55;
-    const r = 148 + (i % 4) * 18;
+    const r = 175 + (i % 3) * 20;
     ambientPool.push({
-      kind: i < 8 ? "tc" : "efg",
+      kind: i < 5 ? "tc" : "efg",
       pos: [r * Math.sin(ph) * Math.cos(th), r * Math.cos(ph), r * Math.sin(ph) * Math.sin(th)],
-      vel: [(Math.random() - 0.5) * 6, (Math.random() - 0.5) * 6, (Math.random() - 0.5) * 6],
+      vel: [(Math.random() - 0.5) * 4, (Math.random() - 0.5) * 4, (Math.random() - 0.5) * 4],
       aa: "MVKLAGTSFDERYIQN"[i % 16],
-      phase: i * 1.13,
     });
   }
   const postVAO = gl.createVertexArray();
@@ -1529,33 +1528,39 @@ async function boot() {
     ],
     ribosome: [
       { id: "causal", label: "Causal Machinery", fn: () => {
-        // Slice perpendicular to the A-site + PTC + tRNA + 50S exit tunnel plane!
+        // Slice strictly behind ALL 48 tunnel waypoints along machCutN so PTC -> Exit Port is 100% open!
         const cn = machCutN;
+        let minP = Infinity;
+        for (const tp of tunnelPath) {
+          const d = tp[0]*cn[0] + tp[1]*cn[1] + tp[2]*cn[2];
+          if (d < minP) minP = d;
+        }
         const yaw = Math.atan2(cn[0], cn[2]);
         const pitch = Math.asin(Math.max(-0.92, Math.min(0.92, cn[1])));
-        cam.tTarget = [machCenter[0] + 4, machCenter[1] - 8, machCenter[2]];
-        cam.tDist = 285; cam.tYaw = yaw; cam.tPitch = pitch;
+        cam.tTarget = [machCenter[0] - 4, machCenter[1] - 20, machCenter[2] - 8];
+        cam.tDist = 335; cam.tYaw = yaw; cam.tPitch = pitch;
         state.cutAxis = "machinery"; syncCutAxisUI();
-        setCut(true, Math.round(v3.dot(machCenter, machCutN) + 6));
+        setCut(true, Math.round(minP - 2));
         setCopies(1); setColorMode(0);
       } },
-      { id: "overview", label: "70S Whole", fn: () => { cam.tTarget = [0, -10, 0]; cam.tDist = 375; cam.tYaw = 0.55; cam.tPitch = 0.22; setCut(false, 0); setCopies(1); } },
+      { id: "overview", label: "70S Whole", fn: () => { cam.tTarget = [0, -16, 0]; cam.tDist = 385; cam.tYaw = 0.55; cam.tPitch = 0.22; setCut(false, 0); setCopies(1); } },
       { id: "asite", label: "A-Site & PTC", fn: () => {
         const mid = v3.scale(v3.add(aSite, ptc), 0.5);
         const cn = machCutN;
-        cam.tTarget = mid; cam.tDist = 155;
+        cam.tTarget = [mid[0] + 6, mid[1], mid[2]]; cam.tDist = 175;
         cam.tYaw = Math.atan2(cn[0], cn[2]); cam.tPitch = Math.asin(Math.max(-0.92, Math.min(0.92, cn[1])));
         state.cutAxis = "machinery"; syncCutAxisUI();
-        setCut(true, Math.round(v3.dot(mid, machCutN) + 8));
+        setCut(true, Math.round(v3.dot(mid, machCutN) - 5));
         setCopies(1); setColorMode(0);
       } },
       { id: "tunnel", label: "Exit Tunnel Slice", fn: () => {
+        // Slice 7 A behind the curved 7K00 tunnel centerline so the front 50S wall opens completely!
         const cn = tunnelCutN;
         const yaw = Math.atan2(cn[0], cn[2]);
         const pitch = Math.asin(Math.max(-0.92, Math.min(0.92, cn[1])));
-        cam.tTarget = [...tunnelMid]; cam.tDist = 230; cam.tYaw = yaw; cam.tPitch = pitch;
+        cam.tTarget = [tunnelMid[0], tunnelMid[1] - 8, tunnelMid[2]]; cam.tDist = 250; cam.tYaw = yaw; cam.tPitch = pitch;
         state.cutAxis = "tunnel"; syncCutAxisUI();
-        setCut(true, Math.round(v3.dot(tunnelMid, tunnelCutN) + 2));
+        setCut(true, Math.round(v3.dot(tunnelMid, tunnelCutN) - 7));
         setCopies(1); setColorMode(0);
       } },
       { id: "array", label: "27× Array", fn: () => { cam.tTarget = [0, 0, 0]; cam.tDist = 920; cam.tYaw = 0.65; cam.tPitch = 0.36; setCut(false, 0); setCopies(27); setColorMode(0); } },
@@ -2147,6 +2152,19 @@ async function boot() {
     if (causal.departing.length > 10) causal.departing.splice(0, causal.departing.length - 10);
   }
 
+  // Sample exact 3D point + clearance + tangent at arc distance `s` along the real 7K00 50S exit tunnel
+  function sampleTunnelAtS(s) {
+    const sc = Math.max(0.0, Math.min(tunnelTotalArc, s));
+    let idx = 0;
+    while (idx < tunnelArc.length - 2 && tunnelArc[idx + 1] < sc) idx++;
+    const a = tunnelPath[idx], b = tunnelPath[idx + 1];
+    const frac = Math.max(0, Math.min(1, (sc - tunnelArc[idx]) / Math.max(1e-4, tunnelArc[idx + 1] - tunnelArc[idx])));
+    const pt = [a[0] + (b[0] - a[0]) * frac, a[1] + (b[1] - a[1]) * frac, a[2] + (b[2] - a[2]) * frac];
+    const clr = a[3] + (b[3] - a[3]) * frac;
+    const tan = v3.norm([b[0] - a[0], b[1] - a[1], b[2] - a[2]]);
+    return { pt, clr, tan, s: sc };
+  }
+
   function stepPhysicalPeptideChain(anchorLocal50, dt) {
     const ch = causal.chain;
     if (ch.length === 0) return;
@@ -2160,89 +2178,113 @@ async function boot() {
       ch[0].pos[1] = anchorLocal50[1];
       ch[0].pos[2] = anchorLocal50[2];
       ch[0].vel[0] = ch[0].vel[1] = ch[0].vel[2] = 0;
+      ch[0].tunnelS = 0.0;
 
-      // 2. Forces on every free residue i >= 1
+      // 2. Real steric extrusion inside the 10 A 50S tunnel + real 3D self-folding outside the exit port!
       for (let i = 1; i < ch.length; i++) {
         const ri = ch[i];
         ri.flash = Math.max(0, ri.flash - h * 1.4);
-        let fx = (Math.random() - 0.5) * 14.0;
-        let fy = (Math.random() - 0.5) * 14.0;
-        let fz = (Math.random() - 0.5) * 14.0;
 
         if (!ri.emerged) {
-          // Inside real 1.98 A 7K00 50S exit tunnel cavity:
+          // Real narrow 10 A ribosomal exit tunnel sterically blocks hairpin backtracking:
+          // residue i is physically pushed forward down the tunnel cavity behind residue i-1!
+          const minS = (ch[i - 1].tunnelS || 0.0) + 3.45;
           const proj = projectOntoTunnel(ri.pos);
-          if (proj.s >= tunnelTotalArc - 3.5) {
+          let curS = Math.max(proj.s, ri.tunnelS || 0.0);
+          // Smooth viscous advance toward steric floor minS (no snapping, no bunching at PTC!)
+          curS += (Math.max(curS, minS) - curS) * Math.min(1.0, h * 18.0);
+          ri.tunnelS = curS;
+
+          if (curS >= tunnelTotalArc - 1.5) {
             ri.emerged = true;
-          } else {
-            // Gentle entropic forward tunnel push prevents bunching backward into PTC
-            const fwd = 7.5;
-            fx += proj.tan[0] * fwd; fy += proj.tan[1] * fwd; fz += proj.tan[2] * fwd;
-            // Real 50S rRNA/protein tunnel wall confinement (strictly within clearance - 2.1 A!)
-            const maxR = Math.max(0.5, proj.clr - 2.15);
-            if (proj.dist > maxR) {
-              const pen = proj.dist - maxR;
-              const inv = 1.0 / (proj.dist + 1e-6);
-              const kWall = 65.0 * pen;
-              fx -= (ri.pos[0] - proj.pt[0]) * inv * kWall;
-              fy -= (ri.pos[1] - proj.pt[1]) * inv * kWall;
-              fz -= (ri.pos[2] - proj.pt[2]) * inv * kWall;
-            }
+            // Hand off smoothly at the 50S exit port with real outward extrusion velocity
+            ri.pos[0] = exitPort[0] + exitOutDir[0] * 2.0;
+            ri.pos[1] = exitPort[1] + exitOutDir[1] * 2.0;
+            ri.pos[2] = exitPort[2] + exitOutDir[2] * 2.0;
+            ri.vel[0] = exitOutDir[0] * 14.0;
+            ri.vel[1] = exitOutDir[1] * 14.0;
+            ri.vel[2] = exitOutDir[2] * 14.0;
+            continue;
+          }
+
+          const tgt = sampleTunnelAtS(curS);
+          // Gentle transverse thermal wiggle strictly bounded by the real 7K00 50S tunnel radius!
+          let fx = (tgt.pt[0] - ri.pos[0]) * 52.0 + (Math.random() - 0.5) * 18.0;
+          let fy = (tgt.pt[1] - ri.pos[1]) * 52.0 + (Math.random() - 0.5) * 18.0;
+          let fz = (tgt.pt[2] - ri.pos[2]) * 52.0 + (Math.random() - 0.5) * 18.0;
+          const damp = Math.exp(-h * 11.0);
+          ri.vel[0] = ri.vel[0] * damp + fx * h;
+          ri.vel[1] = ri.vel[1] * damp + fy * h;
+          ri.vel[2] = ri.vel[2] * damp + fz * h;
+          ri.pos[0] += ri.vel[0] * h;
+          ri.pos[1] += ri.vel[1] * h;
+          ri.pos[2] += ri.vel[2] * h;
+
+          // Hard wall confinement inside real 7K00 cavity (clearance - 2.0 A)
+          const dx = ri.pos[0] - tgt.pt[0], dy = ri.pos[1] - tgt.pt[1], dz = ri.pos[2] - tgt.pt[2];
+          const rDist = Math.hypot(dx, dy, dz);
+          const maxR = Math.max(0.55, tgt.clr - 2.05);
+          if (rDist > maxR) {
+            const sc = maxR / (rDist + 1e-6);
+            ri.pos[0] = tgt.pt[0] + dx * sc;
+            ri.pos[1] = tgt.pt[1] + dy * sc;
+            ri.pos[2] = tgt.pt[2] + dz * sc;
           }
         } else {
-          // Outside 50S exit port: REAL co-translational folding forces in open cytoplasm!
-          // Keep emerging residues outside the 50S outer shell (soft repulsion behind exitPort plane)
+          // Outside 50S exit port: REAL 3D co-translational folding in open cytoplasm!
+          let fx = (Math.random() - 0.5) * 12.0;
+          let fy = (Math.random() - 0.5) * 12.0;
+          let fz = (Math.random() - 0.5) * 12.0;
+
+          // Excluded-volume plane outside 50S outer shell so emerging protein never clips back into 50S
           const relX = ri.pos[0] - exitPort[0], relY = ri.pos[1] - exitPort[1], relZ = ri.pos[2] - exitPort[2];
           const outProj = relX * exitOutDir[0] + relY * exitOutDir[1] + relZ * exitOutDir[2];
-          if (outProj < 3.0) {
-            const push = (3.0 - outProj) * 28.0;
+          if (outProj < 4.5) {
+            const push = (4.5 - outProj) * 34.0;
             fx += exitOutDir[0] * push; fy += exitOutDir[1] * push; fz += exitOutDir[2] * push;
           }
-          // Gentle outward solvent flow right at exit port mouth so chain clears cleanly
-          if (outProj < 16.0) {
-            fx += exitOutDir[0] * 5.0; fy += exitOutDir[1] * 5.0; fz += exitOutDir[2] * 5.0;
+          if (outProj < 22.0) {
+            fx += exitOutDir[0] * 7.5; fy += exitOutDir[1] * 7.5; fz += exitOutDir[2] * 7.5;
           }
+
           // Real i -> i+4 alpha-helical hydrogen-bond spring (d_eq = 5.4 A)
           if (i + 4 < ch.length && ch[i + 4].emerged) {
             const r4 = ch[i + 4];
             const dx = r4.pos[0] - ri.pos[0], dy = r4.pos[1] - ri.pos[1], dz = r4.pos[2] - ri.pos[2];
             const d = Math.hypot(dx, dy, dz) + 1e-6;
-            const fHel = (d - 5.4) * 4.5;
+            const fHel = (d - 5.4) * 5.2;
             fx += (dx / d) * fHel; fy += (dy / d) * fHel; fz += (dz / d) * fHel;
           }
-          // Real pairwise hydrophobic collapse + steric self-exclusion against all other emerged residues!
+          // Real pairwise hydrophobic collapse + hard steric exclusion against all other emerged residues!
           const hi = isHydrophobic(ri.aa);
           for (let j = 1; j < ch.length; j++) {
             if (Math.abs(i - j) < 2) continue;
             const rj = ch[j];
-            if (!rj.emerged && Math.abs(i - j) > 3) continue;
+            if (!rj.emerged) continue;
             const dx = rj.pos[0] - ri.pos[0], dy = rj.pos[1] - ri.pos[1], dz = rj.pos[2] - ri.pos[2];
             const d2 = dx * dx + dy * dy + dz * dz;
-            if (d2 > 225.0) continue; // 15 A cutoff
+            if (d2 > 256.0) continue; // 16 A cutoff
             const d = Math.sqrt(d2) + 1e-6;
-            if (d < 4.1) {
-              // Hard steric core prevents self-clipping
-              const rep = (4.1 - d) * 32.0;
+            if (d < 4.2) {
+              const rep = (4.2 - d) * 36.0;
               fx -= (dx / d) * rep; fy -= (dy / d) * rep; fz -= (dz / d) * rep;
-            } else if (hi && isHydrophobic(rj.aa) && rj.emerged && d < 14.0) {
-              // Real hydrophobic collapse pulls nonpolar patches together into a 3D globule!
-              const att = 5.2 / (1.0 + 0.12 * (d - 5.0) * (d - 5.0));
+            } else if (hi && isHydrophobic(rj.aa) && d < 15.0) {
+              const att = 6.0 / (1.0 + 0.10 * (d - 5.2) * (d - 5.2));
               fx += (dx / d) * att; fy += (dy / d) * att; fz += (dz / d) * att;
             }
           }
-        }
 
-        // Viscous overdamped Langevin step (smooth hydrated cytoplasm!)
-        const damp = Math.exp(-h * 7.5);
-        ri.vel[0] = ri.vel[0] * damp + fx * h;
-        ri.vel[1] = ri.vel[1] * damp + fy * h;
-        ri.vel[2] = ri.vel[2] * damp + fz * h;
-        ri.pos[0] += ri.vel[0] * h;
-        ri.pos[1] += ri.vel[1] * h;
-        ri.pos[2] += ri.vel[2] * h;
+          const damp = Math.exp(-h * 7.0);
+          ri.vel[0] = ri.vel[0] * damp + fx * h;
+          ri.vel[1] = ri.vel[1] * damp + fy * h;
+          ri.vel[2] = ri.vel[2] * damp + fz * h;
+          ri.pos[0] += ri.vel[0] * h;
+          ri.pos[1] += ri.vel[1] * h;
+          ri.pos[2] += ri.vel[2] * h;
+        }
       }
 
-      // 3. Position-Based Dynamics (PBD) covalent peptide-bond constraints (6 iterations -> inextensible chain!)
+      // 3. Position-Based Dynamics (PBD) covalent peptide-bond constraints (6 iterations)
       for (let it = 0; it < 6; it++) {
         ch[0].pos[0] = anchorLocal50[0]; ch[0].pos[1] = anchorLocal50[1]; ch[0].pos[2] = anchorLocal50[2];
         for (let i = 1; i < ch.length; i++) {
@@ -2255,17 +2297,6 @@ async function boot() {
           } else {
             a[0] += dx * err * 0.45; a[1] += dy * err * 0.45; a[2] += dz * err * 0.45;
             b[0] -= dx * err * 0.55; b[1] -= dy * err * 0.55; b[2] -= dz * err * 0.55;
-          }
-          // Re-enforce tunnel wall strictly inside tunnel after bond projection
-          if (!ch[i].emerged) {
-            const proj = projectOntoTunnel(b);
-            const maxR = Math.max(0.5, proj.clr - 2.15);
-            if (proj.dist > maxR) {
-              const s = maxR / (proj.dist + 1e-6);
-              b[0] = proj.pt[0] + (b[0] - proj.pt[0]) * s;
-              b[1] = proj.pt[1] + (b[1] - proj.pt[1]) * s;
-              b[2] = proj.pt[2] + (b[2] - proj.pt[2]) * s;
-            }
           }
         }
       }
@@ -2317,45 +2348,72 @@ async function boot() {
     };
 
     const drawTrna = (pts, backboneEl, transformM, isHigh = false) => {
-      for (let i = 0; i < pts.length; i += 2) {
+      // Render ALL 38 nucleotides + 37 midpoints -> solid, continuous L-shaped nucleic acid macromolecule!
+      for (let i = 0; i < pts.length; i++) {
         const isAc = Math.abs(i - mach.anticodon_idx) <= 2;
         const isCca = i >= pts.length - 3;
         const el = isAc ? 2 : (isCca ? 6 : backboneEl);
-        const rad = isAc ? 2.35 : (isCca ? 2.4 : 2.1);
-        push(transformM ? mulM(transformM, pts[i]) : pts[i], rad, el, isHigh && isCca ? 1 : 0);
+        const rad = isAc ? 2.55 : (isCca ? 2.55 : 2.30);
+        const wp = transformM ? mulM(transformM, pts[i]) : pts[i];
+        push(wp, rad, el, isHigh && isCca ? 1 : 0);
+        if (i + 1 < pts.length) {
+          const wp2 = transformM ? mulM(transformM, pts[i + 1]) : pts[i + 1];
+          const mid = [(wp[0] + wp2[0]) * 0.5, (wp[1] + wp2[1]) * 0.5, (wp[2] + wp2[2]) * 0.5];
+          push(mid, rad * 0.88, el, 0);
+        }
       }
     };
 
     const drawFactor = (centerW, kind, hasGTP) => {
-      // Multi-domain globular EF-Tu (3 domains) or elongated EF-G (5 domains with Domain IV finger)
+      // Compact, multi-bead globular protein cluster (12-14 overlapping beads, zero marshmallow snowmen!)
       if (kind === "eftu") {
-        const offs = [[0,0,0,6.2], [7.5,4.2,-2.5,5.2], [-6.8,-4.5,3.5,5.0]];
+        // Real 3-domain EF-Tu cloverleaf (Domains I, II, III)
+        const offs = [
+          [0,0,0,3.8], [3.6,1.8,1.2,3.4], [-3.4,2.2,-1.0,3.4], [1.4,-3.5,1.8,3.3],
+          [6.2,3.4,-1.2,3.3], [7.8,1.2,-2.8,3.0], [5.2,5.2,0.5,2.9],
+          [-5.5,-3.2,2.4,3.3], [-7.2,-1.5,3.8,3.0], [-4.2,-5.4,1.2,2.9],
+          [2.0,4.5,-2.5,3.0], [-2.5,-2.0,-3.2,3.1],
+        ];
         for (const o of offs) push([centerW[0]+o[0], centerW[1]+o[1], centerW[2]+o[2]], o[3], 5, 0);
-        if (hasGTP) push([centerW[0]-2.0, centerW[1]+5.5, centerW[2]+4.5], 3.0, 6, 1); // glowing GTP!
+        if (hasGTP) push([centerW[0]-1.5, centerW[1]+4.8, centerW[2]+3.6], 2.4, 6, 1);
       } else {
-        // EF-G: G-domain + rigid Domain IV lever (fixed relative offset so it never stretches on release!)
+        // EF-G: compact curved 5-domain boot silhouette (G-domain + curved Domain III-V + Domain IV wedge)
         const lever = v3.sub(mach.efg_tip, mach.efg_dock);
         const leverW = [
           delta50[0]*lever[0] + delta50[4]*lever[1] + delta50[8]*lever[2],
           delta50[1]*lever[0] + delta50[5]*lever[1] + delta50[9]*lever[2],
           delta50[2]*lever[0] + delta50[6]*lever[1] + delta50[10]*lever[2],
         ];
-        for (let s = 0; s < 5; s++) {
-          const u = (s / 4) * 0.82;
-          push([centerW[0] + leverW[0] * u, centerW[1] + leverW[1] * u, centerW[2] + leverW[2] * u], 5.6 - u * 2.0, 3, 0);
+        const lNorm = v3.norm(leverW);
+        const arcUp = v3.norm(v3.cross(lNorm, [0, 0, 1]));
+        // Compact globular G-domain + Domain II heel
+        const gCore = [
+          [0,0,0,3.8], [3.4,1.8,1.2,3.4], [-3.2,2.2,-1.4,3.4],
+          [1.8,-3.4,1.8,3.3], [-2.4,-2.8,2.2,3.2], [4.5,-1.5,-2.0,3.1],
+        ];
+        for (const o of gCore) push([centerW[0]+o[0], centerW[1]+o[1], centerW[2]+o[2]], o[3], 3, 0);
+        // Gently curved Domain III-IV boot arch (tucked organically, never a straight broomstick!)
+        for (let s = 1; s <= 6; s++) {
+          const u = s / 6;
+          const bend = Math.sin(u * Math.PI) * 5.5;
+          const bx = centerW[0] + leverW[0] * (u * 0.62) + arcUp[0] * bend;
+          const by = centerW[1] + leverW[1] * (u * 0.62) + arcUp[1] * bend;
+          const bz = centerW[2] + leverW[2] * (u * 0.62) + arcUp[2] * bend;
+          push([bx, by, bz], 3.5 - u * 0.8, 3, 0);
+          if (s <= 4) push([bx - arcUp[0]*2.4, by - arcUp[1]*2.4, bz + 2.0], 2.9, 3, 0);
         }
-        if (hasGTP) push([centerW[0]+3.5, centerW[1]+5.5, centerW[2]+3.5], 3.1, 6, 1);
+        if (hasGTP) push([centerW[0]+2.8, centerW[1]+4.5, centerW[2]+3.2], 2.4, 6, 1);
       }
     };
 
-    // 1. REAL SLIDING mRNA RIBBON (Chain X, reading ECOLI_TUFA_MRNA, sliding +3 nt per translocation!)
+    // 1. REAL SLIDING mRNA RIBBON (Chain X, continuous phosphate-backbone + base beads!)
     const mrnaStr = (state.riboTraj && state.riboTraj.mrna) ? state.riboTraj.mrna : "AUGUCUAAAGAAAAGUUUGAACGUACAAAACCGCACGUUAACGUUGGU";
     const mPath = mach.mrna_path;
     const ntShift = causal.mrnaCodonSmooth * 3.0;
     const ntInt = Math.floor(ntShift);
     const ntFrac = ntShift - ntInt;
+    let prevMrnaW = null;
     for (let i = 0; i < mPath.length - 1; i++) {
-      // Smoothly slide nucleotide positions 3' -> 5' along the real 30S mRNA channel!
       const pA = mPath[i], pB = mPath[i + 1];
       const pt = [
         pB[0] + (pA[0] - pB[0]) * ntFrac,
@@ -2366,7 +2424,11 @@ async function boot() {
       const nt = mrnaStr[seqIdx];
       const wp = mulM(bodyDelta, pt);
       const inASite = (i >= mach.mrna_a_idx && i <= mach.mrna_a_idx + 2);
-      push(wp, inASite ? 2.45 : 2.05, baseColorCode(nt), inASite ? 1 : 0);
+      push(wp, inASite ? 2.5 : 2.1, baseColorCode(nt), inASite ? 1 : 0);
+      if (prevMrnaW) {
+        push([(wp[0]+prevMrnaW[0])*0.5, (wp[1]+prevMrnaW[1])*0.5, (wp[2]+prevMrnaW[2])*0.5], 1.65, 4, 0);
+      }
+      prevMrnaW = wp;
     }
 
     // 2. REAL P-SITE (or translocating P->E) tRNA
@@ -2434,60 +2496,65 @@ async function boot() {
       }
     }
 
-    // 7. DEPARTING REAL MOLECULAR ACTORS (low-Re viscous Brownian diffusion, zero ballistic jets!)
-    const viscDamp = Math.exp(-dt * 2.4);
+    // 7. DEPARTING REAL MOLECULAR ACTORS (low-Re viscous Brownian diffusion, scaled cleanly with playback speed)
+    const depDt = dt * Math.max(0.85, state.speed * 0.65);
+    const viscDamp = Math.exp(-depDt * 2.4);
     for (let d = causal.departing.length - 1; d >= 0; d--) {
       const act = causal.departing[d];
-      act.age += dt;
+      act.age += depDt;
       if (act.age > act.maxAge) { causal.departing.splice(d, 1); continue; }
       // Overdamped Stokes drag + gentle 310 K 3D Brownian wobble
-      act.vel[0] = act.vel[0] * viscDamp + (Math.random() - 0.5) * 6.0 * Math.sqrt(dt);
-      act.vel[1] = act.vel[1] * viscDamp + (Math.random() - 0.5) * 6.0 * Math.sqrt(dt);
-      act.vel[2] = act.vel[2] * viscDamp + (Math.random() - 0.5) * 6.0 * Math.sqrt(dt);
+      act.vel[0] = act.vel[0] * viscDamp + (Math.random() - 0.5) * 6.0 * Math.sqrt(depDt);
+      act.vel[1] = act.vel[1] * viscDamp + (Math.random() - 0.5) * 6.0 * Math.sqrt(depDt);
+      act.vel[2] = act.vel[2] * viscDamp + (Math.random() - 0.5) * 6.0 * Math.sqrt(depDt);
       if (act.kind === "pi") {
-        act.pos[0] += act.vel[0] * dt; act.pos[1] += act.vel[1] * dt; act.pos[2] += act.vel[2] * dt;
+        act.pos[0] += act.vel[0] * depDt; act.pos[1] += act.vel[1] * depDt; act.pos[2] += act.vel[2] * depDt;
         push(mulM(delta50, act.pos), 2.1, 6, 1);
       } else if (act.kind === "eftu_gdp" || act.kind === "efg_gdp") {
-        act.pos[0] += act.vel[0] * dt; act.pos[1] += act.vel[1] * dt; act.pos[2] += act.vel[2] * dt;
+        act.pos[0] += act.vel[0] * depDt; act.pos[1] += act.vel[1] * depDt; act.pos[2] += act.vel[2] * depDt;
         drawFactor(mulM(delta50, act.pos), act.kind === "eftu_gdp" ? "eftu" : "efg", false);
       } else if (act.kind === "rejected_tc") {
-        for (const p of act.pts) { p[0] += act.vel[0] * dt; p[1] += act.vel[1] * dt; p[2] += act.vel[2] * dt; }
+        for (const p of act.pts) { p[0] += act.vel[0] * depDt; p[1] += act.vel[1] * depDt; p[2] += act.vel[2] * depDt; }
         drawTrna(act.pts, 1, delta50, false);
         push(mulM(delta50, act.pts[act.pts.length - 1]), 2.7, 1, 2); // rejected unused AA diffusing away
         if (act.hasEftu) {
-          act.eftuPos[0] += act.vel[0] * dt; act.eftuPos[1] += act.vel[1] * dt; act.eftuPos[2] += act.vel[2] * dt;
+          act.eftuPos[0] += act.vel[0] * depDt; act.eftuPos[1] += act.vel[1] * depDt; act.eftuPos[2] += act.vel[2] * depDt;
           drawFactor(mulM(delta50, act.eftuPos), "eftu", true);
         }
       } else if (act.kind === "e_trna") {
-        for (const p of act.pts) { p[0] += act.vel[0] * dt; p[1] += act.vel[1] * dt; p[2] += act.vel[2] * dt; }
+        for (const p of act.pts) { p[0] += act.vel[0] * depDt; p[1] += act.vel[1] * depDt; p[2] += act.vel[2] * depDt; }
         drawTrna(act.pts, 0, delta50, false);
       }
     }
 
-    // 8. AMBIENT CYTOPLASM POOL (intact aa-tRNA.EF-Tu.GTP & EF-G.GTP diffusing outside r = 135..220 A)
+    // 8. AMBIENT CYTOPLASM POOL (realistic compact L-shaped ternary complexes & EF-G at r = 165..235 A)
     if (state.showLigands) {
       const lowGtp = state.riboDrug === "low_gtp";
       for (const amb of ambientPool) {
-        amb.vel[0] = amb.vel[0] * 0.96 + (Math.random() - 0.5) * 2.5;
-        amb.vel[1] = amb.vel[1] * 0.96 + (Math.random() - 0.5) * 2.5;
-        amb.vel[2] = amb.vel[2] * 0.96 + (Math.random() - 0.5) * 2.5;
+        amb.vel[0] = amb.vel[0] * 0.96 + (Math.random() - 0.5) * 1.8;
+        amb.vel[1] = amb.vel[1] * 0.96 + (Math.random() - 0.5) * 1.8;
+        amb.vel[2] = amb.vel[2] * 0.96 + (Math.random() - 0.5) * 1.8;
         amb.pos[0] += amb.vel[0] * dt; amb.pos[1] += amb.vel[1] * dt; amb.pos[2] += amb.vel[2] * dt;
         const r0 = Math.hypot(amb.pos[0], amb.pos[1], amb.pos[2]) + 1e-6;
-        if (r0 < 138.0) { const s = 138.0 / r0; amb.pos[0]*=s; amb.pos[1]*=s; amb.pos[2]*=s; }
-        if (r0 > 225.0) { const s = 225.0 / r0; amb.pos[0]*=s; amb.pos[1]*=s; amb.pos[2]*=s; }
+        if (r0 < 168.0) { const s = 168.0 / r0; amb.pos[0]*=s; amb.pos[1]*=s; amb.pos[2]*=s; }
+        if (r0 > 240.0) { const s = 240.0 / r0; amb.pos[0]*=s; amb.pos[1]*=s; amb.pos[2]*=s; }
         const p = amb.pos;
         if (amb.kind === "tc") {
-          // Compact intact aa-tRNA + EF-Tu ternary complex in solution
-          push(p, 5.2, 5, 0);
-          push([p[0]+5.5, p[1]+3.5, p[2]], 2.4, 3, 0);
-          push([p[0]+9.5, p[1]+7.0, p[2]-2.0], 2.4, 3, 0);
-          push([p[0]+11.0, p[1]+11.5, p[2]-3.0], 2.5, 2, 0); // anticodon loop
-          push([p[0]-4.5, p[1]+4.0, p[2]+2.5], 2.6, aaColorCode(amb.aa), 0); // amino acid cargo!
-          if (!lowGtp) push([p[0]-2.0, p[1]-4.5, p[2]+3.0], 2.4, 6, 1); // GTP (absent in Low GTP!)
+          // Miniature cohesive L-shaped aa-tRNA + EF-Tu ternary complex
+          push(p, 3.4, 5, 0);
+          push([p[0]+3.0, p[1]-1.5, p[2]+1.5], 3.0, 5, 0);
+          push([p[0]-2.8, p[1]-2.0, p[2]-1.0], 2.9, 5, 0);
+          for (let s = 0; s < 5; s++) push([p[0]+2.5+s*2.6, p[1]+2.0+s*2.2, p[2]-s*0.6], 2.0, s === 4 ? 2 : 3, 0);
+          push([p[0]-3.2, p[1]+2.8, p[2]+1.5], 2.3, aaColorCode(amb.aa), 0);
+          if (!lowGtp) push([p[0]-1.0, p[1]-3.6, p[2]+2.4], 1.9, 6, 1);
         } else {
-          push(p, 5.4, 3, 0);
-          push([p[0]+6.0, p[1]-2.5, p[2]+2.0], 4.2, 3, 0);
-          if (!lowGtp) push([p[0]-3.0, p[1]+4.0, p[2]], 2.4, 6, 1);
+          // Compact globular ambient EF-G cluster (zero straight caterpillar!)
+          push(p, 3.4, 3, 0);
+          push([p[0]+3.0, p[1]-1.5, p[2]+1.2], 3.1, 3, 0);
+          push([p[0]-2.8, p[1]-1.8, p[2]-1.0], 3.0, 3, 0);
+          push([p[0]+4.5, p[1]+2.2, p[2]-0.8], 2.7, 3, 0);
+          push([p[0]+5.8, p[1]+5.2, p[2]-1.4], 2.3, 3, 0);
+          if (!lowGtp) push([p[0]-2.0, p[1]+2.8, p[2]+1.5], 1.9, 6, 1);
         }
       }
     }
@@ -2890,7 +2957,8 @@ async function boot() {
           document.getElementById("rb-rej").textContent = cf.rejections;
           document.getElementById("rb-err").textContent = cf.errors;
           document.getElementById("rb-tbio").textContent = Math.round(state.riboBioT * 1000);
-          document.getElementById("val-rb-aa").textContent = `${cf.aa_count} / 60 aa`;
+          const totalTargetAA = Math.max(1, (state.riboTraj.summary && state.riboTraj.summary.aa_incorporated) || 75);
+          document.getElementById("val-rb-aa").textContent = `${cf.aa_count} / ${totalTargetAA} aa`;
           document.getElementById("hud-stat2").innerHTML = `Rodnina 37°C <b class="hi">${ens.elongation_rate_aa_per_s.toFixed(1)} aa/s · ${ens.gtp_per_aa.toFixed(2)} GTP/aa</b>`;
         } else {
           document.getElementById("hud-stat2").innerHTML = `A-Site Encounters <b class="hi">${state.encounters}</b>`;

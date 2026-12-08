@@ -273,10 +273,18 @@ class MicroscopeAssets:
         raw_pts.reverse()
         P = np.asarray(raw_pts, dtype=np.float64)
 
-        # Gentle Laplacian smoothing (5 passes, keeping endpoints fixed) to remove voxel staircase
+        # Smooth voxel staircase cleanly (18 Laplacian passes, endpoints pinned) while preserving
+        # true interior clearance >= 3.5 A so tunnel arc length matches real ~105-112 A E. coli geometry
         S = P.copy()
-        for _ in range(5):
-            S[1:-1] = 0.25 * S[:-2] + 0.50 * S[1:-1] + 0.25 * S[2:]
+        for _ in range(18):
+            cand = S.copy()
+            cand[1:-1] = 0.25 * S[:-2] + 0.50 * S[1:-1] + 0.25 * S[2:]
+            # Only accept point updates that remain safely inside the hollow 50S tunnel (>= 3.5 A)
+            c_clr = tree50.query(cand)[0]
+            ok = c_clr >= 3.5
+            ok[0] = False
+            ok[-1] = False
+            S[ok] = cand[ok]
 
         # Resample to 48 uniform arc-length waypoints
         seg = np.linalg.norm(np.diff(S, axis=0), axis=1)
@@ -535,9 +543,9 @@ def run_translation_payload(drug: str = "none", seed: int = 2026) -> bytes:
     if use_time_mode:
         summary = sim.run_for_time(duration_s=6.0, record_frames=True)
     else:
-        # 55 codons (~3.2 s bio time) so the causally delivered polypeptide grows all the way
-        # from codon 1 at the PTC through the entire 136.9 A 50S tunnel and folds out the exit port!
-        summary = sim.run_for_codons(target_aa=55, record_frames=True)
+        # 75 codons (~4.2 s bio time) so the causally delivered polypeptide grows from codon 1
+        # through the entire ~130 A 50S exit tunnel (~38 aa) + 37 emerged aa self-folding outside!
+        summary = sim.run_for_codons(target_aa=75, record_frames=True)
 
     # Preserve EVERY causal KMC state transition (zero dropped binding/proofreading/transfer events!)
     frames = sim.frames
