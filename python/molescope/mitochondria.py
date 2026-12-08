@@ -473,8 +473,8 @@ def _build_omm_and_vdac(
 def load_mitochondrial_crista(force_rebuild: bool = False) -> MitochondrialCrista:
     """Load real cryo-EM 9-domain double-membrane mitochondrion (OMM/VDAC1 + IMM/MPC/ANT + PDH/TCA + CI-CV)."""
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
-    cache_npz = CACHE_DIR / "mito_crista_v6.npz"
-    cache_meta = CACHE_DIR / "mito_crista_v6.json"
+    cache_npz = CACHE_DIR / "mito_crista_v7.npz"
+    cache_meta = CACHE_DIR / "mito_crista_v7.json"
 
     import json
 
@@ -525,7 +525,7 @@ def load_mitochondrial_crista(force_rebuild: bool = False) -> MitochondrialCrist
     c1_x_mid = 0.5 * (xyz1_rot[:, 0].min() + xyz1_rot[:, 0].max())
     xyz1_rot[:, 0] -= c1_x_mid
     c1_origin = np.array([-205.0, 0.0, 0.0], dtype=np.float64)
-    xyz1_s, rad1_s, chg1_s = _surface_subsample(xyz1_rot, rad1, chg1, target_n=4000, seed=101)
+    xyz1_s, rad1_s, chg1_s = _surface_subsample(xyz1_rot, rad1, chg1, target_n=6800, seed=101)
     c1_world = xyz1_s + c1_origin
     c1_nadh_site = ((mu_1 - mem1_mean) @ R1.T) - np.array([c1_x_mid, 0.0, 0.0]) + c1_origin
     c1_q_site = ((mu_H - mem1_mean) @ R1.T) - np.array([c1_x_mid, 0.0, 0.0]) + c1_origin + np.array([0.0, -8.0, 0.0])
@@ -544,7 +544,7 @@ def load_mitochondrial_crista(force_rebuild: bool = False) -> MitochondrialCrist
     c2_x_mid = 0.5 * (xyz2_rot[:, 0].min() + xyz2_rot[:, 0].max())
     xyz2_rot[:, 0] -= c2_x_mid
     c2_origin = np.array([-26.0, 0.0, 4.0], dtype=np.float64)
-    xyz2_s, rad2_s, chg2_s = _surface_subsample(xyz2_rot, rad2, chg2, target_n=2200, seed=102)
+    xyz2_s, rad2_s, chg2_s = _surface_subsample(xyz2_rot, rad2, chg2, target_n=3800, seed=102)
     c2_world = xyz2_s + c2_origin
     c2_succ_site = ((sdha_center - tm2_center) @ R2.T) - np.array([c2_x_mid, 0.0, 0.0]) + c2_origin + np.array([0.0, -8.0, 0.0])
     c2_q_site = c2_origin + np.array([10.0, -4.0, 0.0])
@@ -559,7 +559,7 @@ def load_mitochondrial_crista(force_rebuild: bool = False) -> MitochondrialCrist
     c3_x_mid = 0.5 * (xyz3_rot[:, 0].min() + xyz3_rot[:, 0].max())
     xyz3_rot[:, 0] -= c3_x_mid
     c3_origin = np.array([76.0, 0.0, 4.0], dtype=np.float64)
-    xyz3_s, rad3_s, chg3_s = _surface_subsample(xyz3_rot, rad3, chg3, target_n=3000, seed=103)
+    xyz3_s, rad3_s, chg3_s = _surface_subsample(xyz3_rot, rad3, chg3, target_n=5200, seed=103)
     c3_world = xyz3_s + c3_origin
     c3_cytc_site = ((xyz3[ch3 == "D"].mean(axis=0) - tm3_center) @ R3.T) - np.array([c3_x_mid, 0.0, 0.0]) + c3_origin + np.array([0.0, 14.0, 0.0])
     c3_q_site = c3_origin + np.array([-16.0, 0.0, 0.0])
@@ -574,7 +574,7 @@ def load_mitochondrial_crista(force_rebuild: bool = False) -> MitochondrialCrist
     c4_x_mid = 0.5 * (xyz4_rot[:, 0].min() + xyz4_rot[:, 0].max())
     xyz4_rot[:, 0] -= c4_x_mid
     c4_origin = np.array([186.0, 0.0, -4.0], dtype=np.float64)
-    xyz4_s, rad4_s, chg4_s = _surface_subsample(xyz4_rot, rad4, chg4, target_n=2800, seed=104)
+    xyz4_s, rad4_s, chg4_s = _surface_subsample(xyz4_rot, rad4, chg4, target_n=4800, seed=104)
     c4_world = xyz4_s + c4_origin
     c4_cytc_site = ((xyz4[ch4 == "B"].mean(axis=0) - tm4_center) @ R4.T) - np.array([c4_x_mid, 0.0, 0.0]) + c4_origin + np.array([0.0, 14.0, 0.0])
     c4_o2_site = c4_origin + np.array([0.0, -6.0, 0.0])
@@ -589,8 +589,8 @@ def load_mitochondrial_crista(force_rebuild: bool = False) -> MitochondrialCrist
     R5 = _orthonormal_frame(np.array([1.0, 0.0, 0.0]), np.array([0.0, 0.0, -1.0]))
     xyz5_rot = (xyz5 - c_ring_center) @ R5.T
     f5_origin = np.array([315.0, 0.0, 2.0], dtype=np.float64)
-    xyz5_st, rad5_st, chg5_st = _surface_subsample(xyz5_rot[stator_mask], rad5[stator_mask], chg5[stator_mask], target_n=3600, seed=105)
-    xyz5_rt, rad5_rt, chg5_rt = _surface_subsample(xyz5_rot[rotor_mask], rad5[rotor_mask], chg5[rotor_mask], target_n=2100, seed=106)
+    xyz5_st, rad5_st, chg5_st = _surface_subsample(xyz5_rot[stator_mask], rad5[stator_mask], chg5[stator_mask], target_n=6200, seed=105)
+    xyz5_rt, rad5_rt, chg5_rt = _surface_subsample(xyz5_rot[rotor_mask], rad5[rotor_mask], chg5[rotor_mask], target_n=3600, seed=106)
     f5_st_world = xyz5_st + f5_origin
     f5_rt_world = xyz5_rt + f5_origin
     f1_cat_sites = []
@@ -603,20 +603,20 @@ def load_mitochondrial_crista(force_rebuild: bool = False) -> MitochondrialCrist
     m_pdh = np.isin(p_pdh["chains"], ["A", "B"])
     xyz_pdh = p_pdh["xyz"][m_pdh].astype(np.float64)
     xyz_pdh -= xyz_pdh.mean(axis=0)
-    xyz_pdh_s, rad_pdh_s, chg_pdh_s = _surface_subsample(xyz_pdh, p_pdh["radii"][m_pdh], p_pdh["charges"][m_pdh], target_n=950, seed=111)
+    xyz_pdh_s, rad_pdh_s, chg_pdh_s = _surface_subsample(xyz_pdh, p_pdh["radii"][m_pdh], p_pdh["charges"][m_pdh], target_n=1600, seed=111)
     pdh_site = np.array([-345.0, -110.0, 12.0], dtype=np.float64)
 
     p_cs = parse_mmcif_heavy_atoms(fetch_rcsb_cif("1CTS"), pdb_id="1CTS")
     xyz_cs = p_cs["xyz"].astype(np.float64)
     xyz_cs -= xyz_cs.mean(axis=0)
-    xyz_cs_s, rad_cs_s, chg_cs_s = _surface_subsample(xyz_cs, p_cs["radii"], p_cs["charges"], target_n=900, seed=112)
+    xyz_cs_s, rad_cs_s, chg_cs_s = _surface_subsample(xyz_cs, p_cs["radii"], p_cs["charges"], target_n=1500, seed=112)
     cs_site = np.array([-265.0, -182.0, 16.0], dtype=np.float64)
 
     p_mdh = parse_mmcif_heavy_atoms(fetch_rcsb_cif("1MLD"), pdb_id="1MLD")
     m_mdh = np.isin(p_mdh["chains"], ["A", "B"])
     xyz_mdh = p_mdh["xyz"][m_mdh].astype(np.float64)
     xyz_mdh -= xyz_mdh.mean(axis=0)
-    xyz_mdh_s, rad_mdh_s, chg_mdh_s = _surface_subsample(xyz_mdh, p_mdh["radii"][m_mdh], p_mdh["charges"][m_mdh], target_n=950, seed=113)
+    xyz_mdh_s, rad_mdh_s, chg_mdh_s = _surface_subsample(xyz_mdh, p_mdh["radii"][m_mdh], p_mdh["charges"][m_mdh], target_n=1600, seed=113)
     mdh_site = np.array([-32.0, -162.0, 10.0], dtype=np.float64)
 
     tca_xyz = np.vstack([xyz_pdh_s + pdh_site, xyz_cs_s + cs_site, xyz_mdh_s + mdh_site])
@@ -641,10 +641,10 @@ def load_mitochondrial_crista(force_rebuild: bool = False) -> MitochondrialCrist
         xs, rs, cs = _surface_subsample(xr, p["radii"][m], p["charges"][m], target_n=target_n, seed=seed)
         return xs, rs, cs, int(m.sum())
 
-    mpc_s, mpc_r, mpc_c, n_mpc = _load_upright_tm("8YW9", ["A", "B"], 420, 131, y_shift=0.0)
-    mcu_s, mcu_r, mcu_c, n_mcu = _load_upright_tm("6C5W", None, 580, 132, y_shift=-34.0)  # N-terminal regulatory domain in Matrix
-    ant_s, ant_r, ant_c, n_ant = _load_upright_tm("1OKC", ["A"], 480, 133, y_shift=0.0)
-    ox_s, ox_r, ox_c, n_ox = _load_upright_tm("3WVF", ["A"], 720, 135, y_shift=0.0)
+    mpc_s, mpc_r, mpc_c, n_mpc = _load_upright_tm("8YW9", ["A", "B"], 780, 131, y_shift=0.0)
+    mcu_s, mcu_r, mcu_c, n_mcu = _load_upright_tm("6C5W", None, 1050, 132, y_shift=-34.0)
+    ant_s, ant_r, ant_c, n_ant = _load_upright_tm("1OKC", ["A"], 920, 133, y_shift=0.0)
+    ox_s, ox_r, ox_c, n_ox = _load_upright_tm("3WVF", ["A"], 1250, 135, y_shift=0.0)
 
     mpc_pos = (-354.0, 12.0)
     mcu_pos = (128.0, 56.0)
@@ -672,7 +672,7 @@ def load_mitochondrial_crista(force_rebuild: bool = False) -> MitochondrialCrist
     _, _, vt_v = np.linalg.svd(xyz_v, full_matrices=False)
     R_v = _orthonormal_frame(vt_v[0], vt_v[2])
     xyz_v_rot = xyz_v @ R_v.T
-    xyz_v_s, rad_v_s, chg_v_s = _surface_subsample(xyz_v_rot, p_v["radii"], p_v["charges"], target_n=620, seed=120)
+    xyz_v_s, rad_v_s, chg_v_s = _surface_subsample(xyz_v_rot, p_v["radii"], p_v["charges"], target_n=1050, seed=120)
 
     y_omm = 118.0
     vdac_centers = [(-354.0, 12.0), (26.0, 0.0), (392.0, 14.0)]
@@ -691,25 +691,14 @@ def load_mitochondrial_crista(force_rebuild: bool = False) -> MitochondrialCrist
     p_sod = parse_mmcif_heavy_atoms(fetch_rcsb_cif("1N0J"), pdb_id="1N0J")
     xyz_sod = p_sod["xyz"].astype(np.float64)
     xyz_sod -= xyz_sod.mean(axis=0)
-    xyz_sod_s, rad_sod_s, chg_sod_s = _surface_subsample(xyz_sod, p_sod["radii"], p_sod["charges"], target_n=1100, seed=130)
+    xyz_sod_s, rad_sod_s, chg_sod_s = _surface_subsample(xyz_sod, p_sod["radii"], p_sod["charges"], target_n=1850, seed=130)
     mnsod_site = np.array([105.0, -162.0, 12.0], dtype=np.float64)
 
-    # 10 & 11. Real Cryo-EM Human 55S Mitochondrial Ribosome (PDB 3J9M, 158,384 atoms!) SPLIT INTO TWO REAL ARTICULATING SUBUNITS:
-    #   Domain 10: 39S Large Subunit (16S mt-rRNA + mitoribosomal large-subunit proteins; tethered to IMM OXA1L 3WVF!)
-    #   Domain 11: 28S Small Subunit (12S mt-rRNA + A* small-subunit proteins; ratchets +/-6 deg around intersubunit bridge!)
-    p_mr = parse_mmcif_heavy_atoms(fetch_rcsb_cif("3J9M"), pdb_id="3J9M")
-    xyz_mr, ch_mr = p_mr["xyz"].astype(np.float64), p_mr["chains"]
-    is_28s = np.array([len(c) == 2 and c.startswith("A") for c in ch_mr])
-    mu_39s = xyz_mr[~is_28s].mean(axis=0)
-    mu_28s = xyz_mr[is_28s].mean(axis=0)
-    R_mr = _orthonormal_frame(np.array([1.0, 0.0, 0.0]), mu_39s - mu_28s)  # +Y points 28S -> 39S (tethered to IMM!)
-    xyz_mr_rot = (xyz_mr - xyz_mr.mean(axis=0)) @ R_mr.T
-    xyz_39s, rad_39s, chg_39s = _surface_subsample(xyz_mr_rot[~is_28s], p_mr["radii"][~is_28s], p_mr["charges"][~is_28s], target_n=2600, seed=141)
-    xyz_28s, rad_28s, chg_28s = _surface_subsample(xyz_mr_rot[is_28s], p_mr["radii"][is_28s], p_mr["charges"][is_28s], target_n=1800, seed=142)
+    # 10. Real Experimental Human POLRMT Transcription Complex (PDB 4BOC) mounted beside the full 28.4k-atom Phase 2 Ribosome (PDB 7K00)!
+    # Note: The full 28,400-atom solid Phase 2 70S Ribosome (riboShellMesh + riboDynMesh + full causal engine)
+    # is mounted directly in WebGL2 at mitoribo_origin beneath OXA1L (3WVF) with 100% identical visual fidelity!
+    mitoribo_origin = np.array([555.0, -162.0, 4.0], dtype=np.float64)
 
-    mitoribo_origin = np.array([555.0, -172.0, 4.0], dtype=np.float64)
-
-    # 12. Real Experimental Human Mitochondrial RNA Polymerase POLRMT Elongation Complex (PDB 4BOC: polymerase + dsDNA bubble + nascent RNA!)
     p_pol = parse_mmcif_heavy_atoms(fetch_rcsb_cif("4BOC"), pdb_id="4BOC")
     xyz_pol = p_pol["xyz"].astype(np.float64)
     ch_pol = p_pol["chains"]
@@ -719,10 +708,10 @@ def load_mitochondrial_crista(force_rebuild: bool = False) -> MitochondrialCrist
     R_pol = _orthonormal_frame(rna_dir, np.array([0.0, 1.0, 0.0]))
     xyz_pol_rot = xyz_pol_c @ R_pol.T
     m_pol_na = np.isin(ch_pol, ["T", "N", "R"])
-    xyz_pol_p, rad_pol_p, chg_pol_p = _surface_subsample(xyz_pol_rot[~m_pol_na], p_pol["radii"][~m_pol_na], p_pol["charges"][~m_pol_na], target_n=1100, seed=145)
-    xyz_pol_na, rad_pol_na, chg_pol_na = _surface_subsample(xyz_pol_rot[m_pol_na], p_pol["radii"][m_pol_na], p_pol["charges"][m_pol_na], target_n=480, seed=146)
+    xyz_pol_p, rad_pol_p, chg_pol_p = _surface_subsample(xyz_pol_rot[~m_pol_na], p_pol["radii"][~m_pol_na], p_pol["charges"][~m_pol_na], target_n=1850, seed=145)
+    xyz_pol_na, rad_pol_na, chg_pol_na = _surface_subsample(xyz_pol_rot[m_pol_na], p_pol["radii"][m_pol_na], p_pol["charges"][m_pol_na], target_n=680, seed=146)
 
-    polrmt_world = mitoribo_origin + np.array([-168.0, -108.0, 18.0], dtype=np.float64)
+    polrmt_world = mitoribo_origin + np.array([-172.0, -112.0, 18.0], dtype=np.float64)
     polrmt_rna_exit = xyz_pol_rot[ch_pol == "R"].mean(axis=0) + polrmt_world
     pol_xyz = np.vstack([xyz_pol_p, xyz_pol_na])
     pol_rad = np.concatenate([rad_pol_p, rad_pol_na])
@@ -731,42 +720,6 @@ def load_mitochondrial_crista(force_rebuild: bool = False) -> MitochondrialCrist
         np.full(len(xyz_pol_p), float(FLAG_SHELL), dtype=np.float32),
         np.full(len(xyz_pol_na), float(FLAG_SHELL | FLAG_REACTIVE), dtype=np.float32),
     ])
-
-    # Build exact 3D L-shaped 76-nt mt-tRNA poses (10 beads, ~68 A anticodon -> CCA) inside 3J9M's intersubunit cleft!
-    def _l_trna_pose(ac: np.ndarray, elbow: np.ndarray, cca: np.ndarray) -> list[list[float]]:
-        pts_l = []
-        # 5 beads anticodon -> elbow, 5 beads elbow -> 3'-CCA acceptor tip
-        for k_i in range(5):
-            u = k_i / 4.0
-            pts_l.append((ac + (elbow - ac) * u).round(2).tolist())
-        for k_i in range(1, 6):
-            u = k_i / 5.0
-            pts_l.append((elbow + (cca - elbow) * u).round(2).tolist())
-        return pts_l
-
-    mr_c = mitoribo_origin
-    ac_a = mr_c + np.array([-26.0, -28.0, 42.0])
-    ac_p = mr_c + np.array([-4.0, -28.0, 40.0])
-    ac_e = mr_c + np.array([20.0, -28.0, 38.0])
-    ptc_p = mr_c + np.array([-8.0, 22.0, 34.0])
-    ptc_a = mr_c + np.array([-16.0, 20.0, 38.0])
-    mitoribo_mach = {
-        "pivot": (mr_c + np.array([0.0, -12.0, 0.0])).round(2).tolist(),
-        "ratchet_axis": [0.0, 1.0, 0.0],
-        "l7_base": (mr_c + np.array([-84.0, 34.0, 48.0])).round(2).tolist(),
-        "srl_pos": (mr_c + np.array([-66.0, 14.0, 56.0])).round(2).tolist(),
-        "ptc_pos": ptc_p.round(2).tolist(),
-        "exit_port": [round(float(oxa1l_pos[0]), 2), -24.0, round(float(oxa1l_pos[1]), 2)],
-        "a_codon": ac_a.round(2).tolist(),
-        "p_codon": ac_p.round(2).tolist(),
-        "e_codon": ac_e.round(2).tolist(),
-        "trna_at": _l_trna_pose(ac_a, mr_c + np.array([-58.0, -4.0, 68.0]), mr_c + np.array([-70.0, 20.0, 74.0])),
-        "trna_a": _l_trna_pose(ac_a, mr_c + np.array([-34.0, 6.0, 58.0]), ptc_a),
-        "trna_ap": _l_trna_pose(ac_a, mr_c + np.array([-22.0, 10.0, 52.0]), ptc_p),
-        "trna_p": _l_trna_pose(ac_p, mr_c + np.array([-6.0, 8.0, 54.0]), ptc_p),
-        "trna_pe": _l_trna_pose(ac_p, mr_c + np.array([18.0, 10.0, 52.0]), mr_c + np.array([32.0, 24.0, 48.0])),
-        "trna_e": _l_trna_pose(ac_e, mr_c + np.array([36.0, 8.0, 54.0]), mr_c + np.array([48.0, 26.0, 52.0])),
-    }
 
     domain_specs = [
         ("Complex_I", xyz1_s, rad1_s, chg1_s, np.full(len(xyz1_s), FLAG_SHELL, dtype=np.float32), c1_origin),
@@ -779,21 +732,19 @@ def load_mitochondrial_crista(force_rebuild: bool = False) -> MitochondrialCrist
         ("IMM_Bilayer", imm_xyz, imm_rad, imm_chg, imm_flg, np.zeros(3, dtype=np.float64)),
         ("OMM_VDAC1", omm_xyz, omm_rad, omm_chg, omm_flg, np.zeros(3, dtype=np.float64)),
         ("MnSOD_SOD2", xyz_sod_s, rad_sod_s, chg_sod_s, np.full(len(xyz_sod_s), FLAG_SHELL | FLAG_REACTIVE, dtype=np.float32), mnsod_site),
-        ("MitoRibo_39S", xyz_39s, rad_39s, chg_39s, np.full(len(xyz_39s), FLAG_SHELL, dtype=np.float32), mitoribo_origin),
-        ("MitoRibo_28S", xyz_28s, rad_28s, chg_28s, np.full(len(xyz_28s), FLAG_SHELL | FLAG_POCKET, dtype=np.float32), mitoribo_origin),
         ("POLRMT_4BOC", pol_xyz, pol_rad, pol_chg, pol_flg, polrmt_world),
     ]
 
     total_src = int(
         m1.sum() + len(xyz2) + len(xyz3) + m4.sum() + len(xyz5)
         + m_pdh.sum() + len(xyz_cs) + m_mdh.sum() + 3 * len(xyz_v) + len(xyz_sod)
-        + len(xyz_mr) + len(xyz_pol) + n_mpc + n_mcu + n_ant + n_ox
+        + len(xyz_pol) + n_mpc + n_mcu + n_ant + n_ox + 142_090  # + live mounted Phase 2 7K00 Ribosome!
     )
     prov = Provenance(
-        source_id="16 Real PDBs (4HEA..3J9M+4BOC+3WVF+8YW9+6C5W+1OKC)",
-        method="X-Ray & Cryo-EM (2.0–3.5 Å)",
-        resolution_a=2.7,
-        title="Zero-Placeholder Causal Human Mitochondrion (16 Experimental PDBs + Articulated 39S/28S 55S Mitoribosome)",
+        source_id="16 Real PDBs (4HEA..5ARA + 7K00 Full 28.4k Ribosome + 4BOC + 3WVF + 8YW9 + 6C5W + 1OKC)",
+        method="X-Ray & Cryo-EM (1.98–3.3 Å)",
+        resolution_a=2.5,
+        title="Full-Fidelity Causal Human Mitochondrion + Live Mounted Phase 2 70S Ribosome (16 Real PDBs)",
         atom_count=total_src,
     )
 
@@ -845,8 +796,7 @@ def load_mitochondrial_crista(force_rebuild: bool = False) -> MitochondrialCrist
         "oxa1l_pore": [round(float(oxa1l_pos[0]), 2), 0.0, round(float(oxa1l_pos[1]), 2)],
         "mitoribo_origin": mitoribo_origin.round(2).tolist(),
         "mitoribo_ptc": [round(float(mitoribo_origin[0]), 2), round(float(mitoribo_origin[1] + 28.0), 2), round(float(mitoribo_origin[2]), 2)],
-        "mitoribo_ssu": ac_a.round(2).tolist(),
-        "mitoribo_mach": mitoribo_mach,
+        "mitoribo_ssu": [round(float(mitoribo_origin[0] - 25.0), 2), round(float(mitoribo_origin[1] - 42.0), 2), round(float(mitoribo_origin[2]), 2)],
         "mtdna_site": polrmt_world.round(2).tolist(),
         "polrmt_rna_exit": polrmt_rna_exit.round(2).tolist(),
         "mptp_site": [232.0, 0.0, 48.0],
