@@ -1463,7 +1463,9 @@ async function boot() {
     riboTraj: null,
     riboBioT: 0.0,
     riboCurRatchet: 0.0,
+    riboVelRatchet: 0.0,
     riboCurHead: 0.0,
+    riboVelHead: 0.0,
     riboCurFrame: null,
     colorMode: 0,
     useFull: false,
@@ -2004,33 +2006,51 @@ async function boot() {
       lm2.textContent = "DNA Helicase (6N7V · Splits Duplex)";
       lm3.textContent = "Spontaneous Unzip (~4s post-join)";
     } else {
-      // Drive real 7K00 30S intersubunit ratchet & head swivel directly from Rodnina 37 C KMC frames!
+      // Exact critically-damped 2nd-order viscous spring (C1 smooth velocity, zero jerk/overshoot)
+      const stepSpring = (pos, vel, target, omega, h) => {
+        const e = Math.exp(-omega * h);
+        const diff = pos - target;
+        const c2 = vel + omega * diff;
+        return [target + (diff + c2 * h) * e, (vel - c2 * omega * h) * e];
+      };
+
+      // Drive real 7K00 30S intersubunit ratchet & head swivel smoothly from Rodnina 37 C KMC frames
       let targetU = state.ratchet ? (0.5 - 0.5 * Math.cos(tSec * 1.1)) : 0.0;
       let targetH = state.ratchet ? (0.5 - 0.5 * Math.cos(tSec * 1.1 - 0.35)) : 0.0;
       if (state.riboTraj && state.riboTraj.frames && state.riboTraj.frames.length > 0) {
         const frs = state.riboTraj.frames;
         const maxBioT = frs[frs.length - 1].t_bio_s || 1.0;
         if (state.ratchet) {
-          // 0.25x biological time-dilation so ~17 aa/s plays at ~4 codons/s (visible ratcheting!)
-          state.riboBioT += dt * 0.25 * state.speed;
-          if (state.riboBioT > maxBioT + 0.35) state.riboBioT = 0.0;
+          // Gentle slow-motion time dilation (~0.06x => ~1.05 codons/s for WT) so each full
+          // ratchet & head-swivel cycle glides organically like a hydrated 2.5 MDa complex
+          const isStallPreset = (state.riboDrug === "fusidic" || state.riboDrug === "chloramphenicol" || state.riboDrug === "low_gtp");
+          const bioScale = isStallPreset ? 0.14 : 0.06;
+          state.riboBioT += dt * bioScale * state.speed;
+          if (state.riboBioT > maxBioT + 0.20) state.riboBioT = 0.0;
         }
-        // Binary search latest exact KMC frame at t_bio_s <= state.riboBioT
+        // Binary search latest KMC frame at t_bio_s <= state.riboBioT & smoothstep-blend to next
         let lo = 0, hi = frs.length - 1;
         while (lo < hi) {
           const mid = (lo + hi + 1) >> 1;
           if (frs[mid].t_bio_s <= state.riboBioT) lo = mid;
           else hi = mid - 1;
         }
-        state.riboCurFrame = frs[lo];
-        targetU = state.ratchet ? state.riboCurFrame.ratchet_u : 0.0;
-        targetH = state.ratchet ? state.riboCurFrame.head_u : 0.0;
+        const f0 = frs[lo];
+        const f1 = frs[Math.min(frs.length - 1, lo + 1)];
+        state.riboCurFrame = f0;
+        const span = Math.max(1e-5, f1.t_bio_s - f0.t_bio_s);
+        const rawT = Math.max(0.0, Math.min(1.0, (state.riboBioT - f0.t_bio_s) / span));
+        const sT = rawT * rawT * (3.0 - 2.0 * rawT);
+        targetU = state.ratchet ? (f0.ratchet_u + (f1.ratchet_u - f0.ratchet_u) * sT) : 0.0;
+        targetH = state.ratchet ? (f0.head_u + (f1.head_u - f0.head_u) * sT) : 0.0;
       }
-      const damp = 1.0 - Math.exp(-dt * 10.0);
-      state.riboCurRatchet += (targetU - state.riboCurRatchet) * damp;
-      state.riboCurHead += (targetH - state.riboCurHead) * damp;
-      const u = state.riboCurRatchet;
-      const uHead = state.riboCurHead;
+
+      // Critically damped viscous glide (omega = 4.2 rad/s) + gentle 310 K slow breathing
+      [state.riboCurRatchet, state.riboVelRatchet] = stepSpring(state.riboCurRatchet, state.riboVelRatchet, targetU, 4.2, dt);
+      [state.riboCurHead, state.riboVelHead] = stepSpring(state.riboCurHead, state.riboVelHead, targetH, 4.0, dt);
+      const softBreath = state.ratchet ? 0.025 * Math.sin(tSec * 1.15) : 0.0;
+      const u = Math.max(0.0, state.riboCurRatchet + softBreath);
+      const uHead = Math.max(0.0, state.riboCurHead + softBreath * 0.8);
 
       const doms = riboMeta.domains;
       const kin = riboMeta.kinematics;
