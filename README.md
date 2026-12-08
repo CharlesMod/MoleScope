@@ -51,11 +51,32 @@ uv pip install numpy scipy zarr pytest matplotlib maturin
 
 # Reproduce the M = 1..100,000 scaling-cliff benchmark (writes results/scaling_cliff.{json,png})
 .venv/bin/python -m molescope.benchmarks.scaling_cliff
+# Launch the interactive WebGL2 Computational Microscope (70S Ribosome + Self-Stitch + DNA Replisome)
+.venv/bin/python -m molescope.microscope --host 0.0.0.0 --port 8765
 ```
+
+---
+
+## Phase 2 — "Ribosome Teapot" Quantitative *E. coli* 70S Translation Engine
+
+Grounds real 1.98 Å cryo-EM `7K00` A-site vestibule geometry (via Vulkan RT-Core `calibrate_asite_capture_rt`) into a continuous-time Gillespie KMC implementation of the 37 °C Rodnina / Rudorf elongation & Hopfield–Ninio kinetic proofreading cycle (`python/molescope/kinetics.py`), persisted in versioned **Zarr v3** (`molescope-zarr-v1`, `python/molescope/schema.py`) and coupled live to the 3D articulated 70S ribosome in the WebGL2 Microscope:
+
+| Condition (37 °C, 256 replicas × 120 codons) | Elongation Rate | Energy Cost | Missense Error | Dominant Trapped State |
+|---|---:|---:|---:|---|
+| **Wild-Type *E. coli* 70S** (`1.5 mM GTP / 0.15 mM GDP`) | **17.7 aa/s** *(12–21)* | **2.036 GTP/aa** *(>2.0)* | **5.2 × 10⁻⁴** *(10⁻⁴–10⁻³)* | Cycling freely (`IDLE_EMPTY_A` 19%) |
+| **+ Streptomycin** (decoding center A1492/A1493) | 11.5 aa/s | 2.470 GTP/aa | **7.6 × 10⁻²** *(~146× jump)* | `CODON_RECOGNITION` (48%) |
+| **+ Fusidic Acid** (locks EF-G·GDP) | **0.20 aa/s** *(88× drop)* | 2.036 GTP/aa | 5.2 × 10⁻⁴ | **`POST_TRANSLOCATION` (100%)** |
+| **+ Chloramphenicol** (blocks 23S PTC) | **0.41 aa/s** *(43× drop)* | 2.036 GTP/aa | 5.2 × 10⁻⁴ | **`PEPTIDYL_TRANSFER` (95%)** |
+| **Low GTP / High GDP** (`0.05 mM / 1.5 mM`) | **1.00 aa/s** *(18× drop)* | 2.036 GTP/aa | 5.2 × 10⁻⁴ | `IDLE_EMPTY_A` (50%) |
+
+- **Exact integer conservation ledger:** `dGTP == dGDP == dPi == 2 * aa_incorporated + proofreading_rejections + in_flight` verified at every single KMC event boundary (`tests/test_ribosome_phys.py`).
+- **Interactive WebGL2 Microscope (`python -m molescope.microscope`):** Deferred QuteMol SSAO + cellVIEW silhouette ink + solid cutaway across 3 live scenes:
+  1. **70S Ribosome (Phase 2):** Live `7K00` mechano-chemical coupling (B3 intersubunit ratchet + h28 head swivel driven by real Rodnina frames) + live Drug & GTP/GDP Perturbation Switchboard + nascent `tufA` peptide & red missense highlights.
+  2. **Self-Stitch (RT-Core):** Unbiased GPU RT-Core viscous BAOAB Langevin self-stitching (`6N7V` 6-mer helicase: `E: +250.6 → -443.5 kcal/mol`, `0` clashes, `Q_nat: 73.0%`, zero target biasing).
+  3. **DNA Replisome:** Coaxial `1T7P` Replicase + `6N7V` Hexameric Helicase with live Watson–Crick A/G/T/C incorporation & spontaneous downstream unzipping.
 
 ## Roadmap
 
 1. **Phase 1 (Complete):** Vulkan 1.4 RT-Core active-site engine (`TLAS + BLAS`, portable `VK_KHR_ray_query` + Blackwell `VK_NV_ray_tracing_linear_swept_spheres`, GPU 3D Morton sort, multi-scale sphere + mesh BLAS) & $M = 1 \dots 100{,}000$ scaling-cliff proof.
-2. **Phase 2:** "Ribosome Teapot" quantitative *E. coli* 70S translation engine (Rodnina kinetic proofreading, 12–21 aa/s, ~2 GTP/aa, $10^{-4}$ error rate, antibiotic perturbation suite, Zarr v3 trajectories).
-3. **Phase 3:** Decoupled zero-copy Vulkan microscope (instanced sphere impostors, deferred SSAO, active-site cutaway, timeline scrub).
-4. **Phase 4:** Whole-mitochondrion cristae mesh (`Triangle BLAS`) + 3D spatial electrodiffusion (`FieldGrid` PNP $\Delta\Psi(\mathbf{x})$ & buffered $\text{H}^+$) → cell → tissue → organ scaling.
+2. **Phase 2 (Complete):** "Ribosome Teapot" quantitative *E. coli* 70S translation engine (Rodnina 37 °C kinetic proofreading, 17.7 aa/s, 2.036 GTP/aa, $5.2 \times 10^{-4}$ missense rate, streptomycin/fusidic/chloramphenicol/GTP-GDP perturbation suite, exact integer conservation ledger, Zarr v3 trajectories, and live WebGL2 Microscope coupling).
+3. **Phase 3 (Next):** Whole-mitochondrion cristae mesh (`Triangle BLAS`) + 3D spatial electrodiffusion (`FieldGrid` PNP $\Delta\Psi(\mathbf{x})$ & buffered $\text{H}^+$) + ATP synthase / respiratory chain coupling → cell → tissue → organ scaling.

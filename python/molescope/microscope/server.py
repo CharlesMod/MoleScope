@@ -12,10 +12,17 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
+from urllib.parse import parse_qs, urlparse
 
 import numpy as np
 from scipy.spatial import cKDTree
 
+from molescope.kinetics import (
+    ECOLI_TUFA_MRNA,
+    PhysiologyConfig,
+    RibosomeTranslationSim,
+    run_ensemble_kinetics,
+)
 from molescope.replisome import load_t7_replisome
 from molescope.stitch import load_multisubunit_complex
 from molescope.structure import FLAG_POCKET, FLAG_REACTIVE, FLAG_SHELL, load_ribosome_7k00
@@ -239,6 +246,75 @@ class MicroscopeAssets:
         return np.ascontiguousarray(arr).tobytes(), n
 
 
+DRUG_PRESETS: dict[str, tuple[str, str, PhysiologyConfig, bool]] = {
+    "none": (
+        "Normal 37 C (E. coli WT)",
+        "Rodnina 37 C physiological translation (1.5 mM GTP, 0.15 mM GDP)",
+        PhysiologyConfig(),
+        False,
+    ),
+    "streptomycin": (
+        "+ Streptomycin",
+        "Aminoglycoside stabilizes near-cognate decoding -> ~100x missense error surge",
+        PhysiologyConfig(streptomycin=1.0),
+        False,
+    ),
+    "fusidic": (
+        "+ Fusidic Acid",
+        "Locks EF-G.GDP on ribosome -> stalls in POST_TRANSLOCATION (+5 deg head swivel)",
+        PhysiologyConfig(fusidic_acid=1.0),
+        True,
+    ),
+    "chloramphenicol": (
+        "+ Chloramphenicol",
+        "Blocks 23S PTC peptidyl transfer -> stalls in PEPTIDYL_TRANSFER",
+        PhysiologyConfig(chloramphenicol=1.0),
+        True,
+    ),
+    "low_gtp": (
+        "Low GTP / High GDP",
+        "Energy starvation (0.05 mM GTP, 1.5 mM GDP) -> >10x thermodynamic slowdown",
+        PhysiologyConfig(gtp_mm=0.05, gdp_mm=1.5),
+        True,
+    ),
+}
+
+
+def run_translation_payload(drug: str = "none", seed: int = 2026) -> bytes:
+    """Run real Rodnina 37 C Gillespie KMC translation for live WebGL2 Microscope playback."""
+    key = drug.lower() if drug.lower() in DRUG_PRESETS else "none"
+    label, desc, cfg, use_time_mode = DRUG_PRESETS[key]
+
+    sim = RibosomeTranslationSim(mrna=ECOLI_TUFA_MRNA, config=cfg, seed=seed)
+    if use_time_mode:
+        summary = sim.run_for_time(duration_s=6.0, record_frames=True)
+    else:
+        summary = sim.run_for_codons(target_aa=60, record_frames=True)
+
+    # Compact frame stream (keep all transitions up to 600 frames; if more, stride cleanly)
+    raw_frames = sim.frames
+    if len(raw_frames) > 600:
+        idx = np.linspace(0, len(raw_frames) - 1, 600, dtype=int)
+        frames = [raw_frames[int(i)] for i in idx]
+    else:
+        frames = raw_frames
+
+    # Fast 64-replica ensemble statistics so UI displays converged steady-state rate & error
+    ens = run_ensemble_kinetics(cfg, n_replicas=64, codons_per_replica=30, seed=seed)
+
+    payload = {
+        "drug": key,
+        "label": label,
+        "description": desc,
+        "seed": seed,
+        "mrna": sim.mrna,
+        "summary": summary,
+        "ensemble": ens,
+        "frames": frames,
+    }
+    return json.dumps(payload).encode("utf-8")
+
+
 def make_handler(assets: MicroscopeAssets):
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, fmt: str, *args: Any) -> None:
@@ -254,7 +330,9 @@ def make_handler(assets: MicroscopeAssets):
             self.wfile.write(payload)
 
         def do_GET(self) -> None:
-            path = self.path.split("?", 1)[0]
+            parsed = urlparse(self.path)
+            path = parsed.path
+            qs = parse_qs(parsed.query)
             if path in ("/", "/index.html"):
                 html = (STATIC_DIR / "index.html").read_bytes()
                 self._send(HTTPStatus.OK, "text/html; charset=utf-8", html)
@@ -264,6 +342,13 @@ def make_handler(assets: MicroscopeAssets):
                 self._send(HTTPStatus.OK, "application/octet-stream", assets.shell_bytes)
             elif path == "/api/atoms_full.bin":
                 self._send(HTTPStatus.OK, "application/octet-stream", assets.full_bytes)
+            elif path == "/api/ribosome/translate":
+                drug = qs.get("drug", ["none"])[0]
+                try:
+                    seed = int(qs.get("seed", ["2026"])[0])
+                except ValueError:
+                    seed = 2026
+                self._send(HTTPStatus.OK, "application/json", run_translation_payload(drug=drug, seed=seed))
             elif path == "/api/replisome/meta":
                 self._send(HTTPStatus.OK, "application/json", assets.replisome_meta_json)
             elif path == "/api/replisome/atoms.bin":

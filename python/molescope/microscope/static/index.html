@@ -295,11 +295,24 @@
     </div>
   </div>
   <div class="scene-switch">
-    <button class="sc-btn active" data-scene="stitch">Self-Stitch (RT-Core)</button>
+    <button class="sc-btn active" data-scene="ribosome">70S Ribosome (Phase 2)</button>
+    <button class="sc-btn" data-scene="stitch">Self-Stitch (RT-Core)</button>
     <button class="sc-btn" data-scene="replisome">DNA Replisome</button>
-    <button class="sc-btn" data-scene="ribosome">70S Ribosome</button>
   </div>
   <div class="bookmarks" id="bookmark-bar"></div>
+</div>
+
+<!-- Live Rodnina 37 C Translation Telemetry Bar (Ribosome mode) -->
+<div class="agtc-bar" id="ribo-bar" style="gap:11px;display:none;">
+  <span id="rb-state" style="background:rgba(56,189,248,0.22);color:#7dd3fc;border:1px solid rgba(56,189,248,0.45);padding:2px 8px;border-radius:6px;font-weight:700;">IDLE_EMPTY_A</span>
+  <span>Codon <b id="rb-codon" style="color:#fbbf24;">AUG</b></span>
+  <span>Peptide <span id="rb-pep" style="letter-spacing:0.06em;color:#e2e8f0;">-</span></span>
+  <span style="color:#64748b;">|</span>
+  <span><b id="rb-rate" style="color:#2dd4bf;">--</b> aa/s</span>
+  <span><b id="rb-gtp" style="color:#38bdf8;">--</b> GTP/aa</span>
+  <span>Rej <b id="rb-rej" style="color:#fbbf24;">0</b></span>
+  <span>Err <b id="rb-err" style="color:#fb7185;">0</b></span>
+  <span style="color:#94a3b8;"><b id="rb-tbio" style="color:#cbd5e1;">0</b> ms</span>
 </div>
 
 <!-- Self-Stitch Live Thermodynamic Funnel Bar (Stitch mode) -->
@@ -361,6 +374,17 @@
   </div>
 
   <div class="section" id="sec-ribo-geom" style="display:none;">
+    <div class="sec-title"><span>Rodnina 37 °C Perturbations</span><span class="slider-val" id="val-rb-aa">0 / 60 aa</span></div>
+    <div class="pill-grid">
+      <button class="chip active" data-drug="none" style="grid-column: span 2;">Normal 37 °C (WT)</button>
+      <button class="chip" data-drug="streptomycin">+ Streptomycin</button>
+      <button class="chip" data-drug="fusidic">+ Fusidic Acid</button>
+      <button class="chip" data-drug="chloramphenicol">+ Chloramphenicol</button>
+      <button class="chip" data-drug="low_gtp">Low GTP / High GDP</button>
+    </div>
+    <div style="font-size:10.5px;color:#94a3b8;line-height:1.35;" id="rb-drug-desc">Rodnina 37 C physiological translation (1.5 mM GTP, 0.15 mM GDP)</div>
+    <button class="chip" id="btn-rb-replay">Re-Seed &amp; Translate tufA mRNA</button>
+    <div class="divider"></div>
     <div class="sec-title">Geometry &amp; Instancing</div>
     <div class="pill-grid">
       <button class="chip active" id="btn-shell">SAS Shell (28.4k)</button>
@@ -1430,10 +1454,17 @@ async function boot() {
 
   /* ===================== State & Camera ===================== */
   const state = {
-    scene: "stitch", // "stitch" | "replisome" | "ribosome"
+    scene: "ribosome", // "ribosome" | "stitch" | "replisome"
     stitchPdb: "6N7V",
     stitchFrame: 0.0,
     stitchPlaying: true,
+    riboDrug: "none",
+    riboSeed: 2026,
+    riboTraj: null,
+    riboBioT: 0.0,
+    riboCurRatchet: 0.0,
+    riboCurHead: 0.0,
+    riboCurFrame: null,
     colorMode: 0,
     useFull: false,
     copies: 1,
@@ -1555,13 +1586,15 @@ async function boot() {
 
     const isSt = sceneName === "stitch";
     const isRep = sceneName === "replisome";
+    const isRibo = !isSt && !isRep;
+    document.getElementById("ribo-bar").style.display = isRibo ? "flex" : "none";
     document.getElementById("stitch-bar").style.display = isSt ? "flex" : "none";
     document.getElementById("agtc-bar").style.display = isRep ? "flex" : "none";
     document.getElementById("sec-stitch-ctrl").style.display = isSt ? "flex" : "none";
-    document.getElementById("sec-ribo-geom").style.display = (!isSt && !isRep) ? "flex" : "none";
-    document.getElementById("row-speed").style.display = (isRep || isSt) ? "flex" : "none";
-    document.getElementById("lbl-motion").textContent = isSt ? "310 K Thermal Breathing" : (isRep ? "Replisome Harmony" : "30S Intersubunit Ratchet");
-    document.getElementById("lbl-ligands").textContent = isRep ? "Free AGTC & B-DNA" : "Diffusing Ligands (240)";
+    document.getElementById("sec-ribo-geom").style.display = isRibo ? "flex" : "none";
+    document.getElementById("row-speed").style.display = "flex";
+    document.getElementById("lbl-motion").textContent = isSt ? "310 K Thermal Breathing" : (isRep ? "Replisome Harmony" : "Live Rodnina Ratchet");
+    document.getElementById("lbl-ligands").textContent = isRep ? "Free AGTC & B-DNA" : "Diffusing Ternary Complexes";
     document.getElementById("lbl-ligands").parentElement.style.display = isSt ? "none" : "flex";
 
     if (isSt) {
@@ -1618,6 +1651,27 @@ async function boot() {
     setColorMode(0);
     SCENE_BOOKMARKS[sceneName][0].fn();
   }
+
+  async function loadRibosomeTranslation(drug, reseed = false) {
+    state.riboDrug = drug;
+    if (reseed) state.riboSeed = (state.riboSeed + 17) % 99991;
+    document.querySelectorAll("[data-drug]").forEach(b => b.classList.toggle("active", b.dataset.drug === drug));
+    try {
+      const resp = await fetch(`/api/ribosome/translate?drug=${encodeURIComponent(drug)}&seed=${state.riboSeed}`);
+      const data = await resp.json();
+      state.riboTraj = data;
+      state.riboBioT = 0.0;
+      state.riboCurFrame = data.frames[0] || null;
+      document.getElementById("rb-drug-desc").textContent = data.description;
+    } catch (err) {
+      console.error("Failed loading Rodnina translation:", err);
+    }
+  }
+
+  document.querySelectorAll("[data-drug]").forEach(btn =>
+    btn.addEventListener("click", () => loadRibosomeTranslation(btn.dataset.drug, false)));
+  document.getElementById("btn-rb-replay").addEventListener("click", () =>
+    loadRibosomeTranslation(state.riboDrug, true));
 
   document.querySelectorAll("[data-stpdb]").forEach(btn =>
     btn.addEventListener("click", () => {
@@ -1812,8 +1866,9 @@ async function boot() {
     document.getElementById("scale-label").textContent = bestA >= 10 ? `${bestA / 10} nm` : `${bestA} Å`;
   }
 
-  // Start on the live RT-Core Self-Stitch Sandbox!
-  applyScene("stitch");
+  // Start on the live Phase 2 Quantitative 70S Ribosome Teapot (all 3 scenes in top bar)
+  await loadRibosomeTranslation("none", false);
+  applyScene("ribosome");
   document.getElementById("loader").classList.add("done");
 
   function mat4FromRowMajor3x4(p) {
@@ -1949,8 +2004,34 @@ async function boot() {
       lm2.textContent = "DNA Helicase (6N7V · Splits Duplex)";
       lm3.textContent = "Spontaneous Unzip (~4s post-join)";
     } else {
-      const u = state.ratchet ? (0.5 - 0.5 * Math.cos(tSec * 1.1)) : 0.0;
-      const uHead = state.ratchet ? (0.5 - 0.5 * Math.cos(tSec * 1.1 - 0.35)) : 0.0;
+      // Drive real 7K00 30S intersubunit ratchet & head swivel directly from Rodnina 37 C KMC frames!
+      let targetU = state.ratchet ? (0.5 - 0.5 * Math.cos(tSec * 1.1)) : 0.0;
+      let targetH = state.ratchet ? (0.5 - 0.5 * Math.cos(tSec * 1.1 - 0.35)) : 0.0;
+      if (state.riboTraj && state.riboTraj.frames && state.riboTraj.frames.length > 0) {
+        const frs = state.riboTraj.frames;
+        const maxBioT = frs[frs.length - 1].t_bio_s || 1.0;
+        if (state.ratchet) {
+          // 0.25x biological time-dilation so ~17 aa/s plays at ~4 codons/s (visible ratcheting!)
+          state.riboBioT += dt * 0.25 * state.speed;
+          if (state.riboBioT > maxBioT + 0.35) state.riboBioT = 0.0;
+        }
+        // Binary search latest exact KMC frame at t_bio_s <= state.riboBioT
+        let lo = 0, hi = frs.length - 1;
+        while (lo < hi) {
+          const mid = (lo + hi + 1) >> 1;
+          if (frs[mid].t_bio_s <= state.riboBioT) lo = mid;
+          else hi = mid - 1;
+        }
+        state.riboCurFrame = frs[lo];
+        targetU = state.ratchet ? state.riboCurFrame.ratchet_u : 0.0;
+        targetH = state.ratchet ? state.riboCurFrame.head_u : 0.0;
+      }
+      const damp = 1.0 - Math.exp(-dt * 10.0);
+      state.riboCurRatchet += (targetU - state.riboCurRatchet) * damp;
+      state.riboCurHead += (targetH - state.riboCurHead) * damp;
+      const u = state.riboCurRatchet;
+      const uHead = state.riboCurHead;
+
       const doms = riboMeta.domains;
       const kin = riboMeta.kinematics;
 
@@ -1971,7 +2052,8 @@ async function boot() {
 
       const mulPt = (M, p) => [M[0]*p[0]+M[4]*p[1]+M[8]*p[2]+M[12], M[1]*p[0]+M[5]*p[1]+M[9]*p[2]+M[13], M[2]*p[0]+M[6]*p[1]+M[10]*p[2]+M[14]];
       l1Pt = mulPt(bodyDelta, aSite); l2Pt = mulPt(delta50, ptc); l3Pt = null;
-      lm1.textContent = "A-Site Decoding (16S A1492)";
+      const stLabel = state.riboCurFrame ? state.riboCurFrame.state_name : "IDLE_EMPTY_A";
+      lm1.textContent = `A-Site Decoding (16S A1492) · ${stLabel}`;
       lm2.textContent = "PTC (23S A2451)";
 
       if (state.showLigands && state.copies === 1) stepRiboLigands(dt);
@@ -2113,7 +2195,39 @@ async function boot() {
       } else {
         const eff = riboMeta.provenance.full_atom_count * state.copies;
         document.getElementById("hud-stat1").innerHTML = `Effective Atoms <b class="hi">${eff >= 1e6 ? (eff/1e6).toFixed(2)+"M" : eff.toLocaleString()}</b>`;
-        document.getElementById("hud-stat2").innerHTML = `A-Site Encounters <b class="hi">${state.encounters}</b>`;
+        if (state.riboTraj && state.riboCurFrame) {
+          const cf = state.riboCurFrame;
+          const ens = state.riboTraj.ensemble;
+          const errPos = new Set(state.riboTraj.summary.error_positions || []);
+          const fullPep = (state.riboTraj.summary.peptide || "").slice(0, cf.aa_count);
+          const startIdx = Math.max(0, fullPep.length - 16);
+          let pepHtml = startIdx > 0 ? "…" : "";
+          for (let pi = startIdx; pi < fullPep.length; pi++) {
+            const ch = fullPep[pi];
+            pepHtml += errPos.has(pi)
+              ? `<span style="color:#fb7185;font-weight:700;text-decoration:underline;">${ch}</span>`
+              : ch;
+          }
+          const stEl = document.getElementById("rb-state");
+          stEl.textContent = cf.state_name;
+          const isTrapped = (state.riboDrug === "fusidic" && cf.state_name === "POST_TRANSLOCATION")
+            || (state.riboDrug === "chloramphenicol" && cf.state_name === "PEPTIDYL_TRANSFER");
+          stEl.style.background = isTrapped ? "rgba(244,63,94,0.28)" : (cf.state_name === "PRE_TRANSLOCATION" ? "rgba(251,191,36,0.24)" : "rgba(56,189,248,0.22)");
+          stEl.style.color = isTrapped ? "#fda4af" : (cf.state_name === "PRE_TRANSLOCATION" ? "#fde68a" : "#7dd3fc");
+          stEl.style.borderColor = isTrapped ? "rgba(244,63,94,0.65)" : "rgba(56,189,248,0.45)";
+
+          document.getElementById("rb-codon").textContent = cf.codon || "AUG";
+          document.getElementById("rb-pep").innerHTML = pepHtml || "-";
+          document.getElementById("rb-rate").textContent = ens.elongation_rate_aa_per_s.toFixed(1);
+          document.getElementById("rb-gtp").textContent = ens.gtp_per_aa.toFixed(3);
+          document.getElementById("rb-rej").textContent = cf.rejections;
+          document.getElementById("rb-err").textContent = cf.errors;
+          document.getElementById("rb-tbio").textContent = Math.round(state.riboBioT * 1000);
+          document.getElementById("val-rb-aa").textContent = `${cf.aa_count} / 60 aa`;
+          document.getElementById("hud-stat2").innerHTML = `Rodnina 37°C <b class="hi">${ens.elongation_rate_aa_per_s.toFixed(1)} aa/s · ${ens.gtp_per_aa.toFixed(2)} GTP/aa</b>`;
+        } else {
+          document.getElementById("hud-stat2").innerHTML = `A-Site Encounters <b class="hi">${state.encounters}</b>`;
+        }
       }
       fpsAccum = 0; fpsFrames = 0;
     }

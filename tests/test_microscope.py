@@ -11,7 +11,7 @@ from pathlib import Path
 
 import numpy as np
 
-from molescope.microscope.server import STATIC_DIR, MicroscopeAssets
+from molescope.microscope.server import DRUG_PRESETS, STATIC_DIR, MicroscopeAssets, run_translation_payload
 
 
 def test_microscope_assets_pack_and_meta():
@@ -120,3 +120,18 @@ def test_webgl2_shaders_compile_cleanly():
             assert res.returncode == 0, (
                 f"GLSL ES 3.00 link error in {vs_name}+{fs_name}:\nSTDOUT:\n{res.stdout}\nSTDERR:\n{res.stderr}"
             )
+
+
+def test_ribosome_translation_api_presets():
+    """Verify all 5 Phase 2 drug & thermodynamic presets return valid live microscope payloads."""
+    for drug in DRUG_PRESETS:
+        raw = run_translation_payload(drug=drug, seed=2026)
+        data = json.loads(raw)
+        assert data["drug"] == drug
+        assert len(data["frames"]) >= 2
+        assert data["ensemble"]["elongation_rate_aa_per_s"] > 0.0
+        assert data["ensemble"]["gtp_per_aa"] >= 2.0
+    wt = json.loads(run_translation_payload("none", seed=2026))
+    fus = json.loads(run_translation_payload("fusidic", seed=2026))
+    assert 12.0 <= wt["ensemble"]["elongation_rate_aa_per_s"] <= 22.0
+    assert fus["ensemble"]["elongation_rate_aa_per_s"] < 1.0
