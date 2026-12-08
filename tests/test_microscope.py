@@ -26,6 +26,13 @@ def test_microscope_assets_pack_and_meta():
     assert len(et["path"]) == 48
     assert et["length_a"] >= 80.0
     assert et["min_clearance_a"] >= 3.5, f"Exit tunnel clips 50S wall: min_clearance={et['min_clearance_a']} A"
+    mach = meta["machinery"]
+    for key in ("trna_at", "trna_a", "trna_p", "trna_e"):
+        assert len(mach[key]) == 38
+    assert len(mach["mrna_path"]) == 28
+    # Verify real 7K00 P-site tRNA 3'-CCA sits directly at the mouth of the 50S exit tunnel (< 3 A!)
+    d_cca_tunnel = float(np.linalg.norm(np.array(mach["trna_p"][-1]) - np.array(et["path"][0][:3])))
+    assert d_cca_tunnel < 3.0, f"Gap between P-tRNA 3'-CCA and 50S tunnel mouth: {d_cca_tunnel:.2f} A"
 
     # Verify exact 24-byte/atom (6 float32) packed binary layout
     shell_arr = np.frombuffer(assets.shell_bytes, dtype=np.float32).reshape(-1, 6)

@@ -288,6 +288,8 @@ class RibosomeTranslationSim:
         self.state: ElongationState = ElongationState.IDLE_EMPTY_A
         self.codon_idx: int = 0
         self.bound_is_cognate: bool = True
+        self.bound_aa: str = ""
+        self.last_event: str = "INIT"
         self.peptide: list[str] = []
         self.error_positions: list[int] = []
         self.ledger = ConservationLedger(
@@ -308,8 +310,11 @@ class RibosomeTranslationSim:
                 "t_bio_s": self.t_bio_s,
                 "state_id": int(self.state),
                 "state_name": self.state.name,
+                "last_event": self.last_event,
                 "codon_idx": self.codon_idx,
                 "codon": self.codons[self.codon_idx % len(self.codons)],
+                "bound_is_cognate": bool(self.bound_is_cognate),
+                "bound_aa": self.bound_aa,
                 "ratchet_u": r_u,
                 "head_u": h_u,
                 "gtp_used": self.ledger.gtp_consumed,
@@ -409,12 +414,17 @@ class RibosomeTranslationSim:
                 break
 
         # Apply exact state transition & thermodynamic ledger update
+        self.last_event = chosen.name
+        codon_now = self.codons[self.codon_idx % len(self.codons)]
+        true_aa_now = GENETIC_CODE.get(codon_now, "A")
         if chosen == EventKind.TC_BIND_COG:
             self.bound_is_cognate = True
+            self.bound_aa = true_aa_now
             self.state = ElongationState.INITIAL_BINDING
             self._log_event(chosen)
         elif chosen == EventKind.TC_BIND_NEAR:
             self.bound_is_cognate = False
+            self.bound_aa = self._pick_missense_aa(true_aa_now)
             self.state = ElongationState.INITIAL_BINDING
             self._log_event(chosen)
         elif chosen in (EventKind.TC_REJECT_INITIAL, EventKind.TC_REJECT_DECODING):
@@ -439,14 +449,12 @@ class RibosomeTranslationSim:
             self.state = ElongationState.PEPTIDYL_TRANSFER
             self._log_event(chosen)
         elif chosen in (EventKind.PEPTIDE_BOND_OK, EventKind.PEPTIDE_BOND_ERROR):
-            codon = self.codons[self.codon_idx % len(self.codons)]
-            true_aa = GENETIC_CODE.get(codon, "X")
             if chosen == EventKind.PEPTIDE_BOND_ERROR:
-                aa = self._pick_missense_aa(true_aa)
+                aa = self.bound_aa or self._pick_missense_aa(true_aa_now)
                 self.ledger.missense_errors += 1
                 self.error_positions.append(len(self.peptide))
             else:
-                aa = true_aa
+                aa = self.bound_aa or true_aa_now
             self.peptide.append(aa)
             self.ledger.aa_incorporated += 1
             self.state = ElongationState.PRE_TRANSLOCATION
@@ -457,6 +465,7 @@ class RibosomeTranslationSim:
             self.state = ElongationState.POST_TRANSLOCATION
             self._log_event(chosen, DG_GTP_KCAL)
         elif chosen == EventKind.EFG_GDP_RELEASE:
+            self.bound_aa = ""
             self.state = ElongationState.IDLE_EMPTY_A
             self._log_event(chosen)
 
