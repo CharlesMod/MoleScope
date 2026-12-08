@@ -463,7 +463,7 @@
   </div>
 
   <div class="section" id="sec-wc-ctrl" style="display:none;">
-    <div class="sec-title"><span>Whole-Cell Bridge (22 PDBs)</span><span class="slider-val" id="val-wc-kin">0 steps</span></div>
+    <div class="sec-title"><span>Whole-Cell Bridge (24 PDBs)</span><span class="slider-val" id="val-wc-kin">0 steps</span></div>
     <div class="pill-grid">
       <button class="chip active" data-wc="wt" style="grid-column: span 2;">Whole-Cell WT Active</button>
       <button class="chip" data-wc="2dg">+ 2-Deoxyglucose (HK2)</button>
@@ -619,7 +619,7 @@
       Measured on <b style="color:#e2e8f0;">NVIDIA GeForce RTX 5080</b> (Vulkan 1.4.357, 64 MB L2) — 131,072 simultaneous active-site continuous-collision + Debye-H&uuml;ckel/steric queries across 1 to 100,000 articulated 70S ribosomes (up to <b style="color:#2dd4bf;">14.21 billion effective atoms</b> in 218.8 MB TLAS + 2.04 MB shared BLAS).
     </p>
     <div style="display:flex;align-items:center;gap:10px;margin:10px 0 12px 0;padding:10px 12px;background:rgba(15,23,42,0.75);border:1px solid rgba(56,189,248,0.28);border-radius:10px;">
-      <button class="chip active" id="btn-rt-live" style="white-space:nowrap;padding:7px 12px;">Run Live RTX 5080 Probe (22 PDBs · 223k BVH)</button>
+      <button class="chip active" id="btn-rt-live" style="white-space:nowrap;padding:7px 12px;">Run Live RTX 5080 Probe (24 PDBs · 229k BVH)</button>
       <div id="rt-live-out" style="font-size:11.5px;color:#94a3b8;line-height:1.4;font-family:ui-monospace,monospace;">
         Dispatches 16,384 live CCD + Debye-H&uuml;ckel queries on the host RTX 5080 via HiveOS card.Arbiter (<code>hive gpu run</code>).
       </div>
@@ -676,6 +676,12 @@ function mat4Mul(a, b) {
     out[c*4+r] = a[r]*b[c*4] + a[4+r]*b[c*4+1] + a[8+r]*b[c*4+2] + a[12+r]*b[c*4+3];
   return out;
 }
+function mat4TranslateScaleXZ(t, sxz, sy = 1.0) {
+  const m = new Float32Array(16);
+  m[0] = sxz; m[5] = sy; m[10] = sxz; m[15] = 1;
+  m[12] = t[0]; m[13] = t[1]; m[14] = t[2];
+  return m;
+}
 function mat4RotAroundPivot(axis, angle, pivot) {
   const ax = v3.norm(axis);
   const c = Math.cos(angle), s = Math.sin(angle), k = 1 - c;
@@ -716,7 +722,7 @@ layout(location = 2) in vec2 a_charge_meta;
 
 uniform mat4 u_view;
 uniform mat4 u_proj;
-uniform mat4 u_domain_xform[11];
+uniform mat4 u_domain_xform[14];
 uniform vec3 u_copy_offset;
 uniform float u_copy_yaw;
 uniform int u_color_mode;
@@ -785,6 +791,12 @@ vec3 paletteSubunit(int dom, int flags) {
     } else if (dom == 10) {
       base = vec3(0.22, 0.72, 0.62);                    // Human POLRMT RNA Polymerase (4BOC)
       if (isReact) base = vec3(0.42, 0.96, 0.64);       // Real 4BOC mtDNA + Nascent RNA bubble!
+    } else if (dom == 11) {
+      base = vec3(0.92, 0.42, 0.68);                    // Human Cyclophilin D / PPIF (2Z6W, 0.96 A)
+    } else if (dom == 12) {
+      base = vec3(0.88, 0.34, 0.44);                    // IMM mPTP Pore Collar (4x PDB 1OKC)
+    } else if (dom == 13) {
+      base = vec3(0.86, 0.28, 0.56);                    // Human BAX MOMP Apoptotic Pore (6x PDB 4BD2)
     }
     return base;
   } else if (u_scene_kind == 2) {
@@ -929,6 +941,9 @@ void main() {
     else if (dom == 8) dx = u_domain_xform[8];
     else if (dom == 9) dx = u_domain_xform[9];
     else if (dom == 10) dx = u_domain_xform[10];
+    else if (dom == 11) dx = u_domain_xform[11];
+    else if (dom == 12) dx = u_domain_xform[12];
+    else if (dom == 13) dx = u_domain_xform[13];
     vec3 dom_p = (dx * vec4(p_flex, 1.0)).xyz;
     float cy = cos(u_copy_yaw), sy = sin(u_copy_yaw);
     world_p = vec3(cy * dom_p.x - sy * dom_p.z, dom_p.y, sy * dom_p.x + cy * dom_p.z) + u_copy_offset;
@@ -2828,18 +2843,8 @@ function createMitoCristaSim(mitoMeta, riboBridge, wcBridge) {
         push([ro.pos[0] + 2.4, ro.pos[1] + 1.8, ro.pos[2]], 2.0 * w, 1, 2);
       }
     }
-    // (h4) Live Expanding 3D mPTP (IMM) & BAX/MOMP (OMM) Apoptotic Pore Rings when mPTP opens!
-    if (mptpOpen > 0.05) {
-      const mp = lm.mptp_site || [232, 0, 48];
-      const bx = lm.bax_omm_site || [136, 118, 12];
-      const rMp = 6.0 + 20.0 * mptpOpen;
-      const rBx = 7.0 + 24.0 * mptpOpen;
-      for (let s = 0; s < 16; s++) {
-        const a = (s / 16.0) * Math.PI * 2.0 + simT * 0.8;
-        push([mp[0] + Math.cos(a) * rMp, 0.0, mp[2] + Math.sin(a) * rMp], 2.9, 1, 2);
-        push([bx[0] + Math.cos(a) * rBx, bx[1], bx[2] + Math.sin(a) * rBx], 3.1, 1, 2);
-      }
-    }
+    // (h4) Real atomic PDB mPTP (4x 1OKC + 2Z6W CypD) & Human BAX/MOMP (6x 4BD2) pore domains
+    // articulate directly in WebGL2 (Domains 11-13) via lastMitoOut.mptpOpen — ZERO procedural dot rings!
     // (h5) Organic 60-nt WLC ssRNA polymer threading POLRMT (4BOC) -> Mounted 70S 3' mRNA entry!
     // Continuous fractional gliding along the writhing backbone (ZERO mechanical ticker-tape snapping!)
     {
@@ -3469,7 +3474,8 @@ async function boot() {
     dom4: gLoc("u_domain_xform[4]"), dom5: gLoc("u_domain_xform[5]"),
     dom6: gLoc("u_domain_xform[6]"), dom7: gLoc("u_domain_xform[7]"),
     dom8: gLoc("u_domain_xform[8]"), dom9: gLoc("u_domain_xform[9]"),
-    dom10: gLoc("u_domain_xform[10]"),
+    dom10: gLoc("u_domain_xform[10]"), dom11: gLoc("u_domain_xform[11]"),
+    dom12: gLoc("u_domain_xform[12]"), dom13: gLoc("u_domain_xform[13]"),
     copyOff: gLoc("u_copy_offset"), copyYaw: gLoc("u_copy_yaw"),
     colorMode: gLoc("u_color_mode"), domMask: gLoc("u_domain_mask"),
     pocketOnly: gLoc("u_pocket_only"), isLigand: gLoc("u_is_ligand"),
@@ -3527,7 +3533,7 @@ async function boot() {
 
   const SCENE_BOOKMARKS = {
     wholecell: [
-      { id: "wc_all", label: "Whole-Cell (22 PDBs)", fn: () => { cam.tTarget = [165, 85, 0]; cam.tDist = 1820; cam.tYaw = 0.04; cam.tPitch = 0.08; setCut(false, 0); } },
+      { id: "wc_all", label: "Whole-Cell (24 PDBs)", fn: () => { cam.tTarget = [165, 85, 0]; cam.tDist = 1820; cam.tYaw = 0.04; cam.tPitch = 0.08; setCut(false, 0); } },
       { id: "wc_glyc", label: "Glycolysis (HK2/PKM2)", fn: () => { cam.tTarget = [-172, 185, 0]; cam.tDist = 470; cam.tYaw = 0.10; cam.tPitch = 0.08; setCut(false, 0); } },
       { id: "wc_mam", label: "ER-MAM (IP3R1/SERCA)", fn: () => { cam.tTarget = [95, 275, 0]; cam.tDist = 560; cam.tYaw = 0.08; cam.tPitch = 0.08; setCut(false, 0); } },
       { id: "wc_kin", label: "Kinesin-1 & Tubulin", fn: () => { cam.tTarget = [385, 225, 0]; cam.tDist = 490; cam.tYaw = -0.14; cam.tPitch = 0.10; setCut(false, 0); } },
@@ -3636,7 +3642,10 @@ async function boot() {
       { id: 8, label: "OMM + VDAC1 (2JK4)", color: "#57c7f0" },
       { id: 9, label: "MnSOD / SOD2 (1N0J)", color: "#db5cc2" },
       { id: 10, label: "POLRMT + mtDNA (4BOC)", color: "#38b89e" },
-      { id: 11, label: "Mounted 70S Ribo (28.4k)", color: "#388697" },
+      { id: 11, label: "Cyclophilin D (2Z6W)", color: "#eb6bad" },
+      { id: 12, label: "IMM mPTP Collar (1OKC)", color: "#e05770" },
+      { id: 13, label: "BAX MOMP Pore (4BD2)", color: "#db478f" },
+      { id: 14, label: "Mounted 70S Ribo (28.4k)", color: "#388697" },
     ],
     ribosome: [
       { id: 0, label: "50S Large", color: "#388697" },
@@ -3687,7 +3696,7 @@ async function boot() {
   function applyScene(sceneName) {
     state.scene = sceneName;
     // In ribosome mode, hide static frozen 7K00 domain 3 by default so our live causal tRNAs & mRNA replace it cleanly!
-    state.domainMask = (sceneName === "mito") ? 0xFFF : ((sceneName === "ribosome") ? 0x07 : 0x3F);
+    state.domainMask = (sceneName === "mito") ? 0x7FFF : ((sceneName === "ribosome") ? 0x07 : 0x3F);
     wholeCellBridge.active = (sceneName === "wholecell");
     if ((sceneName === "mito" || sceneName === "wholecell") && mitoRiboBridge.onReset) {
       mitoRiboBridge.atpCredits = 2;
@@ -3725,7 +3734,7 @@ async function boot() {
     if (isWC) {
       const totSrc = mitoMeta.provenance.full_atom_count + wcMeta.provenance.full_atom_count + riboMeta.provenance.full_atom_count;
       document.getElementById("prov-sub").textContent =
-        `22 Real PDBs · ${totSrc.toLocaleString()} source atoms · Glycolysis + ER-MAM + Mitochondrion + 70S + Kinesin-1`;
+        `24 Real PDBs · ${totSrc.toLocaleString()} source atoms · Glycolysis + ER-MAM + Mitochondrion + 70S + BAX/mPTP + Kinesin-1`;
     } else if (isMito) {
       document.getElementById("prov-sub").textContent =
         `PDB ${mitoMeta.provenance.source_id} · ${mitoMeta.provenance.full_atom_count.toLocaleString()} source atoms · Real Crista OXPHOS`;
@@ -6384,7 +6393,7 @@ async function boot() {
     // Build up to 11 domain transforms for active scene + mounted Phase 2 70S Ribosome + Phase 4 Whole-Cell layer
     const I4 = mat4Identity();
     let m0 = I4, m1 = I4, m2 = I4, m3 = I4, m4 = I4, m5 = I4,
-        m6 = I4, m7 = I4, m8 = I4, m9 = I4, m10 = I4;
+        m6 = I4, m7 = I4, m8 = I4, m9 = I4, m10 = I4, m11 = I4, m12 = I4, m13 = I4;
     let mRibo0 = I4, mRibo1 = I4, mRibo2 = I4, mRibo3 = I4;
     let mWC0 = I4, mWC1 = I4, mWC2 = I4, mWC3 = I4;
     let l1Pt = null, l2Pt = null, l3Pt = null, l4Pt = null;
@@ -6459,6 +6468,24 @@ async function boot() {
       m8 = mat4Translate(doms[8].origin); // OMM Outer Membrane + 3x VDAC1 beta-barrels (2JK4)
       m9 = doms[9] ? mat4Translate(doms[9].origin) : I4; // Human MnSOD / SOD2 (1N0J)
       m10 = doms[10] ? mat4Translate(doms[10].origin) : I4; // Human POLRMT + mtDNA Bubble (4BOC)
+      // REAL ATOMIC APOPTOTIC PORES (ZERO procedural rings!):
+      //   11 = Human Cyclophilin D (PDB 2Z6W, 0.96 A) physically docking UP onto IMM mPTP when Ca2+ + ROS open pore
+      //   12 = IMM mPTP Pore Collar (4x PDB 1OKC) dilating radially in XZ to collapse PMF
+      //   13 = Human BAX MOMP Pore (6x PDB 4BD2, 1.80 A) translocating DOWN from Cytosol into OMM & dilating for Cyt c escape!
+      const mpO = Math.max(0.0, Math.min(1.0, lastMitoOut.mptpOpen || 0.0));
+      if (doms[11]) {
+        const cypBob = Math.sin(tSec * 1.4) * 2.2 * (1.0 - mpO);
+        m11 = mat4Translate([doms[11].origin[0], doms[11].origin[1] + 36.0 * mpO + cypBob, doms[11].origin[2]]);
+      }
+      if (doms[12]) {
+        const sMp = 0.86 + 0.44 * mpO;
+        m12 = mat4TranslateScaleXZ(doms[12].origin, sMp, 1.0);
+      }
+      if (doms[13]) {
+        const sBax = 0.72 + 0.52 * mpO;
+        const dyBax = 18.0 * (1.0 - mpO);
+        m13 = mat4TranslateScaleXZ([doms[13].origin[0], doms[13].origin[1] + dyBax, doms[13].origin[2]], sBax, 1.0);
+      }
 
       if (isWC && lastWCOut) {
         const wD = wcMeta.domains;
@@ -6621,6 +6648,9 @@ async function boot() {
     gl.uniformMatrix4fv(GU.dom8, false, m8);
     gl.uniformMatrix4fv(GU.dom9, false, m9);
     gl.uniformMatrix4fv(GU.dom10, false, m10);
+    gl.uniformMatrix4fv(GU.dom11, false, m11);
+    gl.uniformMatrix4fv(GU.dom12, false, m12);
+    gl.uniformMatrix4fv(GU.dom13, false, m13);
     gl.uniform1i(GU.colorMode, state.colorMode);
     gl.uniform1i(GU.domMask, state.domainMask);
     gl.uniform1i(GU.pocketOnly, state.pocketOnly ? 1 : 0);
@@ -6634,12 +6664,12 @@ async function boot() {
     let renderedCount = 0;
     if (isMito || isWC) {
       const showMitoMesh = isMito ? true : ((state.domainMask & (1 << 4)) !== 0);
-      const showRiboMesh = isMito ? ((state.domainMask & (1 << 11)) !== 0) : ((state.domainMask & (1 << 5)) !== 0);
+      const showRiboMesh = isMito ? ((state.domainMask & (1 << 14)) !== 0) : ((state.domainMask & (1 << 5)) !== 0);
 
       if (showMitoMesh) {
         gl.uniform1i(GU.sceneKind, 3);
         gl.uniform1i(GU.isLigand, 0);
-        gl.uniform1i(GU.domMask, isMito ? (state.domainMask & 0x7FF) : 0x7FF);
+        gl.uniform1i(GU.domMask, isMito ? (state.domainMask & 0x3FFF) : 0x3FFF);
         gl.uniform3f(GU.copyOff, 0, 0, 0); gl.uniform1f(GU.copyYaw, 0);
         gl.bindVertexArray(mitoMesh.vao);
         gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, mitoMesh.count);
@@ -6772,7 +6802,7 @@ async function boot() {
     placeTag(lm1, l1Pt); placeTag(lm2, l2Pt); placeTag(lm3, l3Pt); placeTag(lm4, l4Pt);
     updateScaleBar(proj, window.innerHeight);
 
-    // Interactive 3D Hover Inspector: rich biophysical helper text across ALL 22 PDBs!
+    // Interactive 3D Hover Inspector: rich biophysical helper text across ALL 24 PDBs!
     if (mouseHover.active && !dragMode && (isMito || isWC) && lastMitoOut) {
       const vw = window.innerWidth, vh = window.innerHeight;
       const lm = mitoMeta.landmarks;
@@ -6909,7 +6939,7 @@ async function boot() {
           fact: "Point-of-no-return organelle collapse! Floods IMM protons, flips F0F1 into ATPase reversal, swells the Matrix, and ruptures the OMM BAX pore to release Cytochrome c into the Cytosol (blocked by Cyclosporin A)!",
         }));
       }
-      if ((state.domainMask & (1 << 11)) !== 0) {
+      if ((state.domainMask & (1 << 14)) !== 0) {
         const riboWorld50 = mat4Mul(M_ribo_mount, riboDelta50);
         testM(mountedRiboOrigin, 68, () => ({
           title: "Live Mounted Phase 2 70S Ribosome (PDB 7K00 · 28,400 sculpted atoms)",
@@ -6967,6 +6997,40 @@ async function boot() {
           attach: "Continuous bonded ssRNA bridging POLRMT (4BOC) -> Mounted 70S Ribosome 3' Entry",
           live: `Live: Advancing +3 nt per F0F1 Matrix ATP consumed (${mo.mitoPepBuilt} codons decoded)`,
           fact: "Single-stranded mitochondrial messenger RNA encoding Cytochrome c Oxidase subunit I (Complex IV core). Freezes immediately if Matrix ATP starves or Chloramphenicol blocks the mounted ribosome!",
+        }));
+      }
+      if (lm.mptp_site) {
+        const mpO = mo.mptpOpen || 0.0;
+        testM(lm.mptp_site, 44, () => ({
+          title: "IMM mPTP Pore Collar (4× PDB 1OKC ANT/mPTP Complex)",
+          attach: "Inner Mitochondrial Membrane permeability transition pore",
+          live: mpO > 0.15
+            ? `Live: OPEN (${Math.round(mpO * 100)}%) — Cyclophilin D docked -> short-circuiting IMM & collapsing PMF (${Math.round(mo.pmf)} mV)!`
+            : (mo.presetKey === "csa_protect"
+              ? "Live: LOCKED CLOSED by Cyclosporin A blocking Cyclophilin D (2Z6W)!"
+              : "Live: SEALED CLOSED (normal low Matrix Ca2+ & ROS)"),
+          fact: "Real atomic 4-fold ANT/mPTP transmembrane collar embedded in the IMM. Upon Matrix Ca2+ + ROS overload, Human Cyclophilin D (2Z6W) docks from below and dilates the pore to collapse DeltaPsi!",
+        }));
+        testM([lm.mptp_site[0], -72 + 36 * mpO, lm.mptp_site[2]], 34, () => ({
+          title: "Human Cyclophilin D / PPIF (PDB 2Z6W · 0.96 Å)",
+          attach: "Mitochondrial Matrix peptidyl-prolyl isomerase & mPTP master trigger",
+          live: mpO > 0.15
+            ? `Live: DOCKED onto IMM mPTP (${Math.round(mpO * 100)}% open) under Ca2+/ROS overload!`
+            : (mo.presetKey === "csa_protect"
+              ? "Live: INHIBITED by Cyclosporin A — cannot dock onto IMM mPTP!"
+              : "Live: Free in Matrix beneath sealed mPTP collar"),
+          fact: "Ultra-high-resolution 0.96 A crystal structure of Human Cyclophilin D (PPIF). Pharmacological target of Cyclosporin A, which binds its active site to prevent mPTP opening and cell death.",
+        }));
+      }
+      if (lm.bax_omm_site) {
+        const mpO = mo.mptpOpen || 0.0;
+        testM([lm.bax_omm_site[0], lm.bax_omm_site[1] + 18 * (1 - mpO), lm.bax_omm_site[2]], 46, () => ({
+          title: "Human BAX · MOMP Apoptotic OMM Pore (6× PDB 4BD2 · 1.80 Å)",
+          attach: mpO > 0.15 ? "Inserted & dilated across Outer Mitochondrial Membrane (OMM)" : "Dormant cytosolic pre-pore above OMM",
+          live: mpO > 0.15
+            ? `Live: OPEN TOROIDAL PORE (${Math.round(mpO * 100)}%) — ${mo.cytcEscaped} Cytochrome c escaped into Cytosol!`
+            : "Live: INACTIVE / CLOSED — Cytosol BAX retracted, Cytochrome c sealed inside IMS",
+          fact: "Real 1.80 A crystal structure of BH3-activated Human BAX alpha2-alpha5 cores oligomerized into a hexameric toroidal MOMP pore that permeabilizes the OMM for Cytochrome c release!",
         }));
       }
       for (const vp of [lm.vdac_left, lm.vdac_mid, lm.vdac_right]) {

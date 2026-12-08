@@ -14,7 +14,7 @@ from molescope.mitochondria import (
 
 def test_mitochondrial_crista_cryoem_assembly():
     crista = load_mitochondrial_crista()
-    assert len(crista.domains) == 11
+    assert len(crista.domains) == 14
     names = [d.name for d in crista.domains]
     assert names == [
         "Complex_I",
@@ -28,8 +28,11 @@ def test_mitochondrial_crista_cryoem_assembly():
         "OMM_VDAC1",
         "MnSOD_SOD2",
         "POLRMT_4BOC",
+        "CypD_2Z6W",
+        "mPTP_IMM_1OKC",
+        "BAX_MOMP_4BD2",
     ]
-    assert crista.total_source_atoms > 275_000
+    assert crista.total_source_atoms > 290_000
 
     # Verify strict non-overlapping X separation across CI -> CII -> CIII -> CIV -> F0F1
     boxes = {}
