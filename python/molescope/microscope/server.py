@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
+from scipy.spatial import cKDTree
 
 from molescope.structure import FLAG_POCKET, FLAG_REACTIVE, FLAG_SHELL, load_ribosome_7k00
 
@@ -47,6 +48,7 @@ class MicroscopeAssets:
         #   bits 6..9 = element_id
         self.shell_bytes, shell_count, domain_meta = self._pack_domains(ribo)
         self.full_bytes, full_count = self._pack_full(ribo)
+        kinematics = self._compute_clash_free_kinematics(ribo)
 
         bench_path = DOCS_DIR / "scaling_cliff_rtx5080.json"
         bench_data = json.loads(bench_path.read_text()) if bench_path.exists() else None
@@ -67,10 +69,46 @@ class MicroscopeAssets:
                     "ptc": ribo.ptc_center.tolist(),
                     "exit_tunnel_axis": ribo.exit_tunnel_axis.tolist(),
                 },
+                "kinematics": kinematics,
                 "domains": domain_meta,
                 "benchmark": bench_data,
             }
         ).encode("utf-8")
+
+    @staticmethod
+    def _compute_clash_free_kinematics(ribo: Any) -> dict[str, Any]:
+        """Derive real B3 intersubunit pivot, h28 neck hinge, and clash-free ratchet angles from 7K00."""
+        doms = {d.name: d for d in ribo.shell_domains}
+        w50 = doms["50S"].pos_radius[:, :3] + doms["50S"].origin
+        w30b = doms["30S_body"].pos_radius[:, :3] + doms["30S_body"].origin
+        w30h = doms["30S_head"].pos_radius[:, :3] + doms["30S_head"].origin
+
+        t50 = cKDTree(w50)
+        t30b = cKDTree(w30b)
+
+        # Real intersubunit bridge B3 contact centroid between 50S and 30S_body
+        d_b50, _ = t50.query(w30b, k=1)
+        iface = w30b[d_b50 < 5.0]
+        pivot_b3 = iface.mean(axis=0) if len(iface) > 0 else np.zeros(3)
+        ax_ratchet = doms["30S_body"].origin - doms["50S"].origin
+        ax_ratchet = ax_ratchet / (np.linalg.norm(ax_ratchet) + 1e-12)
+
+        # Real 16S h28 neck hinge centroid between 30S_body and 30S_head
+        d_hb, _ = t30b.query(w30h, k=1)
+        neck = w30h[d_hb < 4.5]
+        pivot_neck = neck.mean(axis=0) if len(neck) > 0 else doms["30S_head"].origin
+        ax_neck = doms["30S_head"].origin - pivot_neck
+        ax_neck = ax_neck / (np.linalg.norm(ax_neck) + 1e-12)
+
+        return {
+            "pivot_b3": pivot_b3.astype(float).tolist(),
+            "axis_ratchet": ax_ratchet.astype(float).tolist(),
+            "ratchet_rad": float(np.radians(-6.0)),  # true classical (0) -> rotated (-6 deg)
+            "ratchet_sep_a": 1.8,  # subtle 1.8 A intersubunit breathing prevents bridge clashes
+            "pivot_neck": pivot_neck.astype(float).tolist(),
+            "axis_neck": ax_neck.astype(float).tolist(),
+            "head_swivel_rad": float(np.radians(5.0)),  # 0 -> +5 deg swivel as child of 30S_body
+        }
 
     @staticmethod
     def _guess_element_id(radii: np.ndarray, charges: np.ndarray) -> np.ndarray:

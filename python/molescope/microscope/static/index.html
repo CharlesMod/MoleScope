@@ -446,25 +446,28 @@ function mat4Mul(a, b) {
   }
   return out;
 }
-function mat4FromAxisAngleTrans(axis, angle, origin, extraPivot, extraAngle, extraAxis) {
-  // Build column-major mat4 placing a local-frame domain at `origin`, optionally rotated around `extraPivot`.
+function mat4Translate(t) {
+  const m = mat4Identity();
+  m[12]=t[0]; m[13]=t[1]; m[14]=t[2];
+  return m;
+}
+function mat4RotAroundPivot(axis, angle, pivot) {
+  // World-space rotation by `angle` about `axis` passing through `pivot`.
   const ax = v3.norm(axis);
-  const c = Math.cos(angle), s = Math.sin(angle), t = 1 - c;
+  const c = Math.cos(angle), s = Math.sin(angle), k = 1 - c;
   const [x,y,z] = ax;
-  const r00=t*x*x+c, r01=t*x*y-s*z, r02=t*x*z+s*y;
-  const r10=t*x*y+s*z, r11=t*y*y+c, r12=t*y*z-s*x;
-  const r20=t*x*z-s*y, r21=t*y*z+s*x, r22=t*z*z+c;
+  const r00=k*x*x+c, r01=k*x*y-s*z, r02=k*x*z+s*y;
+  const r10=k*x*y+s*z, r11=k*y*y+c, r12=k*y*z-s*x;
+  const r20=k*x*z-s*y, r21=k*y*z+s*x, r22=k*z*z+c;
+  const px=pivot[0], py=pivot[1], pz=pivot[2];
   const m = new Float32Array(16);
   m[0]=r00; m[1]=r10; m[2]=r20; m[3]=0;
   m[4]=r01; m[5]=r11; m[6]=r21; m[7]=0;
   m[8]=r02; m[9]=r12; m[10]=r22; m[11]=0;
-  // Translate so origin moves with rotation around pivot
-  const piv = extraPivot || [0,0,0];
-  const rel = v3.sub(origin, piv);
-  const rx = r00*rel[0] + r01*rel[1] + r02*rel[2] + piv[0];
-  const ry = r10*rel[0] + r11*rel[1] + r12*rel[2] + piv[1];
-  const rz = r20*rel[0] + r21*rel[1] + r22*rel[2] + piv[2];
-  m[12]=rx; m[13]=ry; m[14]=rz; m[15]=1;
+  m[12]=px - (r00*px + r01*py + r02*pz);
+  m[13]=py - (r10*px + r11*py + r12*pz);
+  m[14]=pz - (r20*px + r21*py + r22*pz);
+  m[15]=1;
   return m;
 }
 function projectPoint(p, view, proj, w, h) {
@@ -1363,15 +1366,27 @@ async function boot() {
     const view = mat4LookAt(eye, cam.target, [0, 1, 0]);
     const proj = mat4Perspective(cam.fov, w / h, cam.near, cam.far);
 
-    // Compute live articulated domain transforms (real 30S ~7° intersubunit ratchet + head swivel!)
+    // Hierarchical, clash-free 7K00 kinematics derived from real B3 & h28 atomic contacts:
+    // Classical (u=0) <-> Rotated (u=1) smooth one-sided cycle (never drives 30S backward into 50S!)
+    // Kinematic chain: 50S fixed -> 30S_body pivots on B3 bridge -> 30S_head swivels on h28 neck as child of 30S_body.
     const tSec = now * 0.001;
-    const ratchetAng = state.ratchet ? Math.sin(tSec * 1.15) * 0.11 : 0.0;
-    const headAng = state.ratchet ? Math.sin(tSec * 1.15 - 0.6) * 0.16 : 0.0;
+    const u = state.ratchet ? (0.5 - 0.5 * Math.cos(tSec * 1.1)) : 0.0;
+    const uHead = state.ratchet ? (0.5 - 0.5 * Math.cos(tSec * 1.1 - 0.35)) : 0.0;
     const doms = meta.domains;
-    const m0 = mat4FromAxisAngleTrans([0,1,0], 0.0, doms[0].origin, [0,0,0]);
-    const m1 = mat4FromAxisAngleTrans(tunnelAxis, ratchetAng, doms[1].origin, [0,0,0]);
-    const m2 = mat4FromAxisAngleTrans(tunnelAxis, headAng, doms[2].origin, doms[1].origin);
-    const m3 = mat4FromAxisAngleTrans(tunnelAxis, ratchetAng * 0.45, doms[3].origin, [0,0,0]);
+    const kin = meta.kinematics;
+
+    const m0 = mat4Translate(doms[0].origin);
+    // 30S body world motion: gentle B3 bridge rotation + 1.8 A breathing along intersubunit normal
+    const sep = v3.scale(kin.axis_ratchet, u * kin.ratchet_sep_a);
+    const bodyDelta = mat4Mul(mat4Translate(sep), mat4RotAroundPivot(kin.axis_ratchet, u * kin.ratchet_rad, kin.pivot_b3));
+    const m1 = mat4Mul(bodyDelta, mat4Translate(doms[1].origin));
+    // 30S head rides as a rigid child of 30S_body, adding neck swivel around h28!
+    const headLocalSwivel = mat4RotAroundPivot(kin.axis_neck, uHead * kin.head_swivel_rad, kin.pivot_neck);
+    const m2 = mat4Mul(bodyDelta, mat4Mul(headLocalSwivel, mat4Translate(doms[2].origin)));
+    // tRNA/mRNA smoothly rides halfway in the intersubunit cleft (hybrid A/P, P/E motion)
+    const cleftSep = v3.scale(kin.axis_ratchet, u * kin.ratchet_sep_a * 0.5);
+    const trnaDelta = mat4Mul(mat4Translate(cleftSep), mat4RotAroundPivot(kin.axis_ratchet, u * kin.ratchet_rad * 0.45, kin.pivot_b3));
+    const m3 = mat4Mul(trnaDelta, mat4Translate(doms[3].origin));
 
     // Cutaway plane in world & view space
     let cutN = tunnelCutN;

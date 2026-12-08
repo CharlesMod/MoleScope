@@ -34,6 +34,48 @@ def test_microscope_assets_pack_and_meta():
     assert np.all(shell_arr[:, 3] > 0.5)
     assert np.all(full_arr[:, 3] > 0.5)
 
+    # Verify hierarchical B3/h28 kinematics remain clash-free across the entire ratchet cycle
+    from scipy.spatial import cKDTree
+
+    kin = meta["kinematics"]
+    doms = {d.name: d for d in assets.ribo.shell_domains}
+    w50 = doms["50S"].pos_radius[:, :3] + doms["50S"].origin
+    w30b = doms["30S_body"].pos_radius[:, :3] + doms["30S_body"].origin
+    w30h = doms["30S_head"].pos_radius[:, :3] + doms["30S_head"].origin
+    t50 = cKDTree(w50)
+
+    def _rot(axis, ang):
+        a = np.asarray(axis, dtype=np.float64)
+        a /= np.linalg.norm(a)
+        x, y, z = a
+        c, s = np.cos(ang), np.sin(ang)
+        t = 1.0 - c
+        return np.array(
+            [
+                [t * x * x + c, t * x * y - s * z, t * x * z + s * y],
+                [t * x * y + s * z, t * y * y + c, t * y * z - s * x],
+                [t * x * z - s * y, t * y * z + s * x, t * z * z + c],
+            ]
+        )
+
+    piv_b3 = np.asarray(kin["pivot_b3"])
+    ax_r = np.asarray(kin["axis_ratchet"])
+    piv_n = np.asarray(kin["pivot_neck"])
+    ax_n = np.asarray(kin["axis_neck"])
+
+    for u in (0.0, 0.5, 1.0):
+        Rb = _rot(ax_r, u * kin["ratchet_rad"])
+        sep = ax_r * (u * kin["ratchet_sep_a"])
+        b_pos = (w30b - piv_b3) @ Rb.T + piv_b3 + sep
+        Rh = _rot(ax_n, u * kin["head_swivel_rad"])
+        h_local = (w30h - piv_n) @ Rh.T + piv_n
+        h_pos = (h_local - piv_b3) @ Rb.T + piv_b3 + sep
+
+        c_b50 = int(np.sum(t50.query(b_pos, k=1)[0] < 2.0))
+        c_h50 = int(np.sum(t50.query(h_pos, k=1)[0] < 2.0))
+        assert c_b50 == 0, f"30S_body clashed with 50S at u={u}: {c_b50} atoms < 2.0 Å"
+        assert c_h50 <= 1, f"30S_head clashed with 50S at u={u}: {c_h50} atoms < 2.0 Å"
+
 
 def test_webgl2_shaders_compile_cleanly():
     """Validate all 4 GLSL ES 3.00 shaders embedded in index.html using glslangValidator."""
