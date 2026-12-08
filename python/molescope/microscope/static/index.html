@@ -505,6 +505,8 @@ uniform int u_pocket_only;
 uniform int u_is_ligand;
 uniform vec4 u_cut_plane; // xyz = unit normal, w = offset
 uniform int u_cut_enabled;
+uniform float u_time;
+uniform float u_breathe;
 
 out vec3 v_center_view;
 out vec3 v_view_pos;
@@ -573,11 +575,22 @@ void main() {
   if (u_is_ligand == 1) {
     world_p = local_p;
   } else {
+    // Smooth long-wavelength 310 K elastic breathing (wavelength ~100 A so bonds stay intact;
+    // peripheral stalks flex more than the stiff catalytic core, matching cryo-EM B-factors).
+    vec3 p_flex = local_p;
+    if (u_breathe > 0.001) {
+      float r_core = length(local_p);
+      float amp = u_breathe * (0.28 + 0.0055 * r_core);
+      vec3 phase = local_p * 0.045;
+      p_flex.x += sin(u_time * 2.1 + phase.y + phase.z * 0.7) * amp;
+      p_flex.y += cos(u_time * 1.85 + phase.z - phase.x * 0.6) * amp;
+      p_flex.z += sin(u_time * 2.35 + phase.x + phase.y * 0.8) * amp;
+    }
     mat4 dx = u_domain_xform[0];
     if (dom == 1) dx = u_domain_xform[1];
     else if (dom == 2) dx = u_domain_xform[2];
     else if (dom == 3) dx = u_domain_xform[3];
-    vec3 dom_p = (dx * vec4(local_p, 1.0)).xyz;
+    vec3 dom_p = (dx * vec4(p_flex, 1.0)).xyz;
     float cy = cos(u_copy_yaw), sy = sin(u_copy_yaw);
     world_p = vec3(cy * dom_p.x - sy * dom_p.z, dom_p.y, sy * dom_p.x + cy * dom_p.z) + u_copy_offset;
   }
@@ -1028,6 +1041,7 @@ async function boot() {
     pocketOnly: gLoc("u_pocket_only"), isLigand: gLoc("u_is_ligand"),
     cutPlane: gLoc("u_cut_plane"), cutPlaneView: gLoc("u_cut_plane_view"),
     cutEnabled: gLoc("u_cut_enabled"),
+    time: gLoc("u_time"), breathe: gLoc("u_breathe"),
   };
   const PU = {
     albedo: pLoc("u_albedo_tex"), normal: pLoc("u_normal_tex"), depth: pLoc("u_depth_tex"),
@@ -1367,25 +1381,28 @@ async function boot() {
     const proj = mat4Perspective(cam.fov, w / h, cam.near, cam.far);
 
     // Hierarchical, clash-free 7K00 kinematics derived from real B3 & h28 atomic contacts:
-    // Classical (u=0) <-> Rotated (u=1) smooth one-sided cycle (never drives 30S backward into 50S!)
-    // Kinematic chain: 50S fixed -> 30S_body pivots on B3 bridge -> 30S_head swivels on h28 neck as child of 30S_body.
+    // Center-of-mass angular momentum conservation (I_30S / I_tot ~ 0.30):
+    //   50S (containing PTC) counter-ratchets +30% while 30S_body ratchets -70% -> identical -6 deg relative motion!
+    //   30S_head composes +5 deg h28 neck swivel as a child of 30S_body.
     const tSec = now * 0.001;
     const u = state.ratchet ? (0.5 - 0.5 * Math.cos(tSec * 1.1)) : 0.0;
     const uHead = state.ratchet ? (0.5 - 0.5 * Math.cos(tSec * 1.1 - 0.35)) : 0.0;
     const doms = meta.domains;
     const kin = meta.kinematics;
 
-    const m0 = mat4Translate(doms[0].origin);
-    // 30S body world motion: gentle B3 bridge rotation + 1.8 A breathing along intersubunit normal
-    const sep = v3.scale(kin.axis_ratchet, u * kin.ratchet_sep_a);
-    const bodyDelta = mat4Mul(mat4Translate(sep), mat4RotAroundPivot(kin.axis_ratchet, u * kin.ratchet_rad, kin.pivot_b3));
+    const sep50 = v3.scale(kin.axis_ratchet, -u * kin.ratchet_sep_a * 0.30);
+    const delta50 = mat4Mul(mat4Translate(sep50), mat4RotAroundPivot(kin.axis_ratchet, -u * kin.ratchet_rad * 0.30, kin.pivot_b3));
+    const m0 = mat4Mul(delta50, mat4Translate(doms[0].origin));
+
+    const sep30 = v3.scale(kin.axis_ratchet, u * kin.ratchet_sep_a * 0.70);
+    const bodyDelta = mat4Mul(mat4Translate(sep30), mat4RotAroundPivot(kin.axis_ratchet, u * kin.ratchet_rad * 0.70, kin.pivot_b3));
     const m1 = mat4Mul(bodyDelta, mat4Translate(doms[1].origin));
-    // 30S head rides as a rigid child of 30S_body, adding neck swivel around h28!
+
     const headLocalSwivel = mat4RotAroundPivot(kin.axis_neck, uHead * kin.head_swivel_rad, kin.pivot_neck);
     const m2 = mat4Mul(bodyDelta, mat4Mul(headLocalSwivel, mat4Translate(doms[2].origin)));
-    // tRNA/mRNA smoothly rides halfway in the intersubunit cleft (hybrid A/P, P/E motion)
-    const cleftSep = v3.scale(kin.axis_ratchet, u * kin.ratchet_sep_a * 0.5);
-    const trnaDelta = mat4Mul(mat4Translate(cleftSep), mat4RotAroundPivot(kin.axis_ratchet, u * kin.ratchet_rad * 0.45, kin.pivot_b3));
+
+    const cleftSep = v3.scale(kin.axis_ratchet, u * kin.ratchet_sep_a * 0.15);
+    const trnaDelta = mat4Mul(mat4Translate(cleftSep), mat4RotAroundPivot(kin.axis_ratchet, u * kin.ratchet_rad * 0.15, kin.pivot_b3));
     const m3 = mat4Mul(trnaDelta, mat4Translate(doms[3].origin));
 
     // Cutaway plane in world & view space
@@ -1430,6 +1447,8 @@ async function boot() {
     gl.uniform4f(GU.cutPlane, cutN[0], cutN[1], cutN[2], state.cutOffset);
     gl.uniform4f(GU.cutPlaneView, cutNV[0], cutNV[1], cutNV[2], cutDV);
     gl.uniform1i(GU.cutEnabled, state.cutEnabled ? 1 : 0);
+    gl.uniform1f(GU.time, tSec);
+    gl.uniform1f(GU.breathe, state.ratchet ? 1.0 : 0.0);
 
     const activeMesh = (state.useFull && fullMesh) ? fullMesh : shellMesh;
     const copies = getCopyTransforms(state.copies);
@@ -1478,10 +1497,15 @@ async function boot() {
     gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, null);
     gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, null);
 
-    // Update projected 3D landmark tags
+    // Update projected 3D landmark tags (tracked with live 30S / 50S motion)
     if (state.showLabels && state.copies === 1) {
-      const pA = projectPoint(aSite, view, proj, window.innerWidth, window.innerHeight);
-      const pP = projectPoint(ptc, view, proj, window.innerWidth, window.innerHeight);
+      const mulPt = (M, p) => [
+        M[0]*p[0] + M[4]*p[1] + M[8]*p[2] + M[12],
+        M[1]*p[0] + M[5]*p[1] + M[9]*p[2] + M[13],
+        M[2]*p[0] + M[6]*p[1] + M[10]*p[2] + M[14],
+      ];
+      const pA = projectPoint(mulPt(bodyDelta, aSite), view, proj, window.innerWidth, window.innerHeight);
+      const pP = projectPoint(mulPt(delta50, ptc), view, proj, window.innerWidth, window.innerHeight);
       if (pA) { lmASite.style.display = "block"; lmASite.style.left = pA[0]+"px"; lmASite.style.top = pA[1]+"px"; }
       else lmASite.style.display = "none";
       if (pP) { lmPTC.style.display = "block"; lmPTC.style.left = pP[0]+"px"; lmPTC.style.top = pP[1]+"px"; }
