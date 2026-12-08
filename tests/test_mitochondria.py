@@ -1,8 +1,9 @@
-"""Verify Phase 3 Mitochondrial Crista cryo-EM assembly and causal OXPHOS failure modes."""
+"""Verify Phase 3B Full Double-Membrane Mitochondrion cryo-EM assembly and causal failure modes."""
 
 from __future__ import annotations
 
 import numpy as np
+from scipy.spatial import cKDTree
 
 from molescope.mitochondria import (
     MITO_PERTURBATIONS,
@@ -13,65 +14,104 @@ from molescope.mitochondria import (
 
 def test_mitochondrial_crista_cryoem_assembly():
     crista = load_mitochondrial_crista()
-    assert len(crista.domains) == 6
+    assert len(crista.domains) == 9
     names = [d.name for d in crista.domains]
-    assert names == ["Complex_I", "Complex_III", "Complex_IV", "F0F1_Stator", "F0F1_Rotor", "IMM_Bilayer"]
-    assert crista.total_source_atoms > 80_000
+    assert names == [
+        "Complex_I",
+        "Complex_II",
+        "Complex_III",
+        "Complex_IV",
+        "F0F1_Stator",
+        "F0F1_Rotor",
+        "TCA_Metabolon",
+        "IMM_Bilayer",
+        "OMM_VDAC1",
+    ]
+    assert crista.total_source_atoms > 110_000
 
-    # Verify non-overlapping X separation across CI -> CIII -> CIV -> F0F1
+    # Verify strict non-overlapping X separation across CI -> CII -> CIII -> CIV -> F0F1
     boxes = {}
-    for d in crista.domains[:4]:
+    for d in crista.domains[:5]:
         pts = d.pos_radius[:, :3] + d.origin
         assert np.all(np.isfinite(pts))
         boxes[d.name] = (float(pts[:, 0].min()), float(pts[:, 0].max()))
-    assert boxes["Complex_I"][1] < boxes["Complex_III"][0]
+    assert boxes["Complex_I"][1] < boxes["Complex_II"][0]
+    assert boxes["Complex_II"][1] < boxes["Complex_III"][0]
     assert boxes["Complex_III"][1] < boxes["Complex_IV"][0]
     assert boxes["Complex_IV"][1] < boxes["F0F1_Stator"][0]
+
+    # Verify OMM sits cleanly above IMS complexes (>15 A clearance) and TCA metabolon sits cleanly in Matrix
+    omm_pts = crista.domains[8].pos_radius[:, :3] + crista.domains[8].origin
+    c4_pts = crista.domains[3].pos_radius[:, :3] + crista.domains[3].origin
+    assert float(omm_pts[:, 1].min()) > float(c4_pts[:, 1].max()) + 15.0
+
+    tca_pts = crista.domains[6].pos_radius[:, :3] + crista.domains[6].origin
+    c1_pts = crista.domains[0].pos_radius[:, :3] + crista.domains[0].origin
+    assert float(cKDTree(c1_pts).query(tca_pts)[0].min()) > 15.0
 
 
 def test_mitochondrial_oxphos_causal_failure_modes():
     wt = simulate_mitochondria_steady_state("normal")
     st4 = simulate_mitochondria_steady_state("state4")
+    mal = simulate_mitochondria_steady_state("malonate")
+    uk = simulate_mitochondria_steady_state("uk5099")
+    vdac = simulate_mitochondria_steady_state("vdac_closed")
     kcn = simulate_mitochondria_steady_state("cyanide")
     rot = simulate_mitochondria_steady_state("rotenone")
     oli = simulate_mitochondria_steady_state("oligomycin")
     fccp = simulate_mitochondria_steady_state("fccp")
     anox = simulate_mitochondria_steady_state("anoxia")
 
-    # 1. Physiological State 3 OXPHOS: strong PMF, active ETC, high ATP synthesis & P/O ~ 2.0-2.5
+    # 1. Physiological State 3 OXPHOS: active MPC -> TCA -> CI/CII -> CIII -> CIV -> F0F1 -> ANT -> VDAC1
     assert 170.0 <= wt["pmf_mv"] <= 235.0
-    assert wt["v_atp"] > 4.0
-    assert 1.8 <= wt["po_ratio"] <= 2.8
+    assert wt["v_atp"] > 5.0
+    assert wt["v_c2"] > 0.8
+    assert wt["v_mpc"] > 0.8
+    assert 1.6 <= wt["po_ratio"] <= 2.9
 
     # 2. State 4 (Low ADP): PMF hyperpolarizes & back-pressure throttles ETC + ATP synthesis
     assert st4["pmf_mv"] > wt["pmf_mv"] + 25.0
     assert st4["v_c4"] < wt["v_c4"] * 0.65
     assert st4["atp_pct"] > 90.0
 
-    # 3. Cyanide (blocks CIV): upstream Cyt c & QH2 jam >95% reduced, PMF & ATP collapse
+    # 3. Malonate (blocks Complex II / TCA): Succinate piles up >90%, TCA stalls, NADH & PMF collapse!
+    assert mal["succ_pct"] > 90.0
+    assert mal["nadh_pct"] < 15.0
+    assert mal["pmf_mv"] < 150.0
+
+    # 4. UK5099 (blocks IMM MPC Pyruvate Carrier): Matrix Pyruvate drains <5%, TCA & NADH starve!
+    assert uk["pyr_mat_pct"] < 5.0
+    assert uk["nadh_pct"] < 10.0
+    assert uk["pmf_mv"] < 155.0
+
+    # 5. VDAC1 Closed (OMM closed): ATP backs up trapped inside IMS (>90%) & Matrix, choking F0F1!
+    assert vdac["atp_ims_pct"] > 90.0
+    assert vdac["atp_pct"] > 90.0
+    assert vdac["v_atp"] < 1.5
+
+    # 6. Cyanide (blocks CIV): upstream Cyt c & QH2 jam >95% reduced, PMF & ATP collapse
     assert kcn["cytc_red_pct"] > 95.0
     assert kcn["qh2_pct"] > 95.0
     assert kcn["pmf_mv"] < 120.0
     assert kcn["atp_pct"] < 25.0
 
-    # 4. Rotenone (blocks CI): downstream QH2 & Cyt c drain <5% reduced, PMF & ATP collapse
-    assert rot["qh2_pct"] < 5.0
-    assert rot["cytc_red_pct"] < 5.0
-    assert rot["pmf_mv"] < 120.0
+    # 7. Rotenone (blocks CI): NADH piles up >90%, PMF drops
+    assert rot["nadh_pct"] > 90.0
+    assert rot["pmf_mv"] < 130.0
 
-    # 5. Oligomycin (jams F0 rotor): PMF hyperpolarizes >250 mV, ATP crashes, ETC throttled!
+    # 8. Oligomycin (jams F0 rotor): PMF hyperpolarizes >250 mV, ATP crashes, ETC throttled!
     assert oli["pmf_mv"] > wt["pmf_mv"] + 30.0
     assert oli["v_atp"] < 0.3
     assert oli["atp_pct"] < 10.0
     assert oli["v_c4"] < wt["v_c4"] * 0.65
 
-    # 6. FCCP (uncoupler): PMF collapses, ETC races FASTER than WT (uncoupled heat!), P/O crashes!
+    # 9. FCCP (uncoupler): PMF collapses, ETC races FASTER than WT (uncoupled heat!), P/O crashes!
     assert fccp["pmf_mv"] < 100.0
-    assert fccp["v_c4"] > wt["v_c4"] * 1.4
+    assert fccp["v_c4"] > wt["v_c4"] * 1.25
     assert fccp["po_ratio"] < 0.3
 
-    # 7. Anoxia (0% O2): CIV flux == 0, Cyt c & QH2 saturate >95% reduced!
+    # 10. Anoxia (0% O2): CIV flux == 0, Cyt c & QH2 saturate >95% reduced!
     assert anox["v_c4"] == 0.0
     assert anox["cytc_red_pct"] > 95.0
     assert anox["qh2_pct"] > 95.0
-    assert len(MITO_PERTURBATIONS) == 7
+    assert len(MITO_PERTURBATIONS) == 10

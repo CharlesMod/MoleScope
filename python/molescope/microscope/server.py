@@ -637,7 +637,7 @@ class MicroscopeAssets:
             arr[:, 4] = dom.props[:, 0]  # charge_e
             flags = dom.props[:, 2].astype(np.uint32) & 0x7
             el_id = self._guess_element_id(dom.pos_radius[:, 3], dom.props[:, 0]) & 0xF
-            packed = (np.uint32(d_idx & 0x7)) | (flags << 3) | (el_id << 6)
+            packed = (np.uint32(d_idx & 0x7)) | (flags << 3) | (el_id << 6) | (np.uint32((d_idx >> 3) & 0x3) << 10)
             arr[:, 5] = packed.astype(np.float32)
             chunks.append(arr)
             meta.append(

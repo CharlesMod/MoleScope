@@ -1,17 +1,25 @@
-"""Phase 3: Causal Mitochondrial Crista Engine (Real Cryo-EM ETC + F0F1 ATP Synthase + Mitchell Chemiosmosis).
+"""Phase 3B: Full Causal Double-Membrane Mitochondrion Engine
+(OMM + VDAC1 Porins + IMM + MPC + Matrix PDH/TCA Metabolon + ETC CI-CIV + F0F1 + ANT).
 
-Assembles four real experimental PDB structures embedded upright across a cardiolipin-rich
-Inner Mitochondrial Membrane (IMM, y = 0 midplane; +Y = Intermembrane Space, -Y = Matrix):
-  - Complex I   (PDB 4HEA, 3.3 A): NADH:Ubiquinone Oxidoreductase (L-shaped membrane + matrix arm)
-  - Complex III (PDB 1NTZ, 2.6 A): Cytochrome bc1 Complex (Q-cycle + Cytochrome c1 IMS face)
-  - Complex IV  (PDB 1OCC, 2.8 A): Cytochrome c Oxidase (CuA IMS docking + heme a3-CuB O2 site)
-  - Complex V   (PDB 5ARA, Cryo-EM): F0F1 ATP Synthase split into TWO articulated domains:
-      * F0F1_stator (alpha3-beta3 F1 head + peripheral stalk + F0 a-subunit half-channels)
-      * F0F1_rotor  (c8-ring + gamma/delta/epsilon central shaft — physically spun by H+ flux!)
+Assembles EIGHT real experimental RCSB PDB crystal/cryo-EM structures across BOTH mitochondrial
+membranes (+Y > +133 A = Cytosol, +19..+103 A = Intermembrane Space, y = 0 = IMM, y < -19 A = Matrix):
+  - Domain 0: Complex I   (PDB 4HEA, 3.3 A) — NADH:Ubiquinone Oxidoreductase
+  - Domain 1: Complex II  (PDB 1ZOY, 2.4 A) — Succinate Dehydrogenase (bridges TCA Cycle -> Q pool!)
+  - Domain 2: Complex III (PDB 1NTZ, 2.6 A) — Cytochrome bc1 Complex (Q-cycle -> IMS Cyt c)
+  - Domain 3: Complex IV  (PDB 1OCC, 2.8 A) — Cytochrome c Oxidase (O2 -> H2O + H+ pumping)
+  - Domain 4: F0F1 Stator (PDB 5ARA, Cryo-EM) — alpha3-beta3 F1 head + peripheral stalk + a-subunit
+  - Domain 5: F0F1 Rotor  (PDB 5ARA, Cryo-EM) — c8-ring + gamma/delta/epsilon shaft (spun by H+!)
+  - Domain 6: Matrix PDH + TCA Cycle Metabolon:
+      * Human Pyruvate Dehydrogenase E1 (PDB 1NI4) — Pyruvate + NAD+ -> Acetyl-CoA + NADH + CO2
+      * Mitochondrial Citrate Synthase  (PDB 1CTS) — Acetyl-CoA + OAA -> Citrate (-> IDH/KGDH -> Succinate)
+      * Mitochondrial Malate Dehydrogenase (PDB 1MLD) — Fumarate/Malate + NAD+ -> OAA + NADH
+  - Domain 7: IMM Cardiolipin Dual-Leaflet Bilayer + MPC (Pyruvate/H+ symporter) + ANT (ATP/ADP pore)
+  - Domain 8: OMM Outer Mitochondrial Membrane + 3x Human VDAC1 19-stranded beta-barrel Porins (PDB 2JK4)
 
-Includes a quantitative Mitchell chemiosmotic & redox kinetics model verified across
-physiological State 3/State 4 respiration and real pharmacological/metabolic failure modes
-(Cyanide, Rotenone, Oligomycin, FCCP uncoupler, and Anoxia).
+Includes a quantitative coupled TCA + MPC/VDAC transport + Mitchell chemiosmotic kinetics model
+verified across physiological State 3/State 4 respiration and 10 causal failure modes (Cyanide,
+Rotenone with CII Succinate bypass, Malonate CII/TCA block, UK5099 MPC pyruvate block, VDAC1 OMM
+closure, Oligomycin F0 lock, FCCP uncoupler, and Anoxia).
 """
 
 from __future__ import annotations
@@ -38,40 +46,91 @@ CACHE_DIR = Path(__file__).resolve().parents[2] / "data" / "structures"
 MITO_PERTURBATIONS: dict[str, dict[str, Any]] = {
     "normal": {
         "label": "State 3 Active (WT)",
-        "desc": "Physiological oxidative phosphorylation: NADH + O2 + ADP/Pi -> steady ~192 mV PMF & ATP synthesis",
+        "desc": "Cytosol Pyruvate/ADP -> VDAC1 -> MPC/ANT -> PDH & TCA -> CI/CII -> CIII -> CIV -> PMF -> F0F1 ATP!",
         "c1_block": 0.0,
+        "c2_block": 0.0,
         "c4_block": 0.0,
         "f0_block": 0.0,
+        "mpc_block": 0.0,
+        "vdac_block": 0.0,
         "fccp_leak": 0.0,
         "o2_supply": 1.0,
         "atp_demand": 1.0,
     },
     "state4": {
         "label": "State 4 Resting (Low ADP)",
-        "desc": "Low cellular ATP demand -> ADP depletes -> ATP synthase slows -> PMF rises -> back-pressure throttles ETC",
+        "desc": "Low cytosolic ATP demand -> ADP depletes -> F0F1 slows -> PMF rises -> back-pressure throttles ETC & TCA",
         "c1_block": 0.0,
+        "c2_block": 0.0,
         "c4_block": 0.0,
         "f0_block": 0.0,
+        "mpc_block": 0.0,
+        "vdac_block": 0.0,
         "fccp_leak": 0.0,
         "o2_supply": 1.0,
         "atp_demand": 0.08,
+    },
+    "malonate": {
+        "label": "+ Malonate (Blocks CII / TCA)",
+        "desc": "Competitive Complex II (SDH) inhibitor -> Succinate piles up -> TCA cycle jams -> OAA & FADH2->QH2 stall!",
+        "c1_block": 0.0,
+        "c2_block": 0.98,
+        "c4_block": 0.0,
+        "f0_block": 0.0,
+        "mpc_block": 0.0,
+        "vdac_block": 0.0,
+        "fccp_leak": 0.0,
+        "o2_supply": 1.0,
+        "atp_demand": 1.0,
+    },
+    "uk5099": {
+        "label": "+ UK5099 (Blocks MPC)",
+        "desc": "Blocks IMM Mitochondrial Pyruvate Carrier -> Pyruvate trapped in IMS -> PDH & TCA starve -> NADH & PMF collapse!",
+        "c1_block": 0.0,
+        "c2_block": 0.0,
+        "c4_block": 0.0,
+        "f0_block": 0.0,
+        "mpc_block": 0.98,
+        "vdac_block": 0.0,
+        "fccp_leak": 0.0,
+        "o2_supply": 1.0,
+        "atp_demand": 1.0,
+    },
+    "vdac_closed": {
+        "label": "VDAC1 Closed (OMM Gate)",
+        "desc": "OMM VDAC1 beta-barrels closed -> Cytosolic Pyruvate & ADP locked out, ATP trapped in IMS -> organelle starves!",
+        "c1_block": 0.0,
+        "c2_block": 0.0,
+        "c4_block": 0.0,
+        "f0_block": 0.0,
+        "mpc_block": 0.0,
+        "vdac_block": 0.96,
+        "fccp_leak": 0.0,
+        "o2_supply": 1.0,
+        "atp_demand": 1.0,
     },
     "cyanide": {
         "label": "+ Cyanide (KCN · Blocks CIV)",
         "desc": "CN- binds heme a3-CuB in Complex IV -> Cyt c & QH2 jam 100% reduced -> H+ pumping dies -> PMF collapses",
         "c1_block": 0.0,
+        "c2_block": 0.0,
         "c4_block": 0.99,
         "f0_block": 0.0,
+        "mpc_block": 0.0,
+        "vdac_block": 0.0,
         "fccp_leak": 0.0,
         "o2_supply": 1.0,
         "atp_demand": 1.0,
     },
     "rotenone": {
         "label": "+ Rotenone (Blocks CI)",
-        "desc": "Blocks Complex I Q-cavity -> NADH cannot reduce Q -> QH2 pool drains -> PMF & ATP output crash",
+        "desc": "Blocks Complex I Q-cavity -> NADH piles up, BUT Complex II (Succinate) partially bypasses CI into QH2!",
         "c1_block": 0.98,
+        "c2_block": 0.0,
         "c4_block": 0.0,
         "f0_block": 0.0,
+        "mpc_block": 0.0,
+        "vdac_block": 0.0,
         "fccp_leak": 0.0,
         "o2_supply": 1.0,
         "atp_demand": 1.0,
@@ -80,18 +139,24 @@ MITO_PERTURBATIONS: dict[str, dict[str, Any]] = {
         "label": "+ Oligomycin (Jams F0 Rotor)",
         "desc": "Mechanically locks F0 c8-ring -> H+ cannot return -> PMF hyperpolarizes (>220 mV) -> stalls ETC via back-pressure!",
         "c1_block": 0.0,
+        "c2_block": 0.0,
         "c4_block": 0.0,
         "f0_block": 0.995,
+        "mpc_block": 0.0,
+        "vdac_block": 0.0,
         "fccp_leak": 0.0,
         "o2_supply": 1.0,
         "atp_demand": 1.0,
     },
     "fccp": {
         "label": "+ FCCP (Uncoupler Leak)",
-        "desc": "Protonophore short-circuits H+ straight across IMM -> PMF collapses -> ETC races wildly (heat), 0 ATP/s!",
+        "desc": "Protonophore short-circuits H+ straight across IMM -> PMF collapses -> TCA & ETC burn fuel as heat, 0 ATP/s!",
         "c1_block": 0.0,
+        "c2_block": 0.0,
         "c4_block": 0.0,
         "f0_block": 0.0,
+        "mpc_block": 0.0,
+        "vdac_block": 0.0,
         "fccp_leak": 1.0,
         "o2_supply": 1.0,
         "atp_demand": 1.0,
@@ -100,8 +165,11 @@ MITO_PERTURBATIONS: dict[str, dict[str, Any]] = {
         "label": "Anoxia (0% O2 Starved)",
         "desc": "Zero terminal O2 acceptor -> Complex IV stalls -> Cyt c & QH2 back up -> ATP synthase slows & reverses!",
         "c1_block": 0.0,
+        "c2_block": 0.0,
         "c4_block": 0.0,
         "f0_block": 0.0,
+        "mpc_block": 0.0,
+        "vdac_block": 0.0,
         "fccp_leak": 0.0,
         "o2_supply": 0.0,
         "atp_demand": 1.0,
@@ -111,10 +179,10 @@ MITO_PERTURBATIONS: dict[str, dict[str, Any]] = {
 
 @dataclass
 class MitochondrialCrista:
-    """Real cryo-EM 5-complex crista assembly + inner mitochondrial membrane bilayer."""
+    """Real cryo-EM double-membrane mitochondrion (OMM/VDAC1 + IMM/MPC/ANT + PDH/TCA + CI-CV)."""
 
     provenance: Provenance
-    domains: list[SphereSpecies]  # 0=CI, 1=CIII, 2=CIV, 3=F0F1_stator, 4=F0F1_rotor, 5=IMM_bilayer
+    domains: list[SphereSpecies]
     landmarks: dict[str, Any]
     total_source_atoms: int
 
@@ -130,14 +198,9 @@ def _surface_subsample(
     n = len(xyz)
     if n <= target_n:
         return xyz.copy(), radii.copy(), charges.copy()
-    # Voxel-grid spatial thinning preserves uniform 3D molecular surface density across all lobes!
     rng = np.random.default_rng(seed)
     lo = xyz.min(axis=0)
-    # Pick grid spacing to land near target_n occupied voxels
-    span = np.maximum(xyz.max(axis=0) - lo, 1.0)
-    vol = float(np.prod(span))
-    # Binary search voxel size for clean deterministic count near target_n
-    v_lo, v_hi = 1.6, 8.0
+    v_lo, v_hi = 1.6, 8.5
     best_idx = None
     for _ in range(10):
         v = 0.5 * (v_lo + v_hi)
@@ -160,23 +223,25 @@ def _orthonormal_frame(x_hint: np.ndarray, y_up: np.ndarray) -> np.ndarray:
     """Return 3x3 rotation matrix R mapping local frame into world where y_up -> +Y and x_hint -> +X."""
     ey = y_up / (np.linalg.norm(y_up) + 1e-12)
     ex = x_hint - np.dot(x_hint, ey) * ey
+    if np.linalg.norm(ex) < 1e-6:
+        ex = np.array([0.0, 0.0, 1.0]) - np.dot(np.array([0.0, 0.0, 1.0]), ey) * ey
     ex /= np.linalg.norm(ex) + 1e-12
     ez = np.cross(ex, ey)
     ez /= np.linalg.norm(ez) + 1e-12
-    return np.vstack([ex, ey, ez])  # p_world = p_local @ R.T
+    return np.vstack([ex, ey, ez])
 
 
 def _build_imm_bilayer(
     complex_pts: list[np.ndarray],
-    x_half: float = 215.0,
-    z_half: float = 92.0,
-    ant_pos: tuple[float, float] = (178.0, 22.0),
-) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Generate a real dual-leaflet cardiolipin-rich Inner Mitochondrial Membrane bilayer (y = +/-17 A)
-    with clean excluded-volume cutouts around Complexes I, III, IV, V, and the ANT translocase pore.
+    x_half: float = 415.0,
+    z_half: float = 96.0,
+    mpc_pos: tuple[float, float] = (-354.0, 12.0),
+    ant_pos: tuple[float, float] = (392.0, 14.0),
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Generate a dual-leaflet cardiolipin IMM bilayer (y = +/-17 A) with clean cutouts for
+    Complexes I-V plus transmembrane MPC (Pyruvate/H+ symporter) and ANT (ATP/ADP translocase) rings.
     """
     all_emb = np.vstack([p for p in complex_pts if len(p) > 0])
-    # Only membrane-spanning slice |y| < 26 A carves lipid cutouts
     tm_pts = all_emb[np.abs(all_emb[:, 1]) < 26.0]
     tree_tm = cKDTree(tm_pts[:, [0, 2]]) if len(tm_pts) > 0 else None
 
@@ -184,45 +249,127 @@ def _build_imm_bilayer(
     pts: list[list[float]] = []
     rads: list[float] = []
     chgs: list[float] = []
+    flgs: list[float] = []
 
-    step = 7.4
+    step = 8.4
     xs = np.arange(-x_half, x_half + 0.1, step)
     zs = np.arange(-z_half, z_half + 0.1, step)
     for xi in xs:
         for zi in zs:
-            # Soft rounded crista sheet perimeter (elliptical rectangle)
             if (xi / (x_half + 8.0)) ** 4 + (zi / (z_half + 8.0)) ** 4 > 1.0:
                 continue
-            # Leave clean 11 A pore opening for ANT translocase
-            if (xi - ant_pos[0]) ** 2 + (zi - ant_pos[1]) ** 2 < 11.5 ** 2:
+            if (xi - ant_pos[0]) ** 2 + (zi - ant_pos[1]) ** 2 < 12.5 ** 2:
                 continue
-            if tree_tm is not None and tree_tm.query([xi, zi])[0] < 6.8:
+            if (xi - mpc_pos[0]) ** 2 + (zi - mpc_pos[1]) ** 2 < 12.5 ** 2:
+                continue
+            if tree_tm is not None and tree_tm.query([xi, zi])[0] < 7.0:
                 continue
             jx = float(rng.uniform(-1.3, 1.3))
             jz = float(rng.uniform(-1.3, 1.3))
-            # Top leaflet (IMS face, y = +17 A) and Bottom leaflet (Matrix face, y = -17 A)
             for sgn in (1.0, -1.0):
                 jy = float(rng.uniform(-0.9, 0.9))
                 pts.append([xi + jx, sgn * 17.0 + jy, zi + jz])
-                rads.append(2.35)
-                chgs.append(-0.45)  # Negatively charged cardiolipin/phospholipid headgroups
+                rads.append(2.45)
+                chgs.append(-0.45)
+                flgs.append(float(FLAG_SHELL))
 
-    # Add the compact transmembrane ANT (Adenine Nucleotide Translocase) beta-barrel/alpha-bundle ring!
+    # MPC (Mitochondrial Pyruvate Carrier, MPC1/MPC2 heterodimer) — marked with FLAG_POCKET
     for k in range(18):
         ang = (k / 18.0) * 2.0 * np.pi
-        for yv in (-15.0, -5.0, 5.0, 15.0):
-            pts.append([ant_pos[0] + np.cos(ang) * 10.5, yv, ant_pos[1] + np.sin(ang) * 10.5])
-            rads.append(2.6)
-            chgs.append(0.35)
+        for yv in (-16.0, -5.5, 5.5, 16.0):
+            pts.append([mpc_pos[0] + np.cos(ang) * 10.5, yv, mpc_pos[1] + np.sin(ang) * 10.5])
+            rads.append(2.65)
+            chgs.append(0.42)
+            flgs.append(float(FLAG_SHELL | FLAG_POCKET))
 
-    return np.asarray(pts, dtype=np.float32), np.asarray(rads, dtype=np.float32), np.asarray(chgs, dtype=np.float32)
+    # ANT (Adenine Nucleotide Translocase) — marked with FLAG_REACTIVE
+    for k in range(18):
+        ang = (k / 18.0) * 2.0 * np.pi
+        for yv in (-16.0, -5.5, 5.5, 16.0):
+            pts.append([ant_pos[0] + np.cos(ang) * 10.8, yv, ant_pos[1] + np.sin(ang) * 10.8])
+            rads.append(2.65)
+            chgs.append(0.38)
+            flgs.append(float(FLAG_SHELL | FLAG_REACTIVE))
+
+    return (
+        np.asarray(pts, dtype=np.float32),
+        np.asarray(rads, dtype=np.float32),
+        np.asarray(chgs, dtype=np.float32),
+        np.asarray(flgs, dtype=np.float32),
+    )
+
+
+def _build_omm_and_vdac(
+    vdac_xyz_local: np.ndarray,
+    vdac_rad: np.ndarray,
+    vdac_chg: np.ndarray,
+    vdac_centers_xz: list[tuple[float, float]],
+    y_omm: float = 118.0,
+    x_half: float = 418.0,
+    z_half: float = 96.0,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Generate the Outer Mitochondrial Membrane (OMM) dual-leaflet bilayer at y = y_omm
+    embedded with 3 real human VDAC1 19-stranded beta-barrel porins (PDB 2JK4).
+    """
+    pts: list[list[float]] = []
+    rads: list[float] = []
+    chgs: list[float] = []
+    flgs: list[float] = []
+
+    rng = np.random.default_rng(808)
+    step = 9.2
+    xs = np.arange(-x_half, x_half + 0.1, step)
+    zs = np.arange(-z_half, z_half + 0.1, step)
+    for xi in xs:
+        for zi in zs:
+            if (xi / (x_half + 8.0)) ** 4 + (zi / (z_half + 8.0)) ** 4 > 1.0:
+                continue
+            # Carve clean circular pore cutouts for the 3 real VDAC1 beta-barrels (outer radius ~21 A)
+            skip = False
+            for vx, vz in vdac_centers_xz:
+                if (xi - vx) ** 2 + (zi - vz) ** 2 < 23.0 ** 2:
+                    skip = True
+                    break
+            if skip:
+                continue
+            jx = float(rng.uniform(-1.4, 1.4))
+            jz = float(rng.uniform(-1.4, 1.4))
+            for sgn in (1.0, -1.0):
+                jy = float(rng.uniform(-0.9, 0.9))
+                pts.append([xi + jx, y_omm + sgn * 15.0 + jy, zi + jz])
+                rads.append(2.40)
+                chgs.append(-0.28)
+                flgs.append(float(FLAG_SHELL))
+
+    arr_pts = np.asarray(pts, dtype=np.float32)
+    arr_rad = np.asarray(rads, dtype=np.float32)
+    arr_chg = np.asarray(chgs, dtype=np.float32)
+    arr_flg = np.asarray(flgs, dtype=np.float32)
+
+    # Embed the 3 real PDB 2JK4 human VDAC1 beta-barrels upright across y = y_omm!
+    v_pts_list = [arr_pts]
+    v_rad_list = [arr_rad]
+    v_chg_list = [arr_chg]
+    v_flg_list = [arr_flg]
+    for vx, vz in vdac_centers_xz:
+        v_pts_list.append((vdac_xyz_local + np.array([vx, y_omm, vz], dtype=np.float32)).astype(np.float32))
+        v_rad_list.append(vdac_rad.astype(np.float32))
+        v_chg_list.append(vdac_chg.astype(np.float32))
+        v_flg_list.append(np.full(len(vdac_xyz_local), float(FLAG_SHELL | FLAG_POCKET), dtype=np.float32))
+
+    return (
+        np.vstack(v_pts_list),
+        np.concatenate(v_rad_list),
+        np.concatenate(v_chg_list),
+        np.concatenate(v_flg_list),
+    )
 
 
 def load_mitochondrial_crista(force_rebuild: bool = False) -> MitochondrialCrista:
-    """Load real cryo-EM ETC Complexes I, III, IV + articulated F0F1 ATP Synthase + IMM bilayer."""
+    """Load real cryo-EM 9-domain double-membrane mitochondrion (OMM/VDAC1 + IMM/MPC/ANT + PDH/TCA + CI-CV)."""
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
-    cache_npz = CACHE_DIR / "mito_crista_v1.npz"
-    cache_meta = CACHE_DIR / "mito_crista_v1.json"
+    cache_npz = CACHE_DIR / "mito_crista_v2.npz"
+    cache_meta = CACHE_DIR / "mito_crista_v2.json"
 
     import json
 
@@ -259,118 +406,188 @@ def load_mitochondrial_crista(force_rebuild: bool = False) -> MitochondrialCrist
     c1_chains = {"1", "2", "3", "4", "5", "6", "7", "9", "A", "H", "J", "K", "L", "M", "N", "W"}
     m1 = np.isin(p1["chains"], list(c1_chains))
     xyz1, rad1, chg1, ch1 = p1["xyz"][m1].astype(np.float64), p1["radii"][m1], p1["charges"][m1], p1["chains"][m1]
-    # Membrane arm runs from distal antiporter L -> N -> H; hydrophilic matrix arm extends from H -> ch 1/2!
     mu_L = xyz1[ch1 == "L"].mean(axis=0)
     mu_H = xyz1[ch1 == "H"].mean(axis=0)
     mu_1 = xyz1[ch1 == "1"].mean(axis=0)
-    mem_arm_vec = mu_H - mu_L  # points along +X (toward Complex III!)
-    mat_arm_vec = mu_1 - mu_H  # points into Matrix (-Y!)
-    # Make IMS (+Y) perpendicular to mem_arm_vec and opposite mat_arm_vec
+    mem_arm_vec = mu_H - mu_L
+    mat_arm_vec = mu_1 - mu_H
     e_x1 = mem_arm_vec / (np.linalg.norm(mem_arm_vec) + 1e-12)
     mat_perp = mat_arm_vec - np.dot(mat_arm_vec, e_x1) * e_x1
-    e_y1 = -mat_perp / (np.linalg.norm(mat_perp) + 1e-12)  # +Y = IMS, -Y = Matrix!
+    e_y1 = -mat_perp / (np.linalg.norm(mat_perp) + 1e-12)
     R1 = _orthonormal_frame(e_x1, e_y1)
-    xyz1_rot = (xyz1 - xyz1[np.isin(ch1, ["L", "M", "N", "H"])].mean(axis=0)) @ R1.T
-    # Center Complex I horizontally around its own X midpoint so it sits cleanly on the left flank!
+    mem1_mean = xyz1[np.isin(ch1, ["L", "M", "N", "H"])].mean(axis=0)
+    xyz1_rot = (xyz1 - mem1_mean) @ R1.T
     c1_x_mid = 0.5 * (xyz1_rot[:, 0].min() + xyz1_rot[:, 0].max())
     xyz1_rot[:, 0] -= c1_x_mid
-    c1_origin = np.array([-175.0, 0.0, 0.0], dtype=np.float64)
-    xyz1_s, rad1_s, chg1_s = _surface_subsample(xyz1_rot, rad1, chg1, target_n=4800, seed=101)
+    c1_origin = np.array([-205.0, 0.0, 0.0], dtype=np.float64)
+    xyz1_s, rad1_s, chg1_s = _surface_subsample(xyz1_rot, rad1, chg1, target_n=4000, seed=101)
     c1_world = xyz1_s + c1_origin
-    mem1_mean = xyz1[np.isin(ch1, ["L", "M", "N", "H"])].mean(axis=0)
     c1_nadh_site = ((mu_1 - mem1_mean) @ R1.T) - np.array([c1_x_mid, 0.0, 0.0]) + c1_origin
     c1_q_site = ((mu_H - mem1_mean) @ R1.T) - np.array([c1_x_mid, 0.0, 0.0]) + c1_origin + np.array([0.0, -8.0, 0.0])
 
-    # 2. Complex III (PDB 1NTZ, bovine mitochondrial Cytochrome bc1)
+    # 2. Complex II — Succinate Dehydrogenase (PDB 1ZOY, porcine heart mitochondria, chains A+B+C+D)
+    # Chains C/D = transmembrane IMM anchor (Q reduction site); Chain A/B = Matrix flavoprotein/Fe-S (Succinate site)
+    p2 = parse_mmcif_heavy_atoms(fetch_rcsb_cif("1ZOY"), pdb_id="1ZOY")
+    xyz2, rad2, chg2, ch2 = p2["xyz"].astype(np.float64), p2["radii"], p2["charges"], p2["chains"]
+    tm2_mask = np.isin(ch2, ["C", "D"])
+    tm2_center = xyz2[tm2_mask].mean(axis=0)
+    sdha_center = xyz2[ch2 == "A"].mean(axis=0)
+    # +Y points from Matrix flavoprotein (A) toward TM helices (C/D) / IMS
+    e_y2 = tm2_center - sdha_center
+    R2 = _orthonormal_frame(np.array([1.0, 0.0, 0.0]), e_y2)
+    xyz2_rot = (xyz2 - tm2_center) @ R2.T
+    c2_x_mid = 0.5 * (xyz2_rot[:, 0].min() + xyz2_rot[:, 0].max())
+    xyz2_rot[:, 0] -= c2_x_mid
+    c2_origin = np.array([-26.0, 0.0, 4.0], dtype=np.float64)
+    xyz2_s, rad2_s, chg2_s = _surface_subsample(xyz2_rot, rad2, chg2, target_n=2200, seed=102)
+    c2_world = xyz2_s + c2_origin
+    c2_succ_site = ((sdha_center - tm2_center) @ R2.T) - np.array([c2_x_mid, 0.0, 0.0]) + c2_origin + np.array([0.0, -8.0, 0.0])
+    c2_q_site = c2_origin + np.array([10.0, -4.0, 0.0])
+
+    # 3. Complex III (PDB 1NTZ, bovine mitochondrial Cytochrome bc1)
     p3 = parse_mmcif_heavy_atoms(fetch_rcsb_cif("1NTZ"), pdb_id="1NTZ")
     xyz3, rad3, chg3, ch3 = p3["xyz"].astype(np.float64), p3["radii"], p3["charges"], p3["chains"]
     R3 = _orthonormal_frame(np.array([1.0, 0.0, 0.0]), np.array([0.0, 0.0, 1.0]))
     tm3_center = xyz3[ch3 == "C"].mean(axis=0)
     xyz3_rot = (xyz3 - tm3_center) @ R3.T
-    xyz3_rot[:, 1] -= 4.0  # center TM helices cleanly on y = 0
+    xyz3_rot[:, 1] -= 4.0
     c3_x_mid = 0.5 * (xyz3_rot[:, 0].min() + xyz3_rot[:, 0].max())
     xyz3_rot[:, 0] -= c3_x_mid
-    c3_origin = np.array([6.0, 0.0, 4.0], dtype=np.float64)
-    xyz3_s, rad3_s, chg3_s = _surface_subsample(xyz3_rot, rad3, chg3, target_n=3600, seed=103)
+    c3_origin = np.array([76.0, 0.0, 4.0], dtype=np.float64)
+    xyz3_s, rad3_s, chg3_s = _surface_subsample(xyz3_rot, rad3, chg3, target_n=3000, seed=103)
     c3_world = xyz3_s + c3_origin
     c3_cytc_site = ((xyz3[ch3 == "D"].mean(axis=0) - tm3_center) @ R3.T) - np.array([c3_x_mid, 0.0, 0.0]) + c3_origin + np.array([0.0, 14.0, 0.0])
     c3_q_site = c3_origin + np.array([-16.0, 0.0, 0.0])
 
-    # 3. Complex IV (PDB 1OCC, bovine mitochondrial Cytochrome c Oxidase monomer 1: chains A..M)
+    # 4. Complex IV (PDB 1OCC, bovine mitochondrial Cytochrome c Oxidase monomer 1: chains A..M)
     p4 = parse_mmcif_heavy_atoms(fetch_rcsb_cif("1OCC"), pdb_id="1OCC")
-    c4_chains = list("ABCDEFGHIJKLM")
-    m4 = np.isin(p4["chains"], c4_chains)
+    m4 = np.isin(p4["chains"], list("ABCDEFGHIJKLM"))
     xyz4, rad4, chg4, ch4 = p4["xyz"][m4].astype(np.float64), p4["radii"][m4], p4["charges"][m4], p4["chains"][m4]
     R4 = _orthonormal_frame(np.array([1.0, 0.0, 0.0]), np.array([0.0, 0.0, -1.0]))
     tm4_center = xyz4[ch4 == "A"].mean(axis=0)
     xyz4_rot = (xyz4 - tm4_center) @ R4.T
     c4_x_mid = 0.5 * (xyz4_rot[:, 0].min() + xyz4_rot[:, 0].max())
     xyz4_rot[:, 0] -= c4_x_mid
-    c4_origin = np.array([112.0, 0.0, -4.0], dtype=np.float64)
-    xyz4_s, rad4_s, chg4_s = _surface_subsample(xyz4_rot, rad4, chg4, target_n=3400, seed=104)
+    c4_origin = np.array([186.0, 0.0, -4.0], dtype=np.float64)
+    xyz4_s, rad4_s, chg4_s = _surface_subsample(xyz4_rot, rad4, chg4, target_n=2800, seed=104)
     c4_world = xyz4_s + c4_origin
     c4_cytc_site = ((xyz4[ch4 == "B"].mean(axis=0) - tm4_center) @ R4.T) - np.array([c4_x_mid, 0.0, 0.0]) + c4_origin + np.array([0.0, 14.0, 0.0])
     c4_o2_site = c4_origin + np.array([0.0, -6.0, 0.0])
 
-    # 4. Complex V — F0F1 ATP Synthase (PDB 5ARA, bovine mitochondrial!)
+    # 5. Complex V — F0F1 ATP Synthase (PDB 5ARA, bovine mitochondrial!)
     p5 = parse_mmcif_heavy_atoms(fetch_rcsb_cif("5ARA"), pdb_id="5ARA")
     xyz5, rad5, chg5, ch5 = p5["xyz"].astype(np.float64), p5["radii"], p5["charges"], p5["chains"]
     c_ring_mask = np.isin(ch5, list("JKLMNOPQ"))
     rotor_mask = np.isin(ch5, list("GHIJKLMNOPQ"))
     stator_mask = ~rotor_mask
-
     c_ring_center = xyz5[c_ring_mask].mean(axis=0)
     R5 = _orthonormal_frame(np.array([1.0, 0.0, 0.0]), np.array([0.0, 0.0, -1.0]))
     xyz5_rot = (xyz5 - c_ring_center) @ R5.T
-    f5_origin = np.array([236.0, 0.0, 2.0], dtype=np.float64)
-
-    xyz5_st, rad5_st, chg5_st = _surface_subsample(xyz5_rot[stator_mask], rad5[stator_mask], chg5[stator_mask], target_n=4200, seed=105)
-    xyz5_rt, rad5_rt, chg5_rt = _surface_subsample(xyz5_rot[rotor_mask], rad5[rotor_mask], chg5[rotor_mask], target_n=2400, seed=106)
+    f5_origin = np.array([315.0, 0.0, 2.0], dtype=np.float64)
+    xyz5_st, rad5_st, chg5_st = _surface_subsample(xyz5_rot[stator_mask], rad5[stator_mask], chg5[stator_mask], target_n=3600, seed=105)
+    xyz5_rt, rad5_rt, chg5_rt = _surface_subsample(xyz5_rot[rotor_mask], rad5[rotor_mask], chg5[rotor_mask], target_n=2100, seed=106)
     f5_st_world = xyz5_st + f5_origin
     f5_rt_world = xyz5_rt + f5_origin
-
     f1_cat_sites = []
     for bc in ("D", "E", "F"):
         bp = ((xyz5[ch5 == bc].mean(axis=0) - c_ring_center) @ R5.T) + f5_origin
         f1_cat_sites.append(bp.round(2).tolist())
 
-    # 5. Inner Mitochondrial Membrane (IMM) Dual-Leaflet Bilayer + ANT Translocase Ring
-    ant_pos = (306.0, 14.0)
-    imm_xyz, imm_rad, imm_chg = _build_imm_bilayer(
-        [c1_world, c3_world, c4_world, f5_st_world, f5_rt_world],
-        x_half=328.0,
+    # 6. Matrix PDH + TCA Cycle Metabolon (Real PDBs: 1NI4 PDH E1 + 1CTS Citrate Synthase + 1MLD Malate DH!)
+    p_pdh = parse_mmcif_heavy_atoms(fetch_rcsb_cif("1NI4"), pdb_id="1NI4")
+    m_pdh = np.isin(p_pdh["chains"], ["A", "B"])
+    xyz_pdh = p_pdh["xyz"][m_pdh].astype(np.float64)
+    xyz_pdh -= xyz_pdh.mean(axis=0)
+    xyz_pdh_s, rad_pdh_s, chg_pdh_s = _surface_subsample(xyz_pdh, p_pdh["radii"][m_pdh], p_pdh["charges"][m_pdh], target_n=950, seed=111)
+    pdh_site = np.array([-345.0, -110.0, 12.0], dtype=np.float64)
+
+    p_cs = parse_mmcif_heavy_atoms(fetch_rcsb_cif("1CTS"), pdb_id="1CTS")
+    xyz_cs = p_cs["xyz"].astype(np.float64)
+    xyz_cs -= xyz_cs.mean(axis=0)
+    xyz_cs_s, rad_cs_s, chg_cs_s = _surface_subsample(xyz_cs, p_cs["radii"], p_cs["charges"], target_n=900, seed=112)
+    cs_site = np.array([-265.0, -182.0, 16.0], dtype=np.float64)
+
+    p_mdh = parse_mmcif_heavy_atoms(fetch_rcsb_cif("1MLD"), pdb_id="1MLD")
+    m_mdh = np.isin(p_mdh["chains"], ["A", "B"])
+    xyz_mdh = p_mdh["xyz"][m_mdh].astype(np.float64)
+    xyz_mdh -= xyz_mdh.mean(axis=0)
+    xyz_mdh_s, rad_mdh_s, chg_mdh_s = _surface_subsample(xyz_mdh, p_mdh["radii"][m_mdh], p_mdh["charges"][m_mdh], target_n=950, seed=113)
+    mdh_site = np.array([-32.0, -162.0, 10.0], dtype=np.float64)
+
+    tca_xyz = np.vstack([xyz_pdh_s + pdh_site, xyz_cs_s + cs_site, xyz_mdh_s + mdh_site])
+    tca_rad = np.concatenate([rad_pdh_s, rad_cs_s, rad_mdh_s])
+    tca_chg = np.concatenate([chg_pdh_s, chg_cs_s, chg_mdh_s])
+    tca_flg = np.concatenate([
+        np.full(len(xyz_pdh_s), float(FLAG_SHELL | FLAG_POCKET), dtype=np.float32),   # PDH tint
+        np.full(len(xyz_cs_s), float(FLAG_SHELL), dtype=np.float32),                  # CS tint
+        np.full(len(xyz_mdh_s), float(FLAG_SHELL | FLAG_REACTIVE), dtype=np.float32), # MDH tint
+    ])
+
+    # 7. IMM Cardiolipin Bilayer + MPC Pyruvate Carrier + ANT Translocase
+    mpc_pos = (-354.0, 12.0)
+    ant_pos = (392.0, 14.0)
+    imm_xyz, imm_rad, imm_chg, imm_flg = _build_imm_bilayer(
+        [c1_world, c2_world, c3_world, c4_world, f5_st_world, f5_rt_world],
+        x_half=415.0,
         z_half=96.0,
+        mpc_pos=mpc_pos,
         ant_pos=ant_pos,
     )
 
+    # 8. OMM Outer Mitochondrial Membrane + 3x Real Human VDAC1 19-stranded beta-barrels (PDB 2JK4)
+    p_v = parse_mmcif_heavy_atoms(fetch_rcsb_cif("2JK4"), pdb_id="2JK4")
+    xyz_v = p_v["xyz"].astype(np.float64)
+    xyz_v -= xyz_v.mean(axis=0)
+    # Orient hollow beta-barrel pore axis (PC2 of SVD) strictly upright along +Y!
+    _, _, vt_v = np.linalg.svd(xyz_v, full_matrices=False)
+    R_v = _orthonormal_frame(vt_v[0], vt_v[2])
+    xyz_v_rot = xyz_v @ R_v.T
+    xyz_v_s, rad_v_s, chg_v_s = _surface_subsample(xyz_v_rot, p_v["radii"], p_v["charges"], target_n=620, seed=120)
+
+    y_omm = 118.0
+    vdac_centers = [(-354.0, 12.0), (26.0, 0.0), (392.0, 14.0)]
+    omm_xyz, omm_rad, omm_chg, omm_flg = _build_omm_and_vdac(
+        xyz_v_s.astype(np.float32),
+        rad_v_s.astype(np.float32),
+        chg_v_s.astype(np.float32),
+        vdac_centers_xz=vdac_centers,
+        y_omm=y_omm,
+        x_half=418.0,
+        z_half=96.0,
+    )
+
     domain_specs = [
-        ("Complex_I", xyz1_s, rad1_s, chg1_s, c1_origin),
-        ("Complex_III", xyz3_s, rad3_s, chg3_s, c3_origin),
-        ("Complex_IV", xyz4_s, rad4_s, chg4_s, c4_origin),
-        ("F0F1_Stator", xyz5_st, rad5_st, chg5_st, f5_origin),
-        ("F0F1_Rotor", xyz5_rt, rad5_rt, chg5_rt, f5_origin),
-        ("IMM_Bilayer", imm_xyz, imm_rad, imm_chg, np.zeros(3, dtype=np.float64)),
+        ("Complex_I", xyz1_s, rad1_s, chg1_s, np.full(len(xyz1_s), FLAG_SHELL, dtype=np.float32), c1_origin),
+        ("Complex_II", xyz2_s, rad2_s, chg2_s, np.full(len(xyz2_s), FLAG_SHELL, dtype=np.float32), c2_origin),
+        ("Complex_III", xyz3_s, rad3_s, chg3_s, np.full(len(xyz3_s), FLAG_SHELL, dtype=np.float32), c3_origin),
+        ("Complex_IV", xyz4_s, rad4_s, chg4_s, np.full(len(xyz4_s), FLAG_SHELL, dtype=np.float32), c4_origin),
+        ("F0F1_Stator", xyz5_st, rad5_st, chg5_st, np.full(len(xyz5_st), FLAG_SHELL, dtype=np.float32), f5_origin),
+        ("F0F1_Rotor", xyz5_rt, rad5_rt, chg5_rt, np.full(len(xyz5_rt), FLAG_SHELL | FLAG_POCKET, dtype=np.float32), f5_origin),
+        ("TCA_Metabolon", tca_xyz, tca_rad, tca_chg, tca_flg, np.zeros(3, dtype=np.float64)),
+        ("IMM_Bilayer", imm_xyz, imm_rad, imm_chg, imm_flg, np.zeros(3, dtype=np.float64)),
+        ("OMM_VDAC1", omm_xyz, omm_rad, omm_chg, omm_flg, np.zeros(3, dtype=np.float64)),
     ]
 
-    total_src = int(m1.sum() + len(xyz3) + m4.sum() + len(xyz5))
+    total_src = int(
+        m1.sum() + len(xyz2) + len(xyz3) + m4.sum() + len(xyz5)
+        + m_pdh.sum() + len(xyz_cs) + m_mdh.sum() + 3 * len(xyz_v)
+    )
     prov = Provenance(
-        source_id="4HEA + 1NTZ + 1OCC + 5ARA",
-        method="X-Ray & Cryo-EM (2.6–3.3 Å)",
-        resolution_a=2.8,
-        title="Mitochondrial Crista OXPHOS Super-Assembly (CI + CIII + CIV + F0F1 ATP Synthase)",
+        source_id="4HEA+1ZOY+1NTZ+1OCC+5ARA+1NI4+1CTS+1MLD+2JK4",
+        method="X-Ray & Cryo-EM (2.0–3.3 Å)",
+        resolution_a=2.7,
+        title="Full Causal Double-Membrane Mitochondrion (OMM/VDAC1 + IMM/MPC/ANT + PDH/TCA + ETC CI–CV)",
         atom_count=total_src,
     )
 
     domains: list[SphereSpecies] = []
     npz_dict: dict[str, np.ndarray] = {}
     dom_meta: list[dict[str, Any]] = []
-    for idx, (name, lxyz, lrad, lchg, orig) in enumerate(domain_specs):
+    for idx, (name, lxyz, lrad, lchg, lflg, orig) in enumerate(domain_specs):
         lxyz32 = np.ascontiguousarray(lxyz, dtype=np.float32)
         lrad32 = np.ascontiguousarray(lrad, dtype=np.float32)
         lchg32 = np.ascontiguousarray(lchg, dtype=np.float32)
-        lflg32 = np.full(len(lxyz32), FLAG_SHELL, dtype=np.float32)
-        if name == "F0F1_Rotor":
-            lflg32[:] = FLAG_SHELL | FLAG_POCKET
+        lflg32 = np.ascontiguousarray(lflg, dtype=np.float32)
         pr = np.column_stack([lxyz32, lrad32])
         props = np.column_stack([lchg32, np.ones(len(lxyz32), dtype=np.float32), lflg32])
         domains.append(
@@ -388,6 +605,9 @@ def load_mitochondrial_crista(force_rebuild: bool = False) -> MitochondrialCrist
         "c1_q_site": c1_q_site.round(2).tolist(),
         "c1_pump_mat": [round(float(c1_origin[0] - 28.0), 2), -24.0, round(float(c1_origin[2]), 2)],
         "c1_pump_ims": [round(float(c1_origin[0] - 28.0), 2), 24.0, round(float(c1_origin[2]), 2)],
+        "c2_origin": c2_origin.round(2).tolist(),
+        "c2_succ_site": c2_succ_site.round(2).tolist(),
+        "c2_q_site": c2_q_site.round(2).tolist(),
         "c3_origin": c3_origin.round(2).tolist(),
         "c3_q_site": c3_q_site.round(2).tolist(),
         "c3_cytc_site": c3_cytc_site.round(2).tolist(),
@@ -402,9 +622,20 @@ def load_mitochondrial_crista(force_rebuild: bool = False) -> MitochondrialCrist
         "f0_ims_in": [round(float(f5_origin[0] - 18.0), 2), 24.0, round(float(f5_origin[2]), 2)],
         "f0_mat_out": [round(float(f5_origin[0] - 18.0), 2), -24.0, round(float(f5_origin[2]), 2)],
         "f1_cat_sites": f1_cat_sites,
+        "mpc_pore": [round(float(mpc_pos[0]), 2), 0.0, round(float(mpc_pos[1]), 2)],
         "ant_pore": [round(float(ant_pos[0]), 2), 0.0, round(float(ant_pos[1]), 2)],
+        "pdh_site": pdh_site.round(2).tolist(),
+        "cs_site": cs_site.round(2).tolist(),
+        "idh_site": [-148.0, -184.0, 18.0],
+        "mdh_site": mdh_site.round(2).tolist(),
+        "vdac_left": [round(float(vdac_centers[0][0]), 2), y_omm, round(float(vdac_centers[0][1]), 2)],
+        "vdac_mid": [round(float(vdac_centers[1][0]), 2), y_omm, round(float(vdac_centers[1][1]), 2)],
+        "vdac_right": [round(float(vdac_centers[2][0]), 2), y_omm, round(float(vdac_centers[2][1]), 2)],
         "membrane_y_ims": 19.0,
         "membrane_y_mat": -19.0,
+        "omm_y": y_omm,
+        "omm_y_ims": y_omm - 18.0,
+        "omm_y_cyto": y_omm + 18.0,
     }
 
     np.savez_compressed(cache_npz, **npz_dict)
@@ -428,85 +659,123 @@ def load_mitochondrial_crista(force_rebuild: bool = False) -> MitochondrialCrist
     return MitochondrialCrista(provenance=prov, domains=domains, landmarks=landmarks, total_source_atoms=total_src)
 
 
-def simulate_mitochondria_steady_state(preset: str = "normal", duration_s: float = 20.0, dt: float = 0.02) -> dict[str, Any]:
-    """Run quantitative coupled Mitchell chemiosmotic + redox physics for a mitochondrial crista.
+def simulate_mitochondria_steady_state(preset: str = "normal", duration_s: float = 25.0, dt: float = 0.02) -> dict[str, Any]:
+    """Run quantitative coupled OMM/VDAC + IMM/MPC + Matrix PDH/TCA + ETC (CI-CIV) + F0F1 kinetics.
 
-    Couples:
-      1. Complex I  (NADH + Q + 5 H+_mat -> NAD+ + QH2 + 4 H+_ims)
-      2. Complex III (QH2 + 2 CytC_ox + 2 H+_mat -> Q + 2 CytC_red + 4 H+_ims)
-      3. Complex IV (2 CytC_red + 0.5 O2 + 4 H+_mat -> 2 CytC_ox + H2O + 2 H+_ims)
-      4. F0F1 ATP Synthase (c8-ring + gamma shaft: 8/3 H+ per ATP; REVERSIBLE if PMF collapses!)
-      5. Membrane proton leak (physiological basal leak + FCCP uncoupler short-circuit)
-      6. Cellular ATP workload / ANT export (converts matrix ATP -> ADP + Pi)
+    Strictly causal chain with ZERO magic pool regeneration:
+      1. VDAC1 (OMM) imports Cytosolic Pyruvate & ADP -> IMS and exports IMS ATP -> Cytosol
+      2. MPC (IMM H+/Pyruvate symporter) imports IMS Pyruvate + 1 H+ -> Matrix Pyruvate (driven by ΔpH!)
+      3. PDH (1NI4) oxidizes Matrix Pyruvate + NAD+ -> Acetyl-CoA + NADH + CO2
+      4. TCA Cycle (1CTS -> IDH/KGDH -> CII 1ZOY -> 1MLD) cycles OAA + Acetyl-CoA -> 3 NADH + 1 Succinate/QH2
+      5. Complex I (4HEA) oxidizes NADH -> QH2 + 4 H+_ims; Complex II (1ZOY) oxidizes Succinate -> QH2 (0 H+!)
+      6. Complex III (1NTZ) + Complex IV (1OCC) pump 4 + 2 H+ -> PMF
+      7. F0F1 ATP Synthase (5ARA) + ANT synthesize & export ATP (reverses to ATPase if PMF collapses!)
     """
     cfg = MITO_PERTURBATIONS.get(preset, MITO_PERTURBATIONS["normal"])
 
-    # State variables (normalized pools & real electrochemistry)
-    nadh_frac = 0.72          # NADH / (NADH + NAD+)
-    qh2_frac = 0.35           # QH2 / (Q + QH2)
-    cytc_red = 0.25           # Cyt c (Fe2+) / total Cyt c
-    atp_frac = 0.65           # Matrix ATP / (ATP + ADP)
-    delta_psi = 155.0         # Membrane potential (mV, positive IMS)
-    delta_ph = 0.65           # pH_matrix - pH_IMS (pH units; 1 unit = 61.5 mV at 37 C)
+    # Conserved compartment pools (normalized 0..1)
+    pyr_ims = 0.65
+    pyr_mat = 0.55
+    accoa = 0.45
+    succ_frac = 0.42   # Succinate / total C4 TCA carbon (Succinate + OAA/Malate/Citrate)
+    nadh_frac = 0.68   # NADH / (NADH + NAD+)
+    qh2_frac = 0.35    # QH2 / (Q + QH2)
+    cytc_red = 0.25    # Cyt c (Fe2+) / total Cyt c
+    atp_mat = 0.60     # Matrix ATP / (ATP + ADP)
+    atp_ims = 0.35     # IMS ATP / (ATP + ADP) — backs up if VDAC1 closes!
+    delta_psi = 155.0
+    delta_ph = 0.65
 
     c1_act = 1.0 - float(cfg["c1_block"])
+    c2_act = 1.0 - float(cfg["c2_block"])
     c4_act = (1.0 - float(cfg["c4_block"])) * float(cfg["o2_supply"])
     f0_act = 1.0 - float(cfg["f0_block"])
+    mpc_act = 1.0 - float(cfg["mpc_block"])
+    vdac_act = 1.0 - float(cfg["vdac_block"])
     g_leak = 0.012 + 0.32 * float(cfg["fccp_leak"])
     demand = float(cfg["atp_demand"])
 
-    v_c1 = v_c3 = v_c4 = v_atp = v_leak = pmf = 0.0
+    v_mpc = v_pdh = v_tca = v_c1 = v_c2 = v_c3 = v_c4 = v_atp = v_ant = v_leak = pmf = 0.0
     n_steps = int(round(duration_s / dt))
     for _ in range(n_steps):
-        pmf = delta_psi + 61.5 * delta_ph  # Mitchell proton-motive force (mV)
+        pmf = delta_psi + 61.5 * delta_ph
 
-        # Real thermodynamic back-pressure (respiratory control: ETC stalls as PMF approaches ~228 mV!)
+        # Respiratory back-pressure on proton-pumping complexes (CI, CIII, CIV)
         bp_etc = max(0.0, min(1.35, 1.0 / (1.0 + np.exp((pmf - 208.0) / 8.5))))
 
-        # Coupled redox fluxes (strictly dependent on BOTH upstream donor AND downstream acceptor!)
-        v_c1 = 18.0 * c1_act * nadh_frac * (1.0 - qh2_frac) * (0.20 + 0.80 * bp_etc)
+        # 1. VDAC1 OMM transport: brings Cytosolic Pyruvate in (target 0.78) and clears IMS ATP (driven by demand)
+        v_vdac_pyr = 16.0 * vdac_act * (0.78 - pyr_ims)
+        v_vdac_atp = 20.0 * vdac_act * demand * atp_ims
+
+        # 2. MPC IMM H+/Pyruvate symporter (driven by IMS pyruvate + delta_ph!)
+        dpH_drive = max(0.15, min(1.6, delta_ph / 0.55))
+        v_mpc = 18.0 * mpc_act * pyr_ims * (1.0 - pyr_mat) * dpH_drive
+
+        # 3. PDH (1NI4): Pyruvate + NAD+ -> Acetyl-CoA + NADH
+        nad_avail = max(0.02, 1.0 - nadh_frac)
+        v_pdh = 18.0 * pyr_mat * nad_avail * (1.0 - accoa)
+
+        # 4. TCA upstream (Citrate Synthase 1CTS -> IDH -> alpha-KGDH): Acetyl-CoA + OAA + 2 NAD+ -> Succinate + 2 NADH
+        oaa_avail = max(0.02, 1.0 - succ_frac)
+        v_tca = 19.0 * accoa * oaa_avail * nad_avail
+
+        # 5. Complex II (1ZOY, SDH): Succinate + Q -> Fumarate/OAA (+1 NADH at MDH 1MLD) + QH2 (0 H+ pumped -> no back-pressure!)
+        v_c2 = 22.0 * c2_act * succ_frac * (1.0 - qh2_frac)
+
+        # 6. Complex I (4HEA), Complex III (1NTZ), Complex IV (1OCC)
+        v_c1 = 17.0 * c1_act * nadh_frac * (1.0 - qh2_frac) * (0.20 + 0.80 * bp_etc)
         v_c3 = 28.0 * qh2_frac * (1.0 - cytc_red) * (0.15 + 0.85 * bp_etc)
         v_c4 = 32.0 * c4_act * cytc_red * (0.15 + 0.85 * bp_etc)
 
-        # Reversible F0F1 ATP Synthase torque (c8-ring + ANT = ~3.67 H+ per exported ATP; equilibrium ~158 mV)
-        # Positive = ATP synthesis (forward spin); Negative = ATPase reversal pumping H+ back to IMS!
-        pmf_eq = 148.0 + 28.0 * np.log(max(0.05, atp_frac) / max(0.05, 1.0 - atp_frac))
+        # 7. F0F1 ATP Synthase (5ARA, reversible!) + ANT exchange (Matrix ATP <-> IMS ADP)
+        pmf_eq = 144.0 + 24.0 * np.log(max(0.05, atp_mat) / max(0.05, 1.0 - atp_mat))
         drive_f0 = pmf - pmf_eq
         if drive_f0 >= 0.0:
-            v_atp = 24.0 * f0_act * (1.0 - atp_frac) * np.tanh(drive_f0 / 32.0)
+            v_atp = 28.0 * f0_act * (1.0 - atp_mat) * np.tanh(drive_f0 / 28.0)
         else:
-            # ATPase reversal under severe PMF collapse (e.g., Cyanide / Anoxia)!
-            v_atp = 14.0 * f0_act * atp_frac * np.tanh(drive_f0 / 32.0)
+            v_atp = 14.0 * f0_act * atp_mat * np.tanh(drive_f0 / 28.0)
+
+        # Electrogenic ANT exchange: Matrix ATP4- <-> IMS ADP3- (stalls if IMS ADP is depleted because VDAC1 closed!)
+        v_ant = 24.0 * atp_mat * (1.0 - atp_ims) * max(0.15, min(1.5, delta_psi / 130.0))
 
         v_leak = g_leak * pmf * 2.2
-        v_work = 9.5 * demand * atp_frac
 
-        # Exact stoichiometric differential updates
-        # Electrons: CI adds 2e to Q; CIII moves 2e from QH2 -> 2 Cyt c; CIV moves 2e from 2 Cyt c -> 0.5 O2
-        dqh2 = (v_c1 - v_c3) * 0.055
+        # Stoichiometric ODE updates
+        dpyr_ims = (v_vdac_pyr - v_mpc) * 0.06
+        dpyr_mat = (v_mpc - v_pdh) * 0.07
+        daccoa = (v_pdh - v_tca) * 0.08
+        # Succinate rises from upstream TCA (v_tca) and clears via Complex II (v_c2)!
+        dsucc = (v_tca - v_c2) * 0.08
+        # NADH ONLY comes from PDH (1) + TCA (2) + MDH after CII (1) — ZERO magic regeneration!
+        dnadh = (0.45 * v_pdh + 0.90 * v_tca + 0.45 * v_c2 - v_c1) * 0.045
+        # Ubiquinol QH2 fed by BOTH Complex I AND Complex II (enabling real Succinate bypass under Rotenone!)
+        dqh2 = (v_c1 + 0.85 * v_c2 - v_c3) * 0.055
         dcytc = (v_c3 - v_c4) * 0.075
-        # TCA cycle replenishes NADH in Matrix (slowed if NADH saturates)
-        dnadh = (10.5 * (1.0 - nadh_frac) - v_c1) * 0.035
-        datp = (v_atp - v_work) * 0.045
+        datp_mat = (v_atp - v_ant) * 0.05
+        datp_ims = (v_ant - v_vdac_atp) * 0.06
 
-        # Net proton flux across Inner Mitochondrial Membrane (10 H+ per NADH: 4 CI + 4 CIII + 2 CIV)
+        # Net proton flux across IMM (CI pumps 4, CII pumps 0, CIII pumps 4, CIV pumps 2; MPC consumes 0.5 H+ symport)
         j_h_pump = 4.0 * v_c1 + 4.0 * v_c3 + 2.0 * v_c4
-        j_h_return = 3.67 * v_atp + v_leak
+        j_h_return = 2.67 * v_atp + 1.0 * v_ant + 0.35 * v_mpc + v_leak
         j_h_net = j_h_pump - j_h_return
 
-        # Membrane capacitance charges Δψ rapidly; Matrix/IMS buffer sets ΔpH smoothly
         d_psi = j_h_net * 0.55 - (delta_psi - 18.0) * 0.015 * float(cfg["fccp_leak"])
         d_ph = j_h_net * 0.0022 - (delta_ph - 0.15) * 0.18 * (0.08 + float(cfg["fccp_leak"]))
 
+        pyr_ims = float(np.clip(pyr_ims + dpyr_ims * dt, 0.01, 0.995))
+        pyr_mat = float(np.clip(pyr_mat + dpyr_mat * dt, 0.005, 0.995))
+        accoa = float(np.clip(accoa + daccoa * dt, 0.005, 0.995))
+        succ_frac = float(np.clip(succ_frac + dsucc * dt, 0.01, 0.995))
+        nadh_frac = float(np.clip(nadh_frac + dnadh * dt, 0.01, 0.995))
         qh2_frac = float(np.clip(qh2_frac + dqh2 * dt, 0.01, 0.995))
         cytc_red = float(np.clip(cytc_red + dcytc * dt, 0.01, 0.995))
-        nadh_frac = float(np.clip(nadh_frac + dnadh * dt, 0.05, 0.99))
-        atp_frac = float(np.clip(atp_frac + datp * dt, 0.02, 0.985))
+        atp_mat = float(np.clip(atp_mat + datp_mat * dt, 0.02, 0.985))
+        atp_ims = float(np.clip(atp_ims + datp_ims * dt, 0.02, 0.985))
         delta_psi = float(np.clip(delta_psi + d_psi * dt, 5.0, 225.0))
         delta_ph = float(np.clip(delta_ph + d_ph * dt, 0.02, 1.35))
 
     pmf = delta_psi + 61.5 * delta_ph
-    o2_flux = 0.5 * v_c4  # mol O2 / s (arbitrary unit scaled to single supercomplex)
+    o2_flux = 0.5 * v_c4
     po_ratio = (v_atp / max(1e-4, 2.0 * o2_flux)) if (v_atp > 0 and o2_flux > 0.1) else 0.0
     return {
         "preset": preset,
@@ -515,14 +784,21 @@ def simulate_mitochondria_steady_state(preset: str = "normal", duration_s: float
         "pmf_mv": round(pmf, 1),
         "delta_psi_mv": round(delta_psi, 1),
         "delta_ph": round(delta_ph, 2),
+        "pyr_mat_pct": round(pyr_mat * 100.0, 1),
+        "succ_pct": round(succ_frac * 100.0, 1),
         "qh2_pct": round(qh2_frac * 100.0, 1),
         "cytc_red_pct": round(cytc_red * 100.0, 1),
         "nadh_pct": round(nadh_frac * 100.0, 1),
-        "atp_pct": round(atp_frac * 100.0, 1),
+        "atp_pct": round(atp_mat * 100.0, 1),
+        "atp_ims_pct": round(atp_ims * 100.0, 1),
+        "v_mpc": round(v_mpc, 2),
+        "v_tca": round(v_tca, 2),
         "v_c1": round(v_c1, 2),
+        "v_c2": round(v_c2, 2),
         "v_c3": round(v_c3, 2),
         "v_c4": round(v_c4, 2),
         "v_atp": round(v_atp, 2),
+        "v_ant": round(v_ant, 2),
         "v_leak": round(v_leak, 2),
         "po_ratio": round(po_ratio, 2),
     }
