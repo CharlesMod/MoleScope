@@ -51,6 +51,21 @@ MITO_PERTURBATIONS: dict[str, dict[str, Any]] = {
         "c2_block": 0.0,
         "c4_block": 0.0,
         "f0_block": 0.0,
+        "pdh_block": 0.0,
+        "mpc_block": 0.0,
+        "vdac_block": 0.0,
+        "fccp_leak": 0.0,
+        "o2_supply": 1.0,
+        "atp_demand": 1.0,
+    },
+    "pdh_block": {
+        "label": "+ Arsenite (Blocks PDH)",
+        "desc": "Blocks PDH (1NI4) lipoamide -> Matrix Pyruvate piles up, Acetyl-CoA hits 0 -> TCA stalls at OAA -> NADH, QH2, Cyt c, PMF & F0F1 collapse!",
+        "c1_block": 0.0,
+        "c2_block": 0.0,
+        "c4_block": 0.0,
+        "f0_block": 0.0,
+        "pdh_block": 0.99,
         "mpc_block": 0.0,
         "vdac_block": 0.0,
         "fccp_leak": 0.0,
@@ -690,6 +705,7 @@ def simulate_mitochondria_steady_state(preset: str = "normal", duration_s: float
     c2_act = 1.0 - float(cfg["c2_block"])
     c4_act = (1.0 - float(cfg["c4_block"])) * float(cfg["o2_supply"])
     f0_act = 1.0 - float(cfg["f0_block"])
+    pdh_act = 1.0 - float(cfg.get("pdh_block", 0.0))
     mpc_act = 1.0 - float(cfg["mpc_block"])
     vdac_act = 1.0 - float(cfg["vdac_block"])
     g_leak = 0.012 + 0.32 * float(cfg["fccp_leak"])
@@ -711,9 +727,9 @@ def simulate_mitochondria_steady_state(preset: str = "normal", duration_s: float
         dpH_drive = max(0.15, min(1.6, delta_ph / 0.55))
         v_mpc = 18.0 * mpc_act * pyr_ims * (1.0 - pyr_mat) * dpH_drive
 
-        # 3. PDH (1NI4): Pyruvate + NAD+ -> Acetyl-CoA + NADH
+        # 3. PDH (1NI4): Pyruvate + NAD+ -> Acetyl-CoA + NADH (ONLY single gate blocked by Arsenite/CPI-613!)
         nad_avail = max(0.02, 1.0 - nadh_frac)
-        v_pdh = 18.0 * pyr_mat * nad_avail * (1.0 - accoa)
+        v_pdh = 18.0 * pdh_act * pyr_mat * nad_avail * (1.0 - accoa)
 
         # 4. TCA upstream (Citrate Synthase 1CTS -> IDH -> alpha-KGDH): Acetyl-CoA + OAA + 2 NAD+ -> Succinate + 2 NADH
         oaa_avail = max(0.02, 1.0 - succ_frac)

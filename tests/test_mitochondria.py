@@ -114,4 +114,13 @@ def test_mitochondrial_oxphos_causal_failure_modes():
     assert anox["v_c4"] == 0.0
     assert anox["cytc_red_pct"] > 95.0
     assert anox["qh2_pct"] > 95.0
-    assert len(MITO_PERTURBATIONS) == 10
+
+    # 11. PDH Block (Arsenite / CPI-613): Matrix Pyruvate piles up >90%, TCA/NADH/QH2/Cyt c/PMF/ATP collapse!
+    pdh = simulate_mitochondria_steady_state("pdh_block")
+    assert pdh["pyr_mat_pct"] > 90.0
+    assert pdh["succ_pct"] < 5.0
+    assert pdh["nadh_pct"] < 10.0
+    assert pdh["qh2_pct"] < 10.0
+    assert pdh["pmf_mv"] < 120.0
+    assert pdh["atp_pct"] < 20.0
+    assert len(MITO_PERTURBATIONS) == 11

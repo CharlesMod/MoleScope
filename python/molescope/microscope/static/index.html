@@ -420,6 +420,7 @@
     <div class="pill-grid">
       <button class="chip active" data-mito="normal" style="grid-column: span 2;">State 3 Active (WT)</button>
       <button class="chip" data-mito="state4">State 4 (Low ADP)</button>
+      <button class="chip" data-mito="pdh_block">+ Arsenite (PDH)</button>
       <button class="chip" data-mito="malonate">+ Malonate (CII/TCA)</button>
       <button class="chip" data-mito="uk5099">+ UK5099 (MPC)</button>
       <button class="chip" data-mito="vdac_closed">VDAC1 Closed (OMM)</button>
@@ -427,7 +428,7 @@
       <button class="chip" data-mito="rotenone">+ Rotenone (CI)</button>
       <button class="chip" data-mito="oligomycin">+ Oligomycin (F0)</button>
       <button class="chip" data-mito="fccp">+ FCCP Uncoupler</button>
-      <button class="chip" data-mito="anoxia" style="grid-column: span 2;">Anoxia (0% O2 Starved)</button>
+      <button class="chip" data-mito="anoxia">Anoxia (0% O2)</button>
     </div>
     <div style="font-size:10.5px;color:#94a3b8;line-height:1.35;" id="mt-desc">Cytosol Pyruvate/ADP -> VDAC1 -> MPC/ANT -> PDH &amp; TCA -> CI/CII -> CIII -> CIV -> PMF -> F0F1 ATP!</div>
     <button class="chip" id="btn-mt-reset">Reset Organelle Pools</button>
@@ -1396,7 +1397,8 @@ function createMitoCristaSim(mitoMeta) {
   const buf = new Float32Array(MAX_SPHERES * 6);
 
   const PRESETS = {
-    normal:      { badge: "STATE 3 OXPHOS", c1Block: 0.0, c2Block: 0.0, c4Block: 0.0, f0Block: 0.0, mpcBlock: 0.0, vdacBlock: 0.0, fccp: 0.0, o2: 1.0, demand: 1.0, desc: "Cytosol Pyruvate/ADP -> VDAC1 -> MPC/ANT -> PDH & TCA -> CI/CII -> CIII -> CIV -> PMF -> F0F1 ATP!" },
+    normal:      { badge: "STATE 3 OXPHOS", c1Block: 0.0, c2Block: 0.0, c4Block: 0.0, f0Block: 0.0, pdhBlock: 0.0, mpcBlock: 0.0, vdacBlock: 0.0, fccp: 0.0, o2: 1.0, demand: 1.0, desc: "Cytosol Pyruvate/ADP -> VDAC1 -> MPC/ANT -> PDH & TCA -> CI/CII -> CIII -> CIV -> PMF -> F0F1 ATP!" },
+    pdh_block:   { badge: "ARSENITE (PDH BLOCK)", c1Block: 0.0, c2Block: 0.0, c4Block: 0.0, f0Block: 0.0, pdhBlock: 1.0, mpcBlock: 0.0, vdacBlock: 0.0, fccp: 0.0, o2: 1.0, demand: 1.0, desc: "Arsenite locks PDH (1NI4) lipoamide -> Matrix Pyruvate piles up, Acetyl-CoA hits 0 -> TCA stalls at OAA -> NADH, QH2, Cyt c, PMF & F0F1 collapse!" },
     state4:      { badge: "STATE 4 RESTING", c1Block: 0.0, c2Block: 0.0, c4Block: 0.0, f0Block: 0.0, mpcBlock: 0.0, vdacBlock: 0.0, fccp: 0.0, o2: 1.0, demand: 0.06, desc: "Low cytosolic ATP demand -> ADP depletes -> F0F1 slows -> PMF hyperpolarizes -> back-pressure throttles ETC!" },
     malonate:    { badge: "MALONATE (CII/TCA)", c1Block: 0.0, c2Block: 1.0, c4Block: 0.0, f0Block: 0.0, mpcBlock: 0.0, vdacBlock: 0.0, fccp: 0.0, o2: 1.0, demand: 1.0, desc: "Malonate plugs Complex II (1ZOY) -> Succinate piles up -> TCA ring deadlocks -> NADH & FADH2->QH2 crash!" },
     uk5099:      { badge: "UK5099 (MPC BLOCK)", c1Block: 0.0, c2Block: 0.0, c4Block: 0.0, f0Block: 0.0, mpcBlock: 1.0, vdacBlock: 0.0, fccp: 0.0, o2: 1.0, demand: 1.0, desc: "UK5099 locks IMM Pyruvate Carrier -> Pyruvate traps in IMS -> PDH & TCA starve -> NADH & PMF collapse!" },
@@ -1647,7 +1649,7 @@ function createMitoCristaSim(mitoMeta) {
           }
         } else if (py.stage === "mat_pyr") {
           driftBox(py, -405, -240, -165, -26, -75, 75, h, 62.0, lm.pdh_site, 88.0);
-          if (py.cd <= 0) {
+          if (py.cd <= 0 && !(cfg.pdhBlock > 0.5)) {
             const dP = Math.hypot(py.pos[0] - lm.pdh_site[0], py.pos[1] - lm.pdh_site[1], py.pos[2] - lm.pdh_site[2]);
             if (dP < 42.0) {
               // PDH (PDB 1NI4) requires a physical Matrix NAD+ to oxidize Pyruvate -> Acetyl-CoA + NADH + CO2!
@@ -2014,6 +2016,7 @@ function createMitoCristaSim(mitoMeta) {
     if (presetKey === "oligomycin") stageNote = "Oligomycin locks F0 c8-ring -> PMF hyperpolarizes -> back-pressure stalls CI/CIII/CIV!";
     else if (presetKey === "fccp") stageNote = "FCCP leaks H+ across IMM -> PMF collapses -> TCA & ETC burn fuel as heat, F0F1 stalled!";
     else if (presetKey === "malonate") stageNote = `Malonate plugs Complex II (1ZOY) -> Succinate backing up (${succPct}%) -> TCA cycle jammed!`;
+    else if (presetKey === "pdh_block") stageNote = `Arsenite locks PDH (1NI4) -> Pyruvate piling up (${pyrMatCnt}), AcCoA starved -> TCA stalling at OAA -> NADH ${nadhPct}% -> PMF ${Math.round(pmf)} mV!`;
     else if (presetKey === "uk5099") stageNote = `UK5099 locks IMM MPC -> Pyruvate trapped in IMS (Matrix Pyr=${pyrMatCnt}) -> PDH & TCA starving!`;
     else if (presetKey === "vdac_closed") stageNote = `VDAC1 OMM closed -> ATP trapped in IMS (${atpImsPct}%), Pyruvate locked outside -> organelle choking!`;
     else if (presetKey === "cyanide") stageNote = rotorOmega < -0.1 ? "KCN jams CIV -> Cyt c & QH2 100% reduced -> F0F1 REVERSING as ATPase!" : "KCN blocks CIV -> Cyt c & QH2 backing up 100% reduced!";
