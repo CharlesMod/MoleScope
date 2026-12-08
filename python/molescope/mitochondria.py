@@ -241,6 +241,25 @@ MITO_PERTURBATIONS: dict[str, dict[str, Any]] = {
         "fccp_leak": 0.0,
         "ca_load": 1.0,
         "csa_block": 1.0,
+        "cap_block": 0.0,
+        "o2_supply": 1.0,
+        "atp_demand": 1.0,
+    },
+    "chloramphenicol": {
+        "label": "+ Chloramphenicol (Blocks 55S)",
+        "desc": "Binds 39S 16S mt-rRNA PTC -> halts 55S Mitoribosome MT-CO1 synthesis while OXPHOS/PMF/F0F1 stay active!",
+        "c1_block": 0.0,
+        "c2_block": 0.0,
+        "c3_block": 0.0,
+        "c4_block": 0.0,
+        "f0_block": 0.0,
+        "pdh_block": 0.0,
+        "mpc_block": 0.0,
+        "vdac_block": 0.0,
+        "fccp_leak": 0.0,
+        "ca_load": 0.0,
+        "csa_block": 0.0,
+        "cap_block": 0.99,
         "o2_supply": 1.0,
         "atp_demand": 1.0,
     },
@@ -303,14 +322,16 @@ def _orthonormal_frame(x_hint: np.ndarray, y_up: np.ndarray) -> np.ndarray:
 
 def _build_imm_bilayer(
     complex_pts: list[np.ndarray],
-    x_half: float = 415.0,
+    x_min: float = -416.0,
+    x_max: float = 685.0,
     z_half: float = 96.0,
     mpc_pos: tuple[float, float] = (-354.0, 12.0),
     ant_pos: tuple[float, float] = (392.0, 14.0),
     mcu_pos: tuple[float, float] = (128.0, 56.0),
+    oxa1l_pos: tuple[float, float] = (555.0, 4.0),
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     """Generate a dual-leaflet cardiolipin IMM bilayer (y = +/-17 A) with clean cutouts for
-    Complexes I-V plus transmembrane MPC (Pyruvate/H+ symporter), MCU (Ca2+ uniporter), and ANT rings.
+    Complexes I-V plus transmembrane MPC, MCU, ANT, and OXA1L (55S Mitoribosome insertase) rings.
     """
     all_emb = np.vstack([p for p in complex_pts if len(p) > 0])
     tm_pts = all_emb[np.abs(all_emb[:, 1]) < 26.0]
@@ -322,18 +343,22 @@ def _build_imm_bilayer(
     chgs: list[float] = []
     flgs: list[float] = []
 
-    step = 8.4
-    xs = np.arange(-x_half, x_half + 0.1, step)
+    x_mid = 0.5 * (x_min + x_max)
+    x_half = 0.5 * (x_max - x_min)
+    step = 8.9
+    xs = np.arange(x_min, x_max + 0.1, step)
     zs = np.arange(-z_half, z_half + 0.1, step)
     for xi in xs:
         for zi in zs:
-            if (xi / (x_half + 8.0)) ** 4 + (zi / (z_half + 8.0)) ** 4 > 1.0:
+            if ((xi - x_mid) / (x_half + 10.0)) ** 4 + (zi / (z_half + 8.0)) ** 4 > 1.0:
                 continue
             if (xi - ant_pos[0]) ** 2 + (zi - ant_pos[1]) ** 2 < 12.5 ** 2:
                 continue
             if (xi - mpc_pos[0]) ** 2 + (zi - mpc_pos[1]) ** 2 < 12.5 ** 2:
                 continue
             if (xi - mcu_pos[0]) ** 2 + (zi - mcu_pos[1]) ** 2 < 11.5 ** 2:
+                continue
+            if (xi - oxa1l_pos[0]) ** 2 + (zi - oxa1l_pos[1]) ** 2 < 14.0 ** 2:
                 continue
             if tree_tm is not None and tree_tm.query([xi, zi])[0] < 7.0:
                 continue
@@ -346,7 +371,7 @@ def _build_imm_bilayer(
                 chgs.append(-0.45)
                 flgs.append(float(FLAG_SHELL))
 
-    # MPC (Mitochondrial Pyruvate Carrier, MPC1/MPC2 heterodimer) — FLAG_POCKET
+    # MPC (Mitochondrial Pyruvate Carrier) — FLAG_POCKET
     for k in range(18):
         ang = (k / 18.0) * 2.0 * np.pi
         for yv in (-16.0, -5.5, 5.5, 16.0):
@@ -355,13 +380,13 @@ def _build_imm_bilayer(
             chgs.append(0.42)
             flgs.append(float(FLAG_SHELL | FLAG_POCKET))
 
-    # MCU (Mitochondrial Ca2+ Uniporter tetrameric pore) — FLAG_POCKET | FLAG_REACTIVE
+    # MCU (Mitochondrial Ca2+ Uniporter) — FLAG_POCKET | FLAG_REACTIVE
     for k in range(16):
         ang = (k / 16.0) * 2.0 * np.pi
         for yv in (-16.0, -5.5, 5.5, 16.0):
             pts.append([mcu_pos[0] + np.cos(ang) * 9.8, yv, mcu_pos[1] + np.sin(ang) * 9.8])
             rads.append(2.55)
-            chgs.append(-0.65)  # Asp/Glu selectivity filter for divalent Ca2+!
+            chgs.append(-0.65)
             flgs.append(float(FLAG_SHELL | FLAG_POCKET | FLAG_REACTIVE))
 
     # ANT (Adenine Nucleotide Translocase) — FLAG_REACTIVE
@@ -372,6 +397,15 @@ def _build_imm_bilayer(
             rads.append(2.65)
             chgs.append(0.38)
             flgs.append(float(FLAG_SHELL | FLAG_REACTIVE))
+
+    # OXA1L Insertase (IMM co-translational membrane protein insertase docked directly above 55S Mitoribosome!)
+    for k in range(20):
+        ang = (k / 20.0) * 2.0 * np.pi
+        for yv in (-18.0, -6.0, 6.0, 16.0):
+            pts.append([oxa1l_pos[0] + np.cos(ang) * 12.2, yv, oxa1l_pos[1] + np.sin(ang) * 12.2])
+            rads.append(2.70)
+            chgs.append(0.45)
+            flgs.append(float(FLAG_SHELL | FLAG_POCKET))
 
     return (
         np.asarray(pts, dtype=np.float32),
@@ -387,7 +421,8 @@ def _build_omm_and_vdac(
     vdac_chg: np.ndarray,
     vdac_centers_xz: list[tuple[float, float]],
     y_omm: float = 118.0,
-    x_half: float = 418.0,
+    x_min: float = -418.0,
+    x_max: float = 688.0,
     z_half: float = 96.0,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     """Generate the Outer Mitochondrial Membrane (OMM) dual-leaflet bilayer at y = y_omm
@@ -399,12 +434,14 @@ def _build_omm_and_vdac(
     flgs: list[float] = []
 
     rng = np.random.default_rng(808)
-    step = 9.2
-    xs = np.arange(-x_half, x_half + 0.1, step)
+    x_mid = 0.5 * (x_min + x_max)
+    x_half = 0.5 * (x_max - x_min)
+    step = 9.8
+    xs = np.arange(x_min, x_max + 0.1, step)
     zs = np.arange(-z_half, z_half + 0.1, step)
     for xi in xs:
         for zi in zs:
-            if (xi / (x_half + 8.0)) ** 4 + (zi / (z_half + 8.0)) ** 4 > 1.0:
+            if ((xi - x_mid) / (x_half + 10.0)) ** 4 + (zi / (z_half + 8.0)) ** 4 > 1.0:
                 continue
             # Carve clean circular pore cutouts for the 3 real VDAC1 beta-barrels (outer radius ~21 A)
             skip = False
@@ -450,8 +487,8 @@ def _build_omm_and_vdac(
 def load_mitochondrial_crista(force_rebuild: bool = False) -> MitochondrialCrista:
     """Load real cryo-EM 9-domain double-membrane mitochondrion (OMM/VDAC1 + IMM/MPC/ANT + PDH/TCA + CI-CV)."""
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
-    cache_npz = CACHE_DIR / "mito_crista_v3.npz"
-    cache_meta = CACHE_DIR / "mito_crista_v3.json"
+    cache_npz = CACHE_DIR / "mito_crista_v4.npz"
+    cache_meta = CACHE_DIR / "mito_crista_v4.json"
 
     import json
 
@@ -605,17 +642,20 @@ def load_mitochondrial_crista(force_rebuild: bool = False) -> MitochondrialCrist
         np.full(len(xyz_mdh_s), float(FLAG_SHELL | FLAG_REACTIVE), dtype=np.float32), # MDH tint
     ])
 
-    # 7. IMM Cardiolipin Bilayer + MPC Pyruvate Carrier + MCU Ca2+ Uniporter + ANT Translocase
+    # 7. IMM Cardiolipin Bilayer + MPC + MCU + ANT + OXA1L Insertase
     mpc_pos = (-354.0, 12.0)
     mcu_pos = (128.0, 56.0)
     ant_pos = (392.0, 14.0)
+    oxa1l_pos = (555.0, 4.0)
     imm_xyz, imm_rad, imm_chg, imm_flg = _build_imm_bilayer(
         [c1_world, c2_world, c3_world, c4_world, f5_st_world, f5_rt_world],
-        x_half=415.0,
+        x_min=-416.0,
+        x_max=685.0,
         z_half=96.0,
         mpc_pos=mpc_pos,
         ant_pos=ant_pos,
         mcu_pos=mcu_pos,
+        oxa1l_pos=oxa1l_pos,
     )
 
     # 8. OMM Outer Mitochondrial Membrane + 3x Real Human VDAC1 19-stranded beta-barrels (PDB 2JK4)
@@ -635,7 +675,8 @@ def load_mitochondrial_crista(force_rebuild: bool = False) -> MitochondrialCrist
         chg_v_s.astype(np.float32),
         vdac_centers_xz=vdac_centers,
         y_omm=y_omm,
-        x_half=418.0,
+        x_min=-418.0,
+        x_max=688.0,
         z_half=96.0,
     )
 
@@ -645,6 +686,46 @@ def load_mitochondrial_crista(force_rebuild: bool = False) -> MitochondrialCrist
     xyz_sod -= xyz_sod.mean(axis=0)
     xyz_sod_s, rad_sod_s, chg_sod_s = _surface_subsample(xyz_sod, p_sod["radii"], p_sod["charges"], target_n=1100, seed=130)
     mnsod_site = np.array([105.0, -162.0, 12.0], dtype=np.float64)
+
+    # 10. Real Cryo-EM Human 55S Mitochondrial Ribosome (PDB 3J9M, 158,384 atoms!) docked to IMM OXA1L + Circular mtDNA Nucleoid!
+    p_mr = parse_mmcif_heavy_atoms(fetch_rcsb_cif("3J9M"), pdb_id="3J9M")
+    xyz_mr, ch_mr = p_mr["xyz"].astype(np.float64), p_mr["chains"]
+    mu_39s = xyz_mr[ch_mr == "A"].mean(axis=0)   # 16S mt-rRNA (39S Large Subunit)
+    mu_28s = xyz_mr[ch_mr == "AA"].mean(axis=0)  # 12S mt-rRNA (28S Small Subunit)
+    R_mr = _orthonormal_frame(np.array([1.0, 0.0, 0.0]), mu_39s - mu_28s)  # +Y points 28S -> 39S (tethered to IMM!)
+    xyz_mr_rot = (xyz_mr - xyz_mr.mean(axis=0)) @ R_mr.T
+    # Subsample 39S (y >= -10) and 28S (y < -10) cleanly so both subunits have distinct cryo-EM silhouette & tint!
+    mask_39 = xyz_mr_rot[:, 1] >= -10.0
+    xyz_39s, rad_39s, chg_39s = _surface_subsample(xyz_mr_rot[mask_39], p_mr["radii"][mask_39], p_mr["charges"][mask_39], target_n=2700, seed=141)
+    xyz_28s, rad_28s, chg_28s = _surface_subsample(xyz_mr_rot[~mask_39], p_mr["radii"][~mask_39], p_mr["charges"][~mask_39], target_n=1800, seed=142)
+
+    mitoribo_origin = np.array([555.0, -172.0, 4.0], dtype=np.float64)
+    # Add compact circular double-stranded mtDNA Nucleoid plasmid ring (r = 44 A) tucked beside 28S SSU!
+    mtdna_rel = np.array([-175.0, -125.0, 18.0], dtype=np.float64)
+    dna_pts, dna_rads, dna_chgs = [], [], []
+    n_bp = 120
+    for k_bp in range(n_bp):
+        th = (k_bp / n_bp) * 2.0 * np.pi
+        tw = th * 14.0  # ~14 helical turns around mini-nucleoid ring
+        r_ring = 44.0
+        for sgn in (1.0, -1.0):
+            rr = r_ring + sgn * 4.8 * np.cos(tw)
+            yy = sgn * 4.8 * np.sin(tw)
+            dna_pts.append([mtdna_rel[0] + rr * np.cos(th), mtdna_rel[1] + yy, mtdna_rel[2] + rr * np.sin(th)])
+            dna_rads.append(2.3)
+            dna_chgs.append(-0.8)
+    dna_pts_arr = np.asarray(dna_pts, dtype=np.float32)
+    dna_rads_arr = np.asarray(dna_rads, dtype=np.float32)
+    dna_chgs_arr = np.asarray(dna_chgs, dtype=np.float32)
+
+    mr_xyz = np.vstack([xyz_39s, xyz_28s, dna_pts_arr])
+    mr_rad = np.concatenate([rad_39s, rad_28s, dna_rads_arr])
+    mr_chg = np.concatenate([chg_39s, chg_28s, dna_chgs_arr])
+    mr_flg = np.concatenate([
+        np.full(len(xyz_39s), float(FLAG_SHELL), dtype=np.float32),                   # 39S Large Subunit
+        np.full(len(xyz_28s), float(FLAG_SHELL | FLAG_POCKET), dtype=np.float32),     # 28S Small Subunit
+        np.full(len(dna_pts_arr), float(FLAG_SHELL | FLAG_REACTIVE), dtype=np.float32),  # Circular mtDNA Nucleoid
+    ])
 
     domain_specs = [
         ("Complex_I", xyz1_s, rad1_s, chg1_s, np.full(len(xyz1_s), FLAG_SHELL, dtype=np.float32), c1_origin),
@@ -657,17 +738,18 @@ def load_mitochondrial_crista(force_rebuild: bool = False) -> MitochondrialCrist
         ("IMM_Bilayer", imm_xyz, imm_rad, imm_chg, imm_flg, np.zeros(3, dtype=np.float64)),
         ("OMM_VDAC1", omm_xyz, omm_rad, omm_chg, omm_flg, np.zeros(3, dtype=np.float64)),
         ("MnSOD_SOD2", xyz_sod_s, rad_sod_s, chg_sod_s, np.full(len(xyz_sod_s), FLAG_SHELL | FLAG_REACTIVE, dtype=np.float32), mnsod_site),
+        ("MitoRibo_55S", mr_xyz, mr_rad, mr_chg, mr_flg, mitoribo_origin),
     ]
 
     total_src = int(
         m1.sum() + len(xyz2) + len(xyz3) + m4.sum() + len(xyz5)
-        + m_pdh.sum() + len(xyz_cs) + m_mdh.sum() + 3 * len(xyz_v) + len(xyz_sod)
+        + m_pdh.sum() + len(xyz_cs) + m_mdh.sum() + 3 * len(xyz_v) + len(xyz_sod) + len(xyz_mr)
     )
     prov = Provenance(
-        source_id="4HEA+1ZOY+1NTZ+1OCC+5ARA+1NI4+1CTS+1MLD+2JK4+1N0J",
-        method="X-Ray & Cryo-EM (2.0–3.3 Å)",
-        resolution_a=2.7,
-        title="Full Causal Mitochondrion (OMM/VDAC1 + IMM/MPC/MCU/ANT + PDH/TCA + CI–CV + MnSOD + mPTP)",
+        source_id="4HEA+1ZOY+1NTZ+1OCC+5ARA+1NI4+1CTS+1MLD+2JK4+1N0J+3J9M",
+        method="X-Ray & Cryo-EM (2.0–3.5 Å)",
+        resolution_a=2.8,
+        title="Complete Causal Human Mitochondrion (OMM/VDAC1 + IMM/OXA1L + PDH/TCA + CI–CV + MnSOD + 55S Mitoribosome)",
         atom_count=total_src,
     )
 
@@ -716,6 +798,11 @@ def load_mitochondrial_crista(force_rebuild: bool = False) -> MitochondrialCrist
         "mpc_pore": [round(float(mpc_pos[0]), 2), 0.0, round(float(mpc_pos[1]), 2)],
         "mcu_pore": [round(float(mcu_pos[0]), 2), 0.0, round(float(mcu_pos[1]), 2)],
         "ant_pore": [round(float(ant_pos[0]), 2), 0.0, round(float(ant_pos[1]), 2)],
+        "oxa1l_pore": [round(float(oxa1l_pos[0]), 2), 0.0, round(float(oxa1l_pos[1]), 2)],
+        "mitoribo_origin": mitoribo_origin.round(2).tolist(),
+        "mitoribo_ptc": [round(float(mitoribo_origin[0]), 2), round(float(mitoribo_origin[1] + 28.0), 2), round(float(mitoribo_origin[2]), 2)],
+        "mitoribo_ssu": [round(float(mitoribo_origin[0] - 25.0), 2), round(float(mitoribo_origin[1] - 58.0), 2), round(float(mitoribo_origin[2]), 2)],
+        "mtdna_site": (mitoribo_origin + mtdna_rel).round(2).tolist(),
         "mptp_site": [232.0, 0.0, 48.0],
         "bax_omm_site": [136.0, y_omm, 12.0],
         "mnsod_site": mnsod_site.round(2).tolist(),
@@ -795,11 +882,13 @@ def simulate_mitochondria_steady_state(preset: str = "normal", duration_s: float
     vdac_act = 1.0 - float(cfg["vdac_block"])
     ca_load = float(cfg.get("ca_load", 0.0))
     csa_block = float(cfg.get("csa_block", 0.0))
+    cap_act = 1.0 - float(cfg.get("cap_block", 0.0))
     o2_sup = float(cfg["o2_supply"])
     g_leak = 0.012 + 0.32 * float(cfg["fccp_leak"])
     demand = float(cfg["atp_demand"])
 
-    v_mpc = v_pdh = v_tca = v_c1 = v_c2 = v_c3 = v_c4 = v_atp = v_ant = v_leak = v_ros = pmf = 0.0
+    v_mpc = v_pdh = v_tca = v_c1 = v_c2 = v_c3 = v_c4 = v_atp = v_ant = v_leak = v_ros = v_mitoribo = pmf = 0.0
+    peptides_built = 0.0
     n_steps = int(round(duration_s / dt))
     for _ in range(n_steps):
         pmf = delta_psi + 61.5 * delta_ph
@@ -867,6 +956,10 @@ def simulate_mitochondria_steady_state(preset: str = "normal", duration_s: float
 
         v_ant = 24.0 * atp_mat * (1.0 - atp_ims) * max(0.15, min(1.5, delta_psi / 130.0))
 
+        # 11. Crista-local 55S Mitoribosome (3J9M) translating MT-CO1 directly powered by Matrix ATP (blocked by Chloramphenicol or ATP starvation!)
+        v_mitoribo = 2.4 * cap_act * (atp_mat / (0.18 + atp_mat)) * (1.0 if atp_mat > 0.14 else 0.05)
+        peptides_built += v_mitoribo * dt
+
         # Open mPTP creates a massive non-selective IMM proton/ion short-circuit!
         v_leak = (g_leak + 0.65 * mptp_open) * pmf * 2.2
 
@@ -878,7 +971,7 @@ def simulate_mitochondria_steady_state(preset: str = "normal", duration_s: float
         dnadh = (0.45 * v_pdh + 0.90 * v_tca + 0.45 * v_c2 - v_c1) * 0.045
         dqh2 = (v_c1 + 0.85 * v_c2 - v_c3) * 0.055
         dcytc = (v_c3 - v_c4) * 0.075
-        datp_mat = (v_atp - v_ant) * 0.05
+        datp_mat = (v_atp - v_ant - 0.35 * v_mitoribo) * 0.05
         datp_ims = (v_ant - v_vdac_atp) * 0.06
 
         # Net proton flux across IMM (MCU Ca2+ uptake also slightly consumes DeltaPsi!)
@@ -932,6 +1025,8 @@ def simulate_mitochondria_steady_state(preset: str = "normal", duration_s: float
         "v_c3": round(v_c3, 2),
         "v_c4": round(v_c4, 2),
         "v_ros": round(v_ros, 2),
+        "v_mitoribo": round(v_mitoribo, 2),
+        "peptides_built": round(peptides_built, 1),
         "v_atp": round(v_atp, 2),
         "v_ant": round(v_ant, 2),
         "v_leak": round(v_leak, 2),

@@ -352,6 +352,7 @@
   <span>Cyt c<sup>2+</sup> <b id="mt-cytc" style="color:#fb7185;">26%</b></span>
   <span>ROS <b id="mt-ros" style="color:#f43f5e;">0</b></span>
   <span>mPTP <b id="mt-mptp" style="color:#a78bfa;">CLOSED</b></span>
+  <span>55S <b id="mt-pep" style="color:#38bdf8;">0 aa</b></span>
   <span>F<sub>0</sub>F<sub>1</sub> <b id="mt-rpm" style="color:#2dd4bf;">+0.0</b></span>
   <span style="color:#64748b;">|</span>
   <span id="mt-stage" style="color:#93c5fd;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;flex:1;">Causal double-membrane coupling active</span>
@@ -432,6 +433,7 @@
       <button class="chip" data-mito="antimycin">+ Antimycin A (ROS)</button>
       <button class="chip" data-mito="ca_overload">+ Ca2+ Overload (mPTP)</button>
       <button class="chip" data-mito="csa_protect">Ca2+ + Cyclosporin A</button>
+      <button class="chip" data-mito="chloramphenicol">+ Chloramphenicol (55S)</button>
     </div>
     <div style="font-size:10.5px;color:#94a3b8;line-height:1.35;" id="mt-desc">Cytosol Pyruvate/ADP -> VDAC1 -> MPC/ANT -> PDH &amp; TCA -> CI/CII -> CIII -> CIV -> PMF -> F0F1 ATP!</div>
     <button class="chip" id="btn-mt-reset">Reset Organelle Pools</button>
@@ -652,7 +654,7 @@ layout(location = 2) in vec2 a_charge_meta;
 
 uniform mat4 u_view;
 uniform mat4 u_proj;
-uniform mat4 u_domain_xform[10];
+uniform mat4 u_domain_xform[11];
 uniform vec3 u_copy_offset;
 uniform float u_copy_yaw;
 uniform int u_color_mode;
@@ -699,6 +701,10 @@ vec3 paletteSubunit(int dom, int flags) {
       if (isPocket) base = vec3(0.34, 0.78, 0.94);      // Real 2JK4 Human VDAC1 beta-barrel porin!
     } else if (dom == 9) {
       base = vec3(0.86, 0.36, 0.76);                    // Human MnSOD / SOD2 (1N0J) Matrix ROS scavenger!
+    } else if (dom == 10) {
+      base = vec3(0.32, 0.48, 0.88);                    // Human 55S Mitoribosome 39S LSU (3J9M)
+      if (isPocket) base = vec3(0.26, 0.78, 0.84);      // 28S SSU (3J9M)
+      else if (isReact) base = vec3(0.24, 0.92, 0.68);  // Circular mtDNA Nucleoid plasmid!
     }
     return base;
   } else if (u_scene_kind == 2) {
@@ -833,6 +839,7 @@ void main() {
     else if (dom == 7) dx = u_domain_xform[7];
     else if (dom == 8) dx = u_domain_xform[8];
     else if (dom == 9) dx = u_domain_xform[9];
+    else if (dom == 10) dx = u_domain_xform[10];
     vec3 dom_p = (dx * vec4(p_flex, 1.0)).xyz;
     float cy = cos(u_copy_yaw), sy = sin(u_copy_yaw);
     world_p = vec3(cy * dom_p.x - sy * dom_p.z, dom_p.y, sy * dom_p.x + cy * dom_p.z) + u_copy_offset;
@@ -1417,7 +1424,8 @@ function createMitoCristaSim(mitoMeta) {
     anoxia:      { badge: "ANOXIA (0% O2)", c1Block: 0.0, c2Block: 0.0, c3Block: 0.0, c4Block: 0.0, f0Block: 0.0, pdhBlock: 0.0, mpcBlock: 0.0, vdacBlock: 0.0, fccp: 0.0, caLoad: 0.0, csaBlock: 0.0, o2: 0.0, demand: 1.0, desc: "Zero terminal O2 -> Complex IV jams -> Cyt c & QH2 saturate 100% -> PMF drops & F0F1 reverses as an ATPase!" },
     antimycin:   { badge: "ANTIMYCIN A (CIII ROS)", c1Block: 0.0, c2Block: 0.0, c3Block: 1.0, c4Block: 0.0, f0Block: 0.0, pdhBlock: 0.0, mpcBlock: 0.0, vdacBlock: 0.0, fccp: 0.0, caLoad: 0.0, csaBlock: 0.0, o2: 1.0, demand: 1.0, desc: "Antimycin A blocks Complex III Qi -> Q*- semiquinone fires O2*- Superoxide burst overwhelming MnSOD (1N0J) -> triggers mPTP & Cyt c release!" },
     ca_overload: { badge: "CA2+ OVERLOAD (mPTP!)", c1Block: 0.0, c2Block: 0.0, c3Block: 0.0, c4Block: 0.0, f0Block: 0.0, pdhBlock: 0.0, mpcBlock: 0.0, vdacBlock: 0.0, fccp: 0.0, caLoad: 1.0, csaBlock: 0.0, o2: 1.0, demand: 1.0, desc: "Cytosolic Ca2+ floods VDAC1 -> MCU down DeltaPsi -> snaps mPTP OPEN -> IMM collapses & BAX pore releases Cyt c into Cytosol!" },
-    csa_protect: { badge: "CA2+ + CYCLOSPORIN A", c1Block: 0.0, c2Block: 0.0, c3Block: 0.0, c4Block: 0.0, f0Block: 0.0, pdhBlock: 0.0, mpcBlock: 0.0, vdacBlock: 0.0, fccp: 0.0, caLoad: 1.0, csaBlock: 1.0, o2: 1.0, demand: 1.0, desc: "Identical lethal Ca2+ flood via MCU, but Cyclosporin A locks Cyclophilin D -> mPTP stays CLOSED, PMF & Cyt c rescued!" },
+    csa_protect: { badge: "CA2+ + CYCLOSPORIN A", c1Block: 0.0, c2Block: 0.0, c3Block: 0.0, c4Block: 0.0, f0Block: 0.0, pdhBlock: 0.0, mpcBlock: 0.0, vdacBlock: 0.0, fccp: 0.0, caLoad: 1.0, csaBlock: 1.0, capBlock: 0.0, o2: 1.0, demand: 1.0, desc: "Identical lethal Ca2+ flood via MCU, but Cyclosporin A locks Cyclophilin D -> mPTP stays CLOSED, PMF & Cyt c rescued!" },
+    chloramphenicol: { badge: "CHLORAMPHENICOL (55S)", c1Block: 0.0, c2Block: 0.0, c3Block: 0.0, c4Block: 0.0, f0Block: 0.0, pdhBlock: 0.0, mpcBlock: 0.0, vdacBlock: 0.0, fccp: 0.0, caLoad: 0.0, csaBlock: 0.0, capBlock: 1.0, o2: 1.0, demand: 1.0, desc: "Chloramphenicol locks 39S 16S mt-rRNA PTC -> 55S Mitoribosome halts MT-CO1 synthesis while OXPHOS & F0F1 keep running!" },
   };
 
   let presetKey = "normal";
@@ -1444,6 +1452,10 @@ function createMitoCristaSim(mitoMeta) {
   let sodCd = 0.0;
   let mptpOpen = 0.0; // 0 = closed, 1 = wide-open catastrophic IMM/OMM transition!
   let cytcEscaped = 0;
+  let mitoPepBuilt = 0;
+  let mitoTmInserted = 0;
+  let mitoChainLen = 4; // active growing MT-CO1 transmembrane helix (0..22 aa -> inserts into IMM via OXA1L!)
+  let mitoMrnaPhase = 0.0;
   let pmf = 190.0, deltaPsi = 154.0, deltaPh = 0.58;
   let stageNote = "Cytosol Pyruvate -> VDAC1 -> MPC -> PDH/TCA -> CI/CII -> QH2 -> CIII -> Cyt c -> CIV -> PMF -> F0F1 ATP!";
 
@@ -1459,6 +1471,7 @@ function createMitoCristaSim(mitoMeta) {
     rotorAngle = 0.0; rotorOmega = 2.6; synthAccum = 0.0; revAccum = 0.0;
     atpSynthesized = 0; cytoAtpExported = 0; tcaTurns = 0; hPumpedTotal = 0;
     rosCreated = 0; rosScavenged = 0; sodCd = 0.0; mptpOpen = 0.0; cytcEscaped = 0;
+    mitoPepBuilt = 0; mitoTmInserted = 0; mitoChainLen = 4; mitoMrnaPhase = 0.0;
     ross = []; sparks = [];
 
     // 18 Conserved Ca2+ divalent cations (Cytosol -> VDAC1-Mid -> IMS -> MCU -> Matrix -> NCLX!)
@@ -1548,24 +1561,24 @@ function createMitoCristaSim(mitoMeta) {
       alive: true,
     }));
 
-    // 28 Conserved Adenine Nucleotides (ATP/ADP) across ALL THREE COMPARTMENTS:
-    //   14 Matrix (F1 <-> ANT), 8 IMS (ANT <-> VDAC1-Right), 6 Cytosol (VDAC1-Right <-> Cellular Workload!)
-    nucs = Array.from({ length: 28 }, (_, i) => {
-      if (i < 14) {
+    // 32 Conserved Adenine Nucleotides (ATP/ADP) across ALL THREE COMPARTMENTS + 55S Mitoribosome!
+    //   18 Matrix (F1 <-> ANT & 55S Mitoribosome), 8 IMS (ANT <-> VDAC1-Right), 6 Cytosol (VDAC1-Right <-> Workload)
+    nucs = Array.from({ length: 32 }, (_, i) => {
+      if (i < 18) {
         return {
-          comp: "matrix", isATP: i < 7, cd: 0.0,
-          pos: [240 + Math.random() * 160, -45 - Math.random() * 130, (Math.random() - 0.5) * 78],
+          comp: "matrix", isATP: i < 9, cd: 0.0,
+          pos: [240 + Math.random() * 290, -45 - Math.random() * 145, (Math.random() - 0.5) * 78],
           vel: [(Math.random() - 0.5) * 24, (Math.random() - 0.5) * 24, (Math.random() - 0.5) * 24],
         };
-      } else if (i < 22) {
+      } else if (i < 26) {
         return {
-          comp: "ims", isATP: i < 17, cd: 0.0,
+          comp: "ims", isATP: i < 21, cd: 0.0,
           pos: [330 + Math.random() * 82, 28 + Math.random() * 66, (Math.random() - 0.5) * 62],
           vel: [(Math.random() - 0.5) * 24, (Math.random() - 0.5) * 24, (Math.random() - 0.5) * 24],
         };
       } else {
         return {
-          comp: "cytosol", isATP: i < 24, cd: 0.0,
+          comp: "cytosol", isATP: i < 28, cd: 0.0,
           pos: [320 + Math.random() * 95, 145 + Math.random() * 48, (Math.random() - 0.5) * 68],
           vel: [(Math.random() - 0.5) * 24, (Math.random() - 0.5) * 24, (Math.random() - 0.5) * 24],
         };
@@ -1999,12 +2012,35 @@ function createMitoCristaSim(mitoMeta) {
         }
       }
 
-      // 10. THREE-COMPARTMENT NUCLEOTIDE LOOP: Matrix (F1) <-> IMM ANT (1:1 Swap!) <-> IMS <-> OMM VDAC1-Right <-> Cytosol!
-      for (const nu of nucs) {
+      // 10. THREE-COMPARTMENT NUCLEOTIDE LOOP: Matrix (F1 <-> ANT & 55S Mitoribosome!) <-> IMS <-> OMM VDAC1-Right <-> Cytosol!
+      const mrPtc = lm.mitoribo_ptc || [555, -144, 4];
+      const oxa = lm.oxa1l_pore || [555, 0, 4];
+      for (let nIdx = 0; nIdx < nucs.length; nIdx++) {
+        const nu = nucs[nIdx];
         nu.cd = Math.max(0, nu.cd - h);
         if (nu.comp === "matrix") {
-          const tgt = nu.isATP ? [ant[0], -26, ant[2]] : lm.f1_cat_sites[0];
-          driftBox(nu, 215, 412, -182, -26, -78, 78, h, 58.0, tgt, 68.0);
+          // 1/3 of Matrix ATP naturally diffuses rightward from F1 to power the 55S Mitoribosome (3J9M)!
+          const feedRibo = (nIdx % 3 === 0);
+          const tgt = nu.isATP ? (feedRibo ? mrPtc : [ant[0], -26, ant[2]]) : lm.f1_cat_sites[0];
+          driftBox(nu, 215, 620, -235, -26, -78, 78, h, 58.0, tgt, 72.0);
+          if (nu.isATP && nu.cd <= 0 && !(cfg.capBlock > 0.5)) {
+            const dMr = Math.hypot(nu.pos[0] - mrPtc[0], nu.pos[1] - mrPtc[1], nu.pos[2] - mrPtc[2]);
+            if (dMr < 62.0) {
+              // 55S Mitoribosome physically hydrolyzes Matrix ATP -> ADP to elongate MT-CO1 polypeptide through OXA1L!
+              nu.isATP = false; nu.cd = 0.50;
+              nu.vel = [-38, 12, (Math.random() - 0.5) * 20];
+              mitoPepBuilt++;
+              mitoChainLen++;
+              mitoMrnaPhase += 0.35;
+              addSpark(mrPtc, 3, 0.50);
+              if (mitoChainLen >= 22) {
+                mitoChainLen = 3;
+                mitoTmInserted++;
+                addSpark(oxa, 2, 0.70); // Completed MT-CO1 transmembrane helix released into IMM via OXA1L!
+              }
+              continue;
+            }
+          }
           if (nu.isATP && nu.cd <= 0 && deltaPsi > 30.0) {
             const dAnt = Math.hypot(nu.pos[0] - ant[0], nu.pos[1] - (-26), nu.pos[2] - ant[2]);
             if (dAnt < 54.0) {
@@ -2164,7 +2200,8 @@ function createMitoCristaSim(mitoMeta) {
     else if (presetKey === "antimycin") stageNote = `Antimycin A blocks CIII Qi -> O2*- Superoxide burst (${rosCnt} active, ${rosScavenged} cleared by MnSOD 1N0J) -> building toward mPTP!`;
     else if (presetKey === "ca_overload") stageNote = `Ca2+ flooding VDAC1 -> MCU down DeltaPsi (Matrix Ca2+=${caMatCnt}/18) -> stressing Cyclophilin D toward mPTP!`;
     else if (presetKey === "csa_protect") stageNote = `Cyclosporin A locks CypD -> Matrix Ca2+=${caMatCnt}/18 safely buffered, mPTP CLOSED, PMF=${Math.round(pmf)} mV & Cyt c sealed!`;
-    else if (presetKey === "oligomycin") stageNote = "Oligomycin locks F0 c8-ring -> PMF hyperpolarizes -> back-pressure stalls CI/CIII/CIV!";
+    else if (presetKey === "chloramphenicol") stageNote = `Chloramphenicol locks 55S Mitoribosome (3J9M) PTC -> MT-CO1 synthesis frozen (${mitoPepBuilt} aa) while F0F1 & PMF stay active!`;
+    else if (presetKey === "oligomycin") stageNote = "Oligomycin locks F0 c8-ring -> PMF hyperpolarizes -> Matrix ATP drains -> 55S Mitoribosome starves too!";
     else if (presetKey === "fccp") stageNote = "FCCP leaks H+ across IMM -> PMF collapses -> TCA & ETC burn fuel as heat, F0F1 stalled!";
     else if (presetKey === "malonate") stageNote = `Malonate plugs Complex II (1ZOY) -> Succinate backing up (${succPct}%) -> TCA cycle jammed!`;
     else if (presetKey === "pdh_block") stageNote = `Arsenite locks PDH (1NI4) -> Pyruvate piling up (${pyrMatCnt}), AcCoA starved -> TCA stalling at OAA -> NADH ${nadhPct}% -> PMF ${Math.round(pmf)} mV!`;
@@ -2259,6 +2296,40 @@ function createMitoCristaSim(mitoMeta) {
         push([bx[0] + Math.cos(a) * rBx, bx[1], bx[2] + Math.sin(a) * rBx], 3.1, 1, 2);
       }
     }
+    // (h5) Live Growing MT-CO1 Nascent Transmembrane Alpha-Helix threading UP from 55S 39S Exit Tunnel -> IMM OXA1L Insertase!
+    {
+      const ptc = lm.mitoribo_ptc || [555, -144, 4];
+      const oxa = lm.oxa1l_pore || [555, 0, 4];
+      const ssu = lm.mitoribo_ssu || [530, -230, 4];
+      const dna = lm.mtdna_site || [380, -297, 22];
+      // Nascent right-handed alpha-helix climbing into OXA1L & bending laterally into IMM hydrophobic core
+      for (let i = 0; i < mitoChainLen; i++) {
+        const u = i / 21.0;
+        const ang = i * 1.745; // 100 deg/residue alpha-helix!
+        let px, py, pz;
+        if (u < 0.72) {
+          const v = u / 0.72;
+          px = ptc[0] + (oxa[0] - ptc[0]) * v + Math.cos(ang) * 3.8;
+          py = ptc[1] + (oxa[1] - ptc[1]) * v;
+          pz = ptc[2] + (oxa[2] - ptc[2]) * v + Math.sin(ang) * 3.8;
+        } else {
+          // Lateral gate out of OXA1L straight into IMM lipid bilayer toward Complex IV!
+          const v = (u - 0.72) / 0.28;
+          px = oxa[0] - v * 46.0;
+          py = oxa[1] + Math.sin(ang) * 4.2;
+          pz = oxa[2] + Math.cos(ang) * 4.2;
+        }
+        push([px, py, pz], 2.55, i % 2 === 0 ? 2 : 6, 1);
+      }
+      // MT-CO1 mRNA strand threading from Circular mtDNA Nucleoid -> 28S SSU decoding groove (advances ONLY with real ATP-driven steps!)
+      for (let s = 0; s < 16; s++) {
+        const u = (s + (mitoMrnaPhase % 1.0)) / 16.0;
+        const bx = dna[0] + (ssu[0] - dna[0]) * u;
+        const by = dna[1] + (ssu[1] - dna[1]) * u + Math.sin(u * Math.PI) * 18.0;
+        const bz = dna[2] + (ssu[2] - dna[2]) * u + Math.cos(u * Math.PI * 3.0) * 5.0;
+        push([bx, by, bz], 1.95, 0, s % 4 === 0 ? 1 : 0);
+      }
+    }
     // (i) Reaction sparks
     for (const sp of sparks) {
       const f = Math.max(0, 1.0 - sp.age / sp.maxAge);
@@ -2305,6 +2376,7 @@ function createMitoCristaSim(mitoMeta) {
       count: k, buf, presetKey, badge: cfg.badge,
       pmf, deltaPsi, deltaPh, nadhPct, succPct, qh2Pct, cytcPct, atpPct, atpImsPct, pyrMatCnt,
       caMatCnt, rosCnt, rosCreated, rosScavenged, mptpOpen, cytcEscaped,
+      mitoPepBuilt, mitoTmInserted, mitoChainLen,
       rotorAngle, rotorOmega, atpSynthesized, cytoAtpExported, tcaTurns, hPumpedTotal, stageNote,
       nIms, nMat, c1, c2, c3, c4, pyrs, tcas, nadhs, qs, cytcs, protons, nucs, o2s, cas, ross,
     };
@@ -2504,6 +2576,7 @@ async function boot() {
     dom4: gLoc("u_domain_xform[4]"), dom5: gLoc("u_domain_xform[5]"),
     dom6: gLoc("u_domain_xform[6]"), dom7: gLoc("u_domain_xform[7]"),
     dom8: gLoc("u_domain_xform[8]"), dom9: gLoc("u_domain_xform[9]"),
+    dom10: gLoc("u_domain_xform[10]"),
     copyOff: gLoc("u_copy_offset"), copyYaw: gLoc("u_copy_yaw"),
     colorMode: gLoc("u_color_mode"), domMask: gLoc("u_domain_mask"),
     pocketOnly: gLoc("u_pocket_only"), isLigand: gLoc("u_is_ligand"),
@@ -2561,11 +2634,12 @@ async function boot() {
 
   const SCENE_BOOKMARKS = {
     mito: [
-      { id: "crista", label: "Organelle Overview", fn: () => { cam.tTarget = [72, -16, 0]; cam.tDist = 1040; cam.tYaw = 0.05; cam.tPitch = 0.14; setCut(false, 0); } },
+      { id: "crista", label: "Organelle Overview", fn: () => { cam.tTarget = [245, -66, 0]; cam.tDist = 1420; cam.tYaw = 0.04; cam.tPitch = 0.12; setCut(false, 0); } },
       { id: "tca", label: "TCA & MPC Fuel", fn: () => { cam.tTarget = [-190, -86, 12]; cam.tDist = 520; cam.tYaw = 0.12; cam.tPitch = 0.06; setCut(false, 0); } },
-      { id: "etc", label: "ETC Chain (CI–CIV)", fn: () => { cam.tTarget = [12, -12, 0]; cam.tDist = 580; cam.tYaw = 0.08; cam.tPitch = 0.14; setCut(false, 0); } },
-      { id: "atpase", label: "F0F1 & ANT/VDAC", fn: () => { cam.tTarget = [338, -22, 8]; cam.tDist = 390; cam.tYaw = -0.18; cam.tPitch = 0.12; setCut(false, 0); } },
-      { id: "omm", label: "OMM VDAC1 Gate", fn: () => { cam.tTarget = [45, 92, 8]; cam.tDist = 690; cam.tYaw = 0.08; cam.tPitch = 0.42; setCut(false, 0); } },
+      { id: "etc", label: "ETC & MnSOD", fn: () => { cam.tTarget = [25, -36, 0]; cam.tDist = 610; cam.tYaw = 0.08; cam.tPitch = 0.14; setCut(false, 0); } },
+      { id: "atpase", label: "F0F1 & ANT", fn: () => { cam.tTarget = [338, -22, 8]; cam.tDist = 390; cam.tYaw = -0.18; cam.tPitch = 0.12; setCut(false, 0); } },
+      { id: "mitoribo", label: "55S MitoRibo & mtDNA", fn: () => { cam.tTarget = [495, -162, 10]; cam.tDist = 470; cam.tYaw = -0.16; cam.tPitch = 0.08; setCut(false, 0); } },
+      { id: "omm", label: "OMM VDAC1 Gate", fn: () => { cam.tTarget = [65, 92, 8]; cam.tDist = 720; cam.tYaw = 0.08; cam.tPitch = 0.42; setCut(false, 0); } },
     ],
     stitch: [
       { id: "ring", label: "Ring Face View", fn: () => { cam.tTarget = [0, 0, 0]; cam.tDist = 195; cam.tYaw = 1.45; cam.tPitch = 0.22; setCut(false, 0); } },
@@ -2651,6 +2725,7 @@ async function boot() {
       { id: 7, label: "IMM + MPC/MCU/ANT", color: "#4d5c7a" },
       { id: 8, label: "OMM + VDAC1 (2JK4)", color: "#57c7f0" },
       { id: 9, label: "MnSOD / SOD2 (1N0J)", color: "#db5cc2" },
+      { id: 10, label: "55S MitoRibo (3J9M)", color: "#527ae0" },
     ],
     ribosome: [
       { id: 0, label: "50S Large", color: "#388697" },
@@ -2701,7 +2776,7 @@ async function boot() {
   function applyScene(sceneName) {
     state.scene = sceneName;
     // In ribosome mode, hide static frozen 7K00 domain 3 by default so our live causal tRNAs & mRNA replace it cleanly!
-    state.domainMask = (sceneName === "mito") ? 0x3FF : ((sceneName === "ribosome") ? 0x07 : 0x3F);
+    state.domainMask = (sceneName === "mito") ? 0x7FF : ((sceneName === "ribosome") ? 0x07 : 0x3F);
     state.pocketOnly = false;
     document.getElementById("sw-pocket").classList.remove("on");
     document.querySelectorAll(".sc-btn").forEach(b => b.classList.toggle("active", b.dataset.scene === sceneName));
@@ -5265,7 +5340,8 @@ async function boot() {
     // Build up to 6 domain transforms for active scene
     let m0 = mat4Identity(), m1 = mat4Identity(), m2 = mat4Identity(),
         m3 = mat4Identity(), m4 = mat4Identity(), m5 = mat4Identity(),
-        m6 = mat4Identity(), m7 = mat4Identity(), m8 = mat4Identity(), m9 = mat4Identity();
+        m6 = mat4Identity(), m7 = mat4Identity(), m8 = mat4Identity(),
+        m9 = mat4Identity(), m10 = mat4Identity();
     let l1Pt = null, l2Pt = null, l3Pt = null, l4Pt = null;
     let riboDelta50 = mat4Identity(), riboBodyDelta = mat4Identity();
     let stMetric = null;
@@ -5289,6 +5365,7 @@ async function boot() {
       m7 = mat4Translate(doms[7].origin); // IMM Cardiolipin Bilayer + MPC + MCU + ANT
       m8 = mat4Translate(doms[8].origin); // OMM Outer Membrane + 3x VDAC1 beta-barrels (2JK4)
       m9 = doms[9] ? mat4Translate(doms[9].origin) : mat4Identity(); // Human MnSOD / SOD2 (1N0J)
+      m10 = doms[10] ? mat4Translate(doms[10].origin) : mat4Identity(); // Human 55S Mitoribosome (3J9M) + mtDNA
 
       l1Pt = [lm.c1_origin[0] - 10, 52, 0];
       l2Pt = [lm.c2_origin[0], 54, 0];
@@ -5458,6 +5535,7 @@ async function boot() {
     gl.uniformMatrix4fv(GU.dom7, false, m7);
     gl.uniformMatrix4fv(GU.dom8, false, m8);
     gl.uniformMatrix4fv(GU.dom9, false, m9);
+    gl.uniformMatrix4fv(GU.dom10, false, m10);
     gl.uniform1i(GU.colorMode, state.colorMode);
     gl.uniform1i(GU.domMask, state.domainMask);
     gl.uniform1i(GU.pocketOnly, state.pocketOnly ? 1 : 0);
@@ -5649,6 +5727,30 @@ async function boot() {
           attach: "High-conductance IMM rupture triggered by Ca2+ + ROS via Cyclophilin D",
           live: `Live: ${Math.round(mo.mptpOpen*100)}% OPEN -> H+ short-circuiting PMF=${Math.round(mo.pmf)} mV · Cyt c escaped=${mo.cytcEscaped}/${mo.cytcs.length}`,
           fact: "Point-of-no-return organelle collapse! Floods IMM protons, flips F0F1 into ATPase reversal, swells the Matrix, and ruptures the OMM BAX pore to release Cytochrome c into the Cytosol (blocked by Cyclosporin A)!",
+        }));
+      }
+      if (lm.mitoribo_origin) {
+        testM(lm.mitoribo_origin, 65, () => ({
+          title: "Human 55S Mitochondrial Ribosome (PDB 3J9M · 39S LSU + 28S SSU)",
+          attach: "Physically tethered to IMM OXA1L Insertase directly beside F0F1 ATP Synthase",
+          live: `Live: ${mo.mitoPepBuilt} MT-CO1 residues built (${mo.mitoTmInserted} TM helices inserted into IMM)${mo.presetKey === "chloramphenicol" ? " — BLOCKED by Chloramphenicol!" : ""}`,
+          fact: "Powered DIRECTLY by physical Matrix ATP diffusing off F0F1! Translates hydrophobic ETC core subunits (MT-CO1, MT-ND1) from circular mtDNA straight into the IMM via OXA1L. If PDH, Oligomycin, or mPTP starves Matrix ATP, the 55S Mitoribosome halts too!",
+        }));
+      }
+      if (lm.oxa1l_pore) {
+        testM(lm.oxa1l_pore, 36, () => ({
+          title: "OXA1L · IMM Co-Translational Membrane Insertase",
+          attach: "Inner Mitochondrial Membrane translocon directly above 55S 39S exit tunnel",
+          live: `Live: Threading growing MT-CO1 helix (${mo.mitoChainLen}/22 aa) laterally into IMM bilayer`,
+          fact: "Receives hydrophobic transmembrane helices straight out of the 55S Mitoribosome exit tunnel and releases them laterally into the IMM to assemble new Complex I, III, IV & V cores!",
+        }));
+      }
+      if (lm.mtdna_site) {
+        testM(lm.mtdna_site, 44, () => ({
+          title: "Circular Mitochondrial DNA (mtDNA Nucleoid · 16.6 kb)",
+          attach: "Mitochondrial Matrix plasmid feeding MT-CO1 mRNA into 55S 28S SSU",
+          live: `Live: Transcribing MT-CO1 mRNA -> 28S decoding groove (${mo.mitoPepBuilt} aa translated)`,
+          fact: "Mitochondria retain their own circular endosymbiotic bacterial genome encoding 13 hydrophobic core subunits of Complexes I, III, IV, and F0F1!",
         }));
       }
       for (const vp of [lm.vdac_left, lm.vdac_mid, lm.vdac_right]) {
@@ -5918,6 +6020,7 @@ async function boot() {
         const mptpEl = document.getElementById("mt-mptp");
         mptpEl.textContent = mo.mptpOpen > 0.25 ? `OPEN ${Math.round(mo.mptpOpen*100)}%` : "CLOSED";
         mptpEl.style.color = mo.mptpOpen > 0.25 ? "#fb7185" : "#a78bfa";
+        document.getElementById("mt-pep").textContent = `${mo.mitoPepBuilt} aa`;
         document.getElementById("mt-rpm").textContent = (mo.rotorOmega >= 0 ? "+" : "") + mo.rotorOmega.toFixed(1);
         document.getElementById("mt-stage").textContent = mo.stageNote;
         document.getElementById("val-mt-atp").textContent = `${mo.atpSynthesized} ATP · ${mo.cytoAtpExported} exp`;

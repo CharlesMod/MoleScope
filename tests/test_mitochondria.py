@@ -14,7 +14,7 @@ from molescope.mitochondria import (
 
 def test_mitochondrial_crista_cryoem_assembly():
     crista = load_mitochondrial_crista()
-    assert len(crista.domains) == 10
+    assert len(crista.domains) == 11
     names = [d.name for d in crista.domains]
     assert names == [
         "Complex_I",
@@ -27,8 +27,9 @@ def test_mitochondrial_crista_cryoem_assembly():
         "IMM_Bilayer",
         "OMM_VDAC1",
         "MnSOD_SOD2",
+        "MitoRibo_55S",
     ]
-    assert crista.total_source_atoms > 115_000
+    assert crista.total_source_atoms > 270_000
 
     # Verify strict non-overlapping X separation across CI -> CII -> CIII -> CIV -> F0F1
     boxes = {}
@@ -144,4 +145,12 @@ def test_mitochondrial_oxphos_causal_failure_modes():
     assert csa["mptp_open_pct"] == 0.0
     assert csa["cytc_escaped_pct"] == 0.0
     assert csa["pmf_mv"] > 175.0
-    assert len(MITO_PERTURBATIONS) == 14
+
+    # 15. Chloramphenicol (blocks 55S Mitoribosome 16S PTC) vs ATP-starved translation (Oligomycin / PDH):
+    cap = simulate_mitochondria_steady_state("chloramphenicol")
+    assert wt["v_mitoribo"] > 1.2
+    assert cap["v_mitoribo"] < 0.1
+    assert cap["pmf_mv"] > 180.0       # OXPHOS keeps running when only 55S is blocked!
+    assert oli["v_mitoribo"] < 0.1     # Blocking F0F1 starves Matrix ATP -> halts 55S translation!
+    assert pdh["v_mitoribo"] < 0.15    # Blocking PDH starves upstream fuel -> halts 55S translation!
+    assert len(MITO_PERTURBATIONS) == 15
