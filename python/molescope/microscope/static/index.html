@@ -1866,26 +1866,30 @@ function createMitoCristaSim(mitoMeta, riboBridge, wcBridge) {
       alive: true,
     }));
 
-    // 32 Conserved Adenine Nucleotides (ATP/ADP) across ALL THREE COMPARTMENTS + 55S Mitoribosome!
-    //   18 Matrix (F1 <-> ANT & 55S Mitoribosome), 8 IMS (ANT <-> VDAC1-Right), 6 Cytosol (VDAC1-Right <-> Workload)
-    nucs = Array.from({ length: 32 }, (_, i) => {
+    // 36 Conserved Adenine Nucleotides (ATP/ADP) across ALL THREE COMPARTMENTS + mounted 70S Ribosome!
+    //   18 Matrix (F1 <-> ANT & 70S Ribosome), 8 IMS (ANT <-> VDAC1-Right), 10 Cytosol (VDAC1-Right <-> SERCA1a & Kinesin-1)
+    const starvCyto = (presetKey === "oligomycin" || presetKey === "vdac_closed");
+    nucs = Array.from({ length: 36 }, (_, i) => {
       if (i < 18) {
         return {
-          comp: "matrix", isATP: i < 9, cd: 0.0,
+          comp: "matrix", isATP: starvCyto ? false : (i < 9), cd: 0.0, tr: null,
           pos: [240 + Math.random() * 290, -45 - Math.random() * 145, (Math.random() - 0.5) * 78],
-          vel: [(Math.random() - 0.5) * 24, (Math.random() - 0.5) * 24, (Math.random() - 0.5) * 24],
+          vel: [(Math.random() - 0.5) * 14, (Math.random() - 0.5) * 14, (Math.random() - 0.5) * 14],
         };
       } else if (i < 26) {
         return {
-          comp: "ims", isATP: i < 21, cd: 0.0,
-          pos: [330 + Math.random() * 82, 28 + Math.random() * 66, (Math.random() - 0.5) * 62],
-          vel: [(Math.random() - 0.5) * 24, (Math.random() - 0.5) * 24, (Math.random() - 0.5) * 24],
+          comp: "ims", isATP: (presetKey === "oligomycin") ? false : (i < 21), cd: 0.0, tr: null,
+          pos: [305 + Math.random() * 100, 30 + Math.random() * 62, (Math.random() - 0.5) * 62],
+          vel: [(Math.random() - 0.5) * 14, (Math.random() - 0.5) * 14, (Math.random() - 0.5) * 14],
         };
       } else {
+        const cIdx = i - 26; // 0..9 well-dispersed across open Cytosol (ZERO clump over VDAC1-Right!)
         return {
-          comp: "cytosol", isATP: i < 28, cd: 0.0,
-          pos: [320 + Math.random() * 95, 145 + Math.random() * 48, (Math.random() - 0.5) * 68],
-          vel: [(Math.random() - 0.5) * 24, (Math.random() - 0.5) * 24, (Math.random() - 0.5) * 24],
+          comp: "cytosol", isATP: starvCyto ? false : (cIdx < 5), cd: 0.0, tr: null,
+          pos: wcOn
+            ? [185 + (cIdx % 5) * 78 + (Math.random() - 0.5) * 32, 168 + Math.floor(cIdx / 5) * 74 + (Math.random() - 0.5) * 28, (Math.random() - 0.5) * 68]
+            : [275 + (cIdx % 5) * 34 + (Math.random() - 0.5) * 16, 152 + Math.floor(cIdx / 5) * 24 + (Math.random() - 0.5) * 12, (Math.random() - 0.5) * 68],
+          vel: [(Math.random() - 0.5) * 12, (Math.random() - 0.5) * 12, (Math.random() - 0.5) * 12],
         };
       }
     });
@@ -1910,10 +1914,10 @@ function createMitoCristaSim(mitoMeta, riboBridge, wcBridge) {
     if (sparks.length > 44) sparks.shift();
   }
 
-  function driftBox(p, xLo, xHi, yLo, yHi, zLo, zHi, h, thAmp, biasTarget = null, biasStr = 0.0) {
-    p.vel[0] += (Math.random() - 0.5) * thAmp * h * 24.0;
-    p.vel[1] += (Math.random() - 0.5) * thAmp * h * 24.0;
-    p.vel[2] += (Math.random() - 0.5) * thAmp * h * 24.0;
+  function driftBox(p, xLo, xHi, yLo, yHi, zLo, zHi, h, thAmp, biasTarget = null, biasStr = 0.0, vMax = 46.0) {
+    p.vel[0] += (Math.random() - 0.5) * thAmp * h * 18.0;
+    p.vel[1] += (Math.random() - 0.5) * thAmp * h * 18.0;
+    p.vel[2] += (Math.random() - 0.5) * thAmp * h * 18.0;
     if (biasTarget && biasStr > 0) {
       const dx = biasTarget[0] - p.pos[0], dy = biasTarget[1] - p.pos[1], dz = biasTarget[2] - p.pos[2];
       const d = Math.hypot(dx, dy, dz) + 1e-5;
@@ -1921,15 +1925,20 @@ function createMitoCristaSim(mitoMeta, riboBridge, wcBridge) {
       p.vel[1] += (dy / d) * biasStr * h;
       p.vel[2] += (dz / d) * biasStr * h;
     }
-    const damp = Math.exp(-h * 2.3);
+    const damp = Math.exp(-h * 3.0);
     p.vel[0] *= damp; p.vel[1] *= damp; p.vel[2] *= damp;
+    const vm = Math.hypot(p.vel[0], p.vel[1], p.vel[2]);
+    if (vMax > 0 && vm > vMax) {
+      const sc = vMax / vm;
+      p.vel[0] *= sc; p.vel[1] *= sc; p.vel[2] *= sc;
+    }
     p.pos[0] += p.vel[0] * h; p.pos[1] += p.vel[1] * h; p.pos[2] += p.vel[2] * h;
-    if (p.pos[0] < xLo) { p.pos[0] = xLo; p.vel[0] = Math.abs(p.vel[0]); }
-    if (p.pos[0] > xHi) { p.pos[0] = xHi; p.vel[0] = -Math.abs(p.vel[0]); }
-    if (p.pos[1] < yLo) { p.pos[1] = yLo; p.vel[1] = Math.abs(p.vel[1]); }
-    if (p.pos[1] > yHi) { p.pos[1] = yHi; p.vel[1] = -Math.abs(p.vel[1]); }
-    if (p.pos[2] < zLo) { p.pos[2] = zLo; p.vel[2] = Math.abs(p.vel[2]); }
-    if (p.pos[2] > zHi) { p.pos[2] = zHi; p.vel[2] = -Math.abs(p.vel[2]); }
+    if (p.pos[0] < xLo) { p.pos[0] = xLo; p.vel[0] = Math.abs(p.vel[0]) * 0.6; }
+    if (p.pos[0] > xHi) { p.pos[0] = xHi; p.vel[0] = -Math.abs(p.vel[0]) * 0.6; }
+    if (p.pos[1] < yLo) { p.pos[1] = yLo; p.vel[1] = Math.abs(p.vel[1]) * 0.6; }
+    if (p.pos[1] > yHi) { p.pos[1] = yHi; p.vel[1] = -Math.abs(p.vel[1]) * 0.6; }
+    if (p.pos[2] < zLo) { p.pos[2] = zLo; p.vel[2] = Math.abs(p.vel[2]) * 0.6; }
+    if (p.pos[2] > zHi) { p.pos[2] = zHi; p.vel[2] = -Math.abs(p.vel[2]) * 0.6; }
   }
 
   function step(dt, speed, active, showForces) {
@@ -2418,12 +2427,13 @@ function createMitoCristaSim(mitoMeta, riboBridge, wcBridge) {
           const needAtp = riboBridge && (riboBridge.unchargedCount > 0 || riboBridge.atpCredits < 2);
           const feedRibo = (nIdx % 3 === 0) && !!needAtp;
           const tgt = nu.isATP ? (feedRibo ? riboVest : [ant[0], -26, ant[2]]) : lm.f1_cat_sites[0];
-          driftBox(nu, 215, 600, -255, -26, -78, 92, h, 58.0, tgt, 74.0);
+          // Calm overdamped 310 K Brownian diffusion for bulky 507 Da Mg-ATP / Mg-ADP (~15-24 A/s!)
+          driftBox(nu, 215, 600, -255, -26, -78, 92, h, 26.0, tgt, 48.0, 26.0);
           if (nu.isATP && nu.cd <= 0 && needAtp) {
             const dT = Math.hypot(nu.pos[0] - riboVest[0], nu.pos[1] - riboVest[1], nu.pos[2] - riboVest[2]);
             if (dT < 82.0) {
-              nu.isATP = false; nu.cd = 0.50;
-              nu.vel = [-38, 12, (Math.random() - 0.5) * 20];
+              nu.isATP = false; nu.cd = 0.55;
+              nu.vel = [-14, 6, (Math.random() - 0.5) * 10];
               riboBridge.atpCredits = Math.min(8, (riboBridge.atpCredits || 0) + 1);
               addSpark(nu.pos, 2, 0.45);
               continue;
@@ -2434,22 +2444,22 @@ function createMitoCristaSim(mitoMeta, riboBridge, wcBridge) {
             if (dAnt < 54.0) {
               const imsAdp = nucs.find(o => o.comp === "ims" && !o.isATP && !o.tr && o.cd <= 0);
               if (imsAdp) {
-                // Smooth 1:1 counter-glide of ATP UP and ADP DOWN through real 1OKC ANT!
-                nu.tr = { a: [...nu.pos], b: [ant[0], 26, ant[2]], t: 0, dur: 0.34, done: () => { nu.comp = "ims"; nu.vel = [0, 32, 0]; nu.cd = 0.35; addSpark([ant[0], 18, ant[2]], 2, 0.45); } };
-                imsAdp.tr = { a: [...imsAdp.pos], b: [ant[0] - 8, -28, ant[2]], t: 0, dur: 0.34, done: () => { imsAdp.comp = "matrix"; imsAdp.vel = [-24, -22, 0]; imsAdp.cd = 0.35; } };
+                // Smooth calm 1:1 counter-glide of ATP UP and ADP DOWN through real 1OKC ANT!
+                nu.tr = { a: [...nu.pos], b: [ant[0], 26, ant[2]], t: 0, dur: 0.58, done: () => { nu.comp = "ims"; nu.vel = [0, 12, 0]; nu.cd = 0.45; addSpark([ant[0], 18, ant[2]], 2, 0.45); } };
+                imsAdp.tr = { a: [...imsAdp.pos], b: [ant[0] - 8, -28, ant[2]], t: 0, dur: 0.58, done: () => { imsAdp.comp = "matrix"; imsAdp.vel = [-10, -10, 0]; imsAdp.cd = 0.45; } };
               }
             }
           }
         } else if (nu.comp === "ims") {
           const tgt = nu.isATP ? [vRight[0], 94, vRight[2]] : [ant[0], 28, ant[2]];
-          driftBox(nu, 285, 412, 26, 95, -72, 72, h, 58.0, tgt, 76.0);
+          driftBox(nu, 285, 412, 26, 95, -72, 72, h, 24.0, tgt, 52.0, 26.0);
           if (nu.isATP && nu.cd <= 0 && cfg.vdacBlock < 0.5) {
             const dV = Math.hypot(nu.pos[0] - vRight[0], nu.pos[1] - 94, nu.pos[2] - vRight[2]);
             if (dV < 44.0) {
               nu.tr = {
-                a: [...nu.pos], b: [vRight[0], 144, vRight[2]], t: 0, dur: 0.34,
+                a: [...nu.pos], b: [vRight[0], 144, vRight[2]], t: 0, dur: 0.55,
                 done: () => {
-                  nu.comp = "cytosol"; nu.vel = [0, 34, 0]; nu.cd = 0.40;
+                  nu.comp = "cytosol"; nu.vel = [0, 12, 0]; nu.cd = 0.45;
                   cytoAtpExported++;
                   if (wcActive) wcBridge.cytoAtpCredits = Math.min(12, (wcBridge.cytoAtpCredits || 0) + 1);
                   addSpark(vRight, 2, 0.45);
@@ -2458,18 +2468,69 @@ function createMitoCristaSim(mitoMeta, riboBridge, wcBridge) {
             }
           }
         } else if (nu.comp === "cytosol") {
-          const tgt = nu.isATP ? [360, 184, 0] : [vRight[0], 144, vRight[2]];
-          driftBox(nu, 265, 412, 142, 196, -75, 75, h, 58.0, tgt, nu.isATP ? 42.0 : 78.0);
-          if (nu.isATP && nu.cd <= 0 && Math.random() < h * 2.8 * cfg.demand) {
-            nu.isATP = false; nu.cd = 0.35;
-            addSpark(nu.pos, 5, 0.35);
-          } else if (!nu.isATP && nu.cd <= 0 && cfg.vdacBlock < 0.5) {
-            const dV = Math.hypot(nu.pos[0] - vRight[0], nu.pos[1] - 144, nu.pos[2] - vRight[2]);
-            if (dV < 44.0) {
-              nu.tr = { a: [...nu.pos], b: [vRight[0], 92, vRight[2]], t: 0, dur: 0.34, done: () => { nu.comp = "ims"; nu.vel = [0, -34, 0]; nu.cd = 0.35; addSpark(vRight, 5, 0.38); } };
+          if (wcActive && wcBridge) {
+            // UNIFIED SINGLE-PARTICLE CYTOSOLIC ATP/ADP LIFECYCLE (ZERO duplicate pool, ZERO clumping over VDAC1-Right!):
+            // Real ATP exported from F0F1 -> ANT -> VDAC1-Right meanders up to 1SU4 SERCA1a or 3KIN Kinesin-1!
+            const useSerca = (nIdx % 3 === 0);
+            const tgt = nu.isATP
+              ? (useSerca ? (wcBridge.sercaTarget || [192, 272, 0]) : (wcBridge.kinesinTarget || [345, 286, 0]))
+              : (cfg.vdacBlock < 0.5 ? [vRight[0], 148, vRight[2]] : null);
+            driftBox(nu, 155, 555, 146, 318, -75, 75, h, 22.0, tgt, tgt ? 52.0 : 0.0, 25.0);
+            if (nu.isATP && nu.cd <= 0) {
+              if (useSerca && wcBridge.sercaTarget && wcBridge.onSercaAtp) {
+                const st = wcBridge.sercaTarget;
+                if (Math.hypot(nu.pos[0] - st[0], nu.pos[1] - st[1], nu.pos[2] - st[2]) < 54.0 && wcBridge.onSercaAtp()) {
+                  nu.isATP = false; nu.cd = 0.60;
+                  nu.vel = [10, -12, (Math.random() - 0.5) * 10];
+                  addSpark(nu.pos, 3, 0.42);
+                }
+              } else if (!useSerca && wcBridge.kinesinTarget && wcBridge.onKinesinAtp) {
+                const kt = wcBridge.kinesinTarget;
+                if (Math.hypot(nu.pos[0] - kt[0], nu.pos[1] - kt[1], nu.pos[2] - kt[2]) < 56.0 && wcBridge.onKinesinAtp()) {
+                  nu.isATP = false; nu.cd = 0.60;
+                  nu.vel = [-10, -12, (Math.random() - 0.5) * 10];
+                  addSpark(nu.pos, 6, 0.48);
+                }
+              }
+            } else if (!nu.isATP && nu.cd <= 0 && cfg.vdacBlock < 0.5) {
+              const dV = Math.hypot(nu.pos[0] - vRight[0], nu.pos[1] - 146, nu.pos[2] - vRight[2]);
+              if (dV < 42.0) {
+                nu.tr = { a: [...nu.pos], b: [vRight[0], 92, vRight[2]], t: 0, dur: 0.55, done: () => { nu.comp = "ims"; nu.vel = [0, -12, 0]; nu.cd = 0.45; addSpark(vRight, 5, 0.38); } };
+              }
+            }
+          } else {
+            const tgt = nu.isATP ? [360, 184, 0] : (cfg.vdacBlock < 0.5 ? [vRight[0], 144, vRight[2]] : null);
+            driftBox(nu, 255, 430, 144, 198, -75, 75, h, 26.0, tgt, tgt ? (nu.isATP ? 18.0 : 26.0) : 0.0, 22.0);
+            if (nu.isATP && nu.cd <= 0 && Math.random() < h * 2.0 * cfg.demand) {
+              nu.isATP = false; nu.cd = 0.50;
+              addSpark(nu.pos, 5, 0.35);
+            } else if (!nu.isATP && nu.cd <= 0 && cfg.vdacBlock < 0.5) {
+              const dV = Math.hypot(nu.pos[0] - vRight[0], nu.pos[1] - 144, nu.pos[2] - vRight[2]);
+              if (dV < 42.0) {
+                nu.tr = { a: [...nu.pos], b: [vRight[0], 92, vRight[2]], t: 0, dur: 0.55, done: () => { nu.comp = "ims"; nu.vel = [0, -12, 0]; nu.cd = 0.45; addSpark(vRight, 5, 0.38); } };
+              }
             }
           }
         }
+      }
+      // Gentle electrostatic steric separation between Cytosol & IMS Mg-ATP/ADP so nucleotides never clump over VDAC1-Right!
+      for (let a = 0; a < nucs.length; a++) {
+        const na = nucs[a];
+        if ((na.comp !== "cytosol" && na.comp !== "ims") || na.tr) continue;
+        for (let b = a + 1; b < nucs.length; b++) {
+          const nb = nucs[b];
+          if (nb.comp !== na.comp || nb.tr) continue;
+          const dx = nb.pos[0] - na.pos[0], dy = nb.pos[1] - na.pos[1], dz = nb.pos[2] - na.pos[2];
+          const d = Math.hypot(dx, dy, dz) + 1e-5;
+          if (d < 25.0) {
+            const pushS = (25.0 - d) * 3.0 * h;
+            na.vel[0] -= (dx / d) * pushS; na.vel[1] -= (dy / d) * pushS; na.vel[2] -= (dz / d) * pushS;
+            nb.vel[0] += (dx / d) * pushS; nb.vel[1] += (dy / d) * pushS; nb.vel[2] += (dz / d) * pushS;
+          }
+        }
+      }
+      if (wcActive && wcBridge) {
+        wcBridge.cytoAtpCredits = nucs.filter(n => n.comp === "cytosol" && n.isATP).length;
       }
 
       for (const pi of pis) {
@@ -2919,8 +2980,8 @@ function createWholeCellSim(wcMeta, wcBridge, mitoSim) {
     if (sparks.length > 36) sparks.shift();
   }
 
-  function drift(p, x0, x1, y0, y1, z0, z1, h, speed, tgt, pull) {
-    const damp = Math.exp(-h * 3.8);
+  function drift(p, x0, x1, y0, y1, z0, z1, h, speed, tgt, pull, vMax = 26.0) {
+    const damp = Math.exp(-h * 4.2);
     const kick = Math.sqrt(Math.max(h, 1e-4)) * speed;
     p.vel[0] = p.vel[0] * damp + (Math.random() - 0.5) * kick;
     p.vel[1] = p.vel[1] * damp + (Math.random() - 0.5) * kick;
@@ -2928,10 +2989,15 @@ function createWholeCellSim(wcMeta, wcBridge, mitoSim) {
     if (tgt && pull > 0) {
       const dx = tgt[0] - p.pos[0], dy = tgt[1] - p.pos[1], dz = tgt[2] - p.pos[2];
       const d = Math.hypot(dx, dy, dz) + 1e-5;
-      const f = Math.min(pull, d * 2.2);
-      p.vel[0] += (dx / d) * f * h * 3.2;
-      p.vel[1] += (dy / d) * f * h * 3.2;
-      p.vel[2] += (dz / d) * f * h * 3.2;
+      const f = Math.min(pull, d * 1.4);
+      p.vel[0] += (dx / d) * f * h * 1.35;
+      p.vel[1] += (dy / d) * f * h * 1.35;
+      p.vel[2] += (dz / d) * f * h * 1.35;
+    }
+    const vm = Math.hypot(p.vel[0], p.vel[1], p.vel[2]);
+    if (vMax > 0 && vm > vMax) {
+      const sc = vMax / vm;
+      p.vel[0] *= sc; p.vel[1] *= sc; p.vel[2] *= sc;
     }
     p.pos[0] += p.vel[0] * h; p.pos[1] += p.vel[1] * h; p.pos[2] += p.vel[2] * h;
     if (p.pos[0] < x0) { p.pos[0] = x0; p.vel[0] = Math.abs(p.vel[0]) * 0.5; }
@@ -2955,10 +3021,11 @@ function createWholeCellSim(wcMeta, wcBridge, mitoSim) {
     wcBridge.cytoAtpCredits = (cfg.mitoPreset === "oligomycin" || cfg.mitoPreset === "vdac_closed") ? 0 : 2;
     wcBridge.mamCaBurst = (cfg.ip3Open > 0.7 || cfg.sercaBlock > 0.5) ? 1.0 : 0.0;
 
-    if (syncMito && mitoSim) mitoSim.setPreset(cfg.mitoPreset);
+    if (syncMito && mitoSim) mitoSim.reset(cfg.mitoPreset);
     wcBridge.glycPyrBuilt = 0;
 
-    glcs = []; // Unified carbon pool now lives continuously inside mitoSim.pyrs (ZERO mid-screen teleports after PKM2!)
+    glcs = []; // Unified carbon pool lives continuously inside mitoSim.pyrs
+    cytoAtps = []; // Unified Cytosolic ATP/ADP pool lives continuously inside mitoSim.nucs (ZERO clumping over VDAC1-Right!)
     erCas = Array.from({ length: 20 }, (_, i) => ({
       comp: i < 16 ? "er" : "mam_cyto",
       pos: i < 16
@@ -2966,12 +3033,37 @@ function createWholeCellSim(wcMeta, wcBridge, mitoSim) {
         : [10 + Math.random() * 185, 165 + Math.random() * 120, (Math.random() - 0.5) * 70],
       vel: [0, 0, 0], cd: 0, tr: null,
     }));
-    cytoAtps = Array.from({ length: 12 }, (_, i) => ({
-      isATP: i < 4 && cfg.mitoPreset === "normal",
-      targetKind: i % 3 === 0 ? "serca" : "kinesin",
-      pos: [220 + Math.random() * 220, 152 + Math.random() * 115, (Math.random() - 0.5) * 65],
-      vel: [0, 0, 0], cd: 0,
-    }));
+
+    const serC0 = lm.serca_cyto || [192, 272, 0];
+    const mtStart0 = lm.mt_start_x || 285.0;
+    const mtEnd0 = lm.mt_end_x || 525.0;
+    const mtY0 = lm.mt_y || 248.0;
+    wcBridge.sercaTarget = serC0;
+    wcBridge.kinesinTarget = [kinesinX, mtY0 + 38, 0];
+    wcBridge.onSercaAtp = () => {
+      if (cfg.sercaBlock > 0.5) return false;
+      const cCa = erCas.find(c => c.comp === "mam_cyto" && !c.tr && c.cd <= 0);
+      if (!cCa) return false;
+      cCa.tr = {
+        a: [...cCa.pos],
+        b: [serC0[0], 394, serC0[2]],
+        t: 0, dur: 0.65,
+        done: () => { cCa.comp = "er"; cCa.cd = 0.55; cCa.vel = [-10, 14, 0]; sercaPumped++; addSpark(serC0, 3, 0.48); },
+      };
+      return true;
+    };
+    wcBridge.onKinesinAtp = () => {
+      if (Math.abs(kinesinTargetX - kinesinX) >= 8.0) return false;
+      kinesinSteps++;
+      kinesinTargetX += 80.0;
+      if (kinesinTargetX > mtEnd0 + 10.0) {
+        kinesinX = mtStart0;
+        kinesinTargetX = mtStart0 + 80.0;
+      }
+      kinesinStridePhase = 1.0;
+      addSpark([kinesinX, mtY0 + 38, 0], 6, 0.55);
+      return true;
+    };
     const dEl = document.getElementById("wc-desc");
     if (dEl) dEl.textContent = cfg.desc;
   }
@@ -3020,76 +3112,27 @@ function createWholeCellSim(wcMeta, wcBridge, mitoSim) {
         if (stepTr(ca, h)) { if (ca.comp === "er") erCount++; continue; }
         if (ca.comp === "er") {
           erCount++;
-          drift(ca, -95, 250, 382, 435, -80, 80, h, 54.0, [ip3P[0], 392, ip3P[2]], cfg.ip3Open * 78.0);
+          drift(ca, -95, 250, 382, 435, -80, 80, h, 30.0, [ip3P[0], 392, ip3P[2]], cfg.ip3Open * 36.0, 24.0);
           if (ca.cd <= 0 && Math.random() < h * (0.4 + 3.2 * cfg.ip3Open)) {
             if (Math.hypot(ca.pos[0] - ip3P[0], ca.pos[1] - 392, ca.pos[2] - ip3P[2]) < 56.0) {
               // Physically glide DOWN through the 4-fold 3JAV IP3R1 pore channel (ZERO 165 A teleport!)
               ca.tr = {
                 a: [...ca.pos],
                 b: [ip3C[0] + (Math.random() - 0.5) * 14, ip3C[1] - 18, ip3C[2]],
-                t: 0, dur: 0.45,
-                done: () => { ca.comp = "mam_cyto"; ca.cd = 0.45; ca.vel = [(Math.random() - 0.5) * 20, -40, 0]; ip3Released++; addSpark(ip3C, 5, 0.45); },
+                t: 0, dur: 0.62,
+                done: () => { ca.comp = "mam_cyto"; ca.cd = 0.45; ca.vel = [(Math.random() - 0.5) * 14, -18, 0]; ip3Released++; addSpark(ip3C, 5, 0.45); },
               };
             }
           }
         } else {
           const tgt = cfg.sercaBlock < 0.5 ? serC : [26, 152, 0];
-          drift(ca, -40, 240, 146, 305, -75, 75, h, 56.0, tgt, 58.0);
+          drift(ca, -40, 240, 146, 305, -75, 75, h, 30.0, tgt, 34.0, 24.0);
         }
       }
       wcBridge.mamCaBurst = (cfg.ip3Open > 0.7 || (cfg.sercaBlock > 0.5 && erCount < 12)) ? 1.0 : 0.0;
 
-      // 3. CYTOSOLIC ATP DELIVERY (FROM VDAC1-RIGHT) -> POWERS BOTH 1SU4 SERCA1a & 3KIN KINESIN-1!
-      for (const nu of cytoAtps) {
-        nu.cd = Math.max(0, nu.cd - h);
-        if (!nu.isATP) {
-          drift(nu, 165, 530, 146, 305, -70, 70, h, 60.0, vRight, 84.0);
-          if (nu.cd <= 0 && wcBridge.cytoAtpCredits > 0) {
-            if (Math.hypot(nu.pos[0] - vRight[0], nu.pos[1] - vRight[1], nu.pos[2] - vRight[2]) < 58.0) {
-              wcBridge.cytoAtpCredits--;
-              nu.isATP = true; nu.cd = 0.35;
-              nu.vel = [0, 42, 0];
-              addSpark(vRight, 2, 0.40);
-            }
-          }
-        } else if (nu.targetKind === "serca") {
-          drift(nu, 145, 420, 146, 305, -70, 70, h, 60.0, serC, 86.0);
-          if (nu.cd <= 0 && cfg.sercaBlock < 0.5) {
-            if (Math.hypot(nu.pos[0] - serC[0], nu.pos[1] - serC[1], nu.pos[2] - serC[2]) < 52.0) {
-              const cCa = erCas.find(c => c.comp === "mam_cyto" && !c.tr && c.cd <= 0);
-              if (cCa) {
-                // REAL SERCA1a CAUSAL PUMPING: smooth glide UP through 1SU4 TM helices into ER lumen!
-                nu.isATP = false; nu.cd = 0.45;
-                cCa.tr = {
-                  a: [...cCa.pos],
-                  b: [serC[0], 394, serC[2]],
-                  t: 0, dur: 0.45,
-                  done: () => { cCa.comp = "er"; cCa.cd = 0.50; cCa.vel = [-18, 28, 0]; sercaPumped++; addSpark(serC, 3, 0.48); },
-                };
-              }
-            }
-          }
-        } else {
-          // Target = live walking 3KIN Kinesin-1 motor heads on 1JFF Microtubule!
-          const kinPos = [kinesinX, mtY + 38, 0];
-          drift(nu, 235, 560, 146, 320, -70, 70, h, 60.0, kinPos, 88.0);
-          if (nu.cd <= 0 && Math.abs(kinesinTargetX - kinesinX) < 6.0) {
-            if (Math.hypot(nu.pos[0] - kinPos[0], nu.pos[1] - kinPos[1], nu.pos[2] - kinPos[2]) < 54.0) {
-              // REAL KINESIN-1 MECHANIC STEP: 1 Cytosolic ATP from F0F1->ANT->VDAC1 -> +80 A (8 nm) stride!
-              nu.isATP = false; nu.cd = 0.45;
-              nu.vel = [-24, -36, 0];
-              kinesinSteps++;
-              kinesinTargetX += 80.0;
-              if (kinesinTargetX > mtEnd + 10.0) {
-                kinesinX = mtStart;
-                kinesinTargetX = mtStart + 80.0;
-              }
-              kinesinStridePhase = 1.0;
-              addSpark(kinPos, 6, 0.55);
-            }
-          }
-        }
-      }
+      // Keep Kinesin-1 target synced for mitoSim's unified Cytosolic ATP pool!
+      wcBridge.kinesinTarget = [kinesinX, mtY + 38, 0];
 
       // Smooth physical Kinesin-1 hand-over-hand translation & +18 deg rocking stride!
       kinesinX += (kinesinTargetX - kinesinX) * (1.0 - Math.exp(-h * 6.5));
