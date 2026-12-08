@@ -3281,17 +3281,14 @@ async function boot() {
     return Math.sqrt(rmsd2 / n);
   }
 
-  // Shared 3D Cytoplasmic Water Tide velocity field (divergence-free viscous eddies around 70S ribosome):
-  // Driven identically onto ALL H2O droplets, Mg2+ ions, free tRNAs, EF-Tu, and EF-G so nearby molecules
-  // visibly ride the exact same fluid currents (ZERO uncanny disconnected swerving in empty vacuum!).
+  // Shared 3D Isotropic Cytoplasmic Thermal Micro-Eddies (ZERO artificial equatorial swirl or Saturn ring!):
+  // At 25 nm scale (Re ~ 1e-5), real cytosol has zero steady vortex — only slow, divergence-free 3D Stokes eddies.
   function sampleWaterTide(pos, t) {
-    const r = Math.hypot(pos[0], pos[1], pos[2]) + 1e-6;
-    const nx = pos[0] / r, ny = pos[1] / r, nz = pos[2] / r;
-    const px = pos[0] * 0.018, py = pos[1] * 0.018, pz = pos[2] * 0.018;
-    // Gentle azimuthal cytoplasmic stream + 3D slow-rolling thermal micro-eddies
-    const vx = -nz * 8.5 + Math.sin(py + t * 0.85) * 7.5 + Math.cos(pz * 1.2 - t * 0.65) * 5.0;
-    const vy = -ny * 3.5 + Math.sin(pz + t * 0.75) * 7.5 + Math.cos(px * 1.1 + t * 0.60) * 5.0;
-    const vz =  nx * 8.5 + Math.sin(px - t * 0.80) * 7.5 + Math.cos(py * 1.2 - t * 0.55) * 5.0;
+    const px = pos[0] * 0.015, py = pos[1] * 0.015, pz = pos[2] * 0.015;
+    // Divergence-free 3D ABC-like isotropic thermal micro-eddies (mean velocity = 0, zero azimuthal carousel!)
+    const vx = Math.sin(py + t * 0.55) * 4.2 + Math.cos(pz * 1.15 - t * 0.45) * 3.4;
+    const vy = Math.sin(pz + t * 0.50) * 4.2 + Math.cos(px * 1.15 + t * 0.42) * 3.4;
+    const vz = Math.sin(px - t * 0.52) * 4.2 + Math.cos(py * 1.15 - t * 0.48) * 3.4;
     return [vx, vy, vz];
   }
 
@@ -3323,46 +3320,59 @@ async function boot() {
     return [fx, fy, fz];
   }
 
-  // Strictly overdamped free 3D swimming driven by the VISIBLE Water Tide + Screened Debye-Huckel E-field
-  // + real elastic collisions with visible H2O/Mg2+ bath particles (ZERO invisible private random swerves!)
+  // Strictly overdamped 310 K Brownian swimming & tumbling driven by isotropic Stokes micro-eddies
+  // + screened Debye-Huckel E-field + continuous 3D rotational/translational Brownian jiggling + H2O/Mg2+ collisions!
   function stepFreeTrna(t, h) {
     const curC = meanPts(t.pts);
     const r = Math.hypot(curC[0], curC[1], curC[2]) + 1e-6;
     const nx = curC[0] / r, ny = curC[1] / r, nz = curC[2] / r;
 
-    // 1. Shared visible cytoplasmic water tide
+    // 1. Slow isotropic 3D cytoplasmic micro-eddy (zero orbital carousel!)
     const tide = sampleWaterTide(curC, world.fluidTime || 0.0);
     // 2. Real screened Debye-Huckel electrostatic force on negatively charged -76e tRNA backbone
     const eF = sampleDebyeEForce(curC, -1.0);
     const eMag = Math.hypot(eF[0], eF[1], eF[2]);
-    const eCap = eMag > 1e-4 ? Math.min(16.0, eMag * 2.2) / eMag : 0.0;
+    const eCap = eMag > 1e-4 ? Math.min(11.0, eMag * 1.6) / eMag : 0.0;
 
-    // 3. Decaying momentum impulse received from actual visible H2O/Mg2+ collisions (t.ouVel & t.ouAng)
-    const kickDamp = Math.exp(-h * 2.2);
+    // 3. Continuous 310 K Ornstein-Uhlenbeck Brownian translation + rotational tumbling (damped syrupy Stokes fluid!)
+    const kickDamp = Math.exp(-h * 3.8);
+    const rotDamp = Math.exp(-h * 2.8);
+    const sqH = Math.sqrt(Math.max(1e-4, h));
     for (let c = 0; c < 3; c++) {
-      t.ouVel[c] *= kickDamp;
-      t.ouAng[c] *= kickDamp;
+      t.ouVel[c] = t.ouVel[c] * kickDamp + (Math.random() - 0.5) * 26.0 * sqH;
+      t.ouAng[c] = t.ouAng[c] * rotDamp + (Math.random() - 0.5) * 1.65 * sqH;
     }
 
     let vx = tide[0] + eF[0] * eCap + t.ouVel[0];
     let vy = tide[1] + eF[1] * eCap + t.ouVel[1];
     let vz = tide[2] + eF[2] * eCap + t.ouVel[2];
-    if (r < 122.0) {
-      const push = Math.min(28.0, (122.0 - r) * 1.15);
-      vx += nx * push; vy += ny * push; vz += nz * push;
-    } else if (r > 192.0) {
-      const pull = Math.min(24.0, (r - 192.0) * 0.60);
+    // Soft two-lobe steric exclusion (50S & 30S) instead of a rigid spherical ring bounce!
+    for (const lobe of [[0, 12, -14, 96], [0, -18, 22, 90]]) {
+      const lx = curC[0] - lobe[0], ly = curC[1] - lobe[1], lz = curC[2] - lobe[2];
+      const ld = Math.hypot(lx, ly, lz) + 1e-5;
+      if (ld < lobe[3]) {
+        const push = Math.min(18.0, (lobe[3] - ld) * 0.75);
+        vx += (lx / ld) * push; vy += (ly / ld) * push; vz += (lz / ld) * push;
+      }
+    }
+    if (r > 205.0) {
+      const pull = Math.min(14.0, (r - 205.0) * 0.35);
       vx -= nx * pull; vy -= ny * pull; vz -= nz * pull;
     }
 
-    const vBlend = 1.0 - Math.exp(-h * 4.0);
+    // Overdamped viscous Stokes velocity cap (prevents unnatural fast "flying"!)
+    const vRaw = Math.hypot(vx, vy, vz);
+    const vCap = 24.0;
+    if (vRaw > vCap) { const sc = vCap / vRaw; vx *= sc; vy *= sc; vz *= sc; }
+
+    const vBlend = 1.0 - Math.exp(-h * 8.0); // Fast viscous relaxation -> true low-Re overdamped Brownian bobbing!
     t.vel[0] += (vx - t.vel[0]) * vBlend;
     t.vel[1] += (vy - t.vel[1]) * vBlend;
     t.vel[2] += (vz - t.vel[2]) * vBlend;
     const dx = t.vel[0] * h, dy = t.vel[1] * h, dz = t.vel[2] * h;
 
     const wMag = Math.hypot(t.ouAng[0], t.ouAng[1], t.ouAng[2]);
-    const dAng = Math.min(0.055, wMag * h);
+    const dAng = Math.min(0.065, wMag * h);
     const ax = wMag > 1e-6 ? [t.ouAng[0] / wMag, t.ouAng[1] / wMag, t.ouAng[2] / wMag] : [0, 1, 0];
 
     for (let i = 0; i < t.pts.length; i++) {
@@ -4205,9 +4215,10 @@ async function boot() {
     // Smoothly tanh-saturated overdamped Stokes-Einstein drift for globular factors (EF-Tu, EF-G):
     // When free, rides the EXACT SAME visible Water Tide + Debye-Huckel E-field + colliding H2O/Mg2+ kicks!
     const stepOverdampedPoint = (obj, target, vMax, kPull, thermalAmp, stepH) => {
-      const kickDamp = Math.exp(-stepH * 2.2);
+      const kickDamp = Math.exp(-stepH * 3.6);
+      const sqH = Math.sqrt(Math.max(1e-4, stepH));
       for (let c = 0; c < 3; c++) {
-        obj.ouVel[c] *= kickDamp;
+        obj.ouVel[c] = obj.ouVel[c] * kickDamp + (target ? 0.0 : (Math.random() - 0.5) * thermalAmp * 1.9 * sqH);
       }
 
       let vDesX, vDesY, vDesZ, retVal;
@@ -4226,20 +4237,25 @@ async function boot() {
         const tide = sampleWaterTide(obj.pos, world.fluidTime || 0.0);
         const eF = sampleDebyeEForce(obj.pos, -0.45);
         const eMag = Math.hypot(eF[0], eF[1], eF[2]);
-        const eCap = eMag > 1e-4 ? Math.min(10.0, eMag * 1.4) / eMag : 0.0;
+        const eCap = eMag > 1e-4 ? Math.min(8.0, eMag * 1.2) / eMag : 0.0;
         vDesX = tide[0] + eF[0] * eCap + obj.ouVel[0];
         vDesY = tide[1] + eF[1] * eCap + obj.ouVel[1];
         vDesZ = tide[2] + eF[2] * eCap + obj.ouVel[2];
-        if (r < 118.0) {
-          const push = Math.min(28.0, (118.0 - r) * 1.15);
-          vDesX += nx * push; vDesY += ny * push; vDesZ += nz * push;
-        } else if (r > 170.0) {
-          const pull = Math.min(26.0, (r - 170.0) * 0.85);
+        for (const lobe of [[0, 12, -14, 94], [0, -18, 22, 88]]) {
+          const lx = obj.pos[0] - lobe[0], ly = obj.pos[1] - lobe[1], lz = obj.pos[2] - lobe[2];
+          const ld = Math.hypot(lx, ly, lz) + 1e-5;
+          if (ld < lobe[3]) {
+            const push = Math.min(18.0, (lobe[3] - ld) * 0.75);
+            vDesX += (lx / ld) * push; vDesY += (ly / ld) * push; vDesZ += (lz / ld) * push;
+          }
+        }
+        if (r > 190.0) {
+          const pull = Math.min(16.0, (r - 190.0) * 0.45);
           vDesX -= nx * pull; vDesY -= ny * pull; vDesZ -= nz * pull;
         }
         retVal = r;
       }
-      const vBlend = 1.0 - Math.exp(-stepH * (target ? 7.5 : 4.0));
+      const vBlend = 1.0 - Math.exp(-stepH * 8.0);
       obj.vel[0] += (vDesX - obj.vel[0]) * vBlend;
       obj.vel[1] += (vDesY - obj.vel[1]) * vBlend;
       obj.vel[2] += (vDesZ - obj.vel[2]) * vBlend;
@@ -4272,10 +4288,17 @@ async function boot() {
         }
         const r = Math.hypot(s.pos[0], s.pos[1], s.pos[2]) + 1e-6;
         const nx = s.pos[0] / r, ny = s.pos[1] / r, nz = s.pos[2] / r;
-        const rMin = isMg ? 94.0 : 106.0;
-        const rMax = isMg ? 156.0 : 225.0;
-        if (r < rMin) { const p = (rMin - r) * 2.4; vx += nx * p; vy += ny * p; vz += nz * p; }
-        else if (r > rMax) { const p = (r - rMax) * 1.4; vx -= nx * p; vy -= ny * p; vz -= nz * p; }
+        // Soft surface-hugging 2-lobe exclusion (ZERO artificial circular tidal ring around the ribosome!)
+        for (const lobe of [[0, 12, -14, isMg ? 78 : 88], [0, -18, 22, isMg ? 72 : 82]]) {
+          const lx = s.pos[0] - lobe[0], ly = s.pos[1] - lobe[1], lz = s.pos[2] - lobe[2];
+          const ld = Math.hypot(lx, ly, lz) + 1e-5;
+          if (ld < lobe[3]) {
+            const p = (lobe[3] - ld) * 1.4;
+            vx += (lx / ld) * p; vy += (ly / ld) * p; vz += (lz / ld) * p;
+          }
+        }
+        const rMax = isMg ? 168.0 : 235.0;
+        if (r > rMax) { const p = (r - rMax) * 0.7; vx -= nx * p; vy -= ny * p; vz -= nz * p; }
 
         // Add subtle 310 K thermal darting to tiny light water/ion particles (far faster than heavy tRNA!)
         const thAmp = isMg ? 14.0 : 24.0;
@@ -4519,18 +4542,19 @@ async function boot() {
             world.stageNote = "LOW GTP / HIGH GDP · Waiting for GTP-charged ternary complex";
             world.dwellTimer = 1.0;
           } else {
-            // ZERO long-range phantom tractor beam!
-            // Recruit when a freely diffusing ternary complex enters reach of a waving 50S L7/L12 bL12 hand!
-            // Real bL12 linkers sweep a ~95 A capture hemisphere; if none is immediately at the tip,
-            // widen capture radius smoothly with wait time so finite-box diffusion never stalls!
+            // Recruit ONLY a freely diffusing ternary complex on the OPEN factor-binding side within bL12 stalk reach!
+            // (Prevents grabbing a tRNA from the back side of the ribosome and flying it through the 50S/30S body!)
             world.scanTimer = (world.scanTimer || 0.0) + h;
-            let hitT = -1, hitStalk = -1, bestD = 76.0 + Math.min(90.0, world.scanTimer * 35.0);
+            let hitT = -1, hitStalk = -1, bestD = 72.0 + Math.min(52.0, world.scanTimer * 22.0);
             for (const st of world.l7Stalks) {
               const tip = st.pts[st.pts.length - 1];
               for (const t of world.trnas) {
                 if (t.mode !== "free" || t.eftuId < 0) continue;
                 const ef = world.eftus[t.eftuId];
                 if (!ef || !ef.hasGTP) continue;
+                // Require the ternary complex to be in front of the open A-site vestibule hemisphere!
+                const sideProj = (ef.pos[0] - srlPos[0]) * entryDir[0] + (ef.pos[1] - srlPos[1]) * entryDir[1] + (ef.pos[2] - srlPos[2]) * entryDir[2];
+                if (sideProj < -28.0 && world.scanTimer < 2.2) continue;
                 const d = Math.hypot(ef.pos[0] - tip[0], ef.pos[1] - tip[1], ef.pos[2] - tip[2]);
                 if (d < bestD) { bestD = d; hitT = t.id; hitStalk = st.id; }
               }
@@ -4774,8 +4798,8 @@ async function boot() {
             }
           }
         } else if (t.mode === "docking_at") {
-          // Pulled into SRL/A-site vestibule by L7/L12 stalk tether on EF-Tu!
-          t.rmsd = stepTrnaTowardPose(t, mach.trna_at, 78.0, 3.6, 5.0, 3.2, 2.0, h);
+          // Gently reeled into SRL/A-site vestibule by L7/L12 stalk tether on EF-Tu (overdamped viscous glide, no missile zip!)
+          t.rmsd = stepTrnaTowardPose(t, mach.trna_at, 44.0, 2.8, 3.8, 2.8, 2.2, h);
         } else if (t.mode === "accommodating") {
           // Real hinged elastic catapult rotation around the H-bond-locked anticodon!
           t.rmsd = stepHingedTrna(t, mach.trna_a, 5.4, 4.4, h);
@@ -4803,7 +4827,7 @@ async function boot() {
         if (ef.mode === "docking") {
           const t = world.trnas[ef.trnaId];
           const cca = t && t.pts.length ? t.pts[t.pts.length - 1] : mach.eftu_dock;
-          stepOverdampedPoint(ef, [cca[0] + 10, cca[1] - 4, cca[2] + 6], 78.0, 4.2, 2.2, h);
+          stepOverdampedPoint(ef, [cca[0] + 10, cca[1] - 4, cca[2] + 6], 46.0, 3.2, 2.0, h);
         } else if (ef.mode === "paired") {
           const t = world.trnas[ef.trnaId];
           if (t && t.mode === "free" && t.pts.length) {
