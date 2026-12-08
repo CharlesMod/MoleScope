@@ -324,7 +324,9 @@ class MicroscopeAssets:
         """
         cache_path = Path(__file__).resolve().parents[3] / "data" / "structures" / "7K00_machinery.json"
         if cache_path.exists():
-            return json.loads(cache_path.read_text())
+            cached = json.loads(cache_path.read_text())
+            if "mrna_channel" in cached and "l7l12_base" in cached and "trna_ap" in cached:
+                return cached
 
         parsed = parse_mmcif_heavy_atoms(fetch_rcsb_cif("7K00"), pdb_id="7K00")
         xyz = parsed["xyz"].astype(np.float64)
@@ -385,19 +387,153 @@ class MicroscopeAssets:
             rp = (trna_a[i] - ac_a) @ R_bend.T + ac_a + np.array([18.0, 4.0, 10.0]) * w
             trna_at[i] = trna_a[i] * (1.0 - w) + rp * w
 
-        # Real 7K00 mRNA backbone (Chain X, nt 13..24) extended smoothly 8 nt on 5' (exit) & 3' (entry)
+        # Real post-PTC hybrid intermediates (A/P and P/E):
+        # Anticodon stem-loop stays base-paired on the 30S mRNA codon (A or P), while the 3'-CCA acceptor stem
+        # & elbow thermally swing forward into the next 50S pocket (P or E) during spontaneous 30S ratcheting!
+        trna_ap = trna_a.copy()
+        trna_pe = trna_p.copy()
+        for i in range(len(trna_a)):
+            w_acc = min(1.0, max(0.0, (abs(i - ac_idx) - 4.0) / 11.0))
+            w_acc = w_acc * w_acc * (3.0 - 2.0 * w_acc)
+            # Blend smoothly from anticodon-anchored 30S site to next 50S site at acceptor end
+            trna_ap[i] = trna_a[i] * (1.0 - 0.85 * w_acc) + trna_p[i] * (0.85 * w_acc)
+            trna_pe[i] = trna_p[i] * (1.0 - 0.85 * w_acc) + trna_e[i] * (0.85 * w_acc)
+
+        # Real 7K00 23S rRNA mechanical anchors (SRL, L7/L12 stalk base H43/H44, L1 stalk hinge H76, 23S A-loop)
+        u_ch, cnts = np.unique(ch, return_counts=True)
+        r23_ch = u_ch[int(np.argmax(cnts))]
+        m23 = ch == r23_ch
+
+        def _r23_mean(lo: int, hi: int, fallback: list[float]) -> np.ndarray:
+            sel = m23 & (rs >= lo) & (rs <= hi)
+            return xyz[sel].mean(axis=0) if np.any(sel) else np.array(fallback, dtype=np.float64)
+
+        srl_pos = _r23_mean(2653, 2667, [17.5, -24.9, 60.8])
+        l7l12_base = _r23_mean(1051, 1108, [62.3, -51.0, 55.2])
+        l1_base = _r23_mean(2095, 2195, [-10.8, 32.9, -66.0])
+        a_loop_pos = _r23_mean(2550, 2558, [-0.2, -16.4, 17.8])
+
+        # Real 7K00 mRNA backbone (Chain X, nt 13..24) + clearance-weighted 3D cavity tracing
+        # through BOTH the real 30S 5' mRNA exit channel and 30S 3' mRNA entry channel (zero clipping!).
         mx = ch == "X"
         u_mrna = np.sort(np.unique(rs[mx]))
         mrna_core = np.array([xyz[mx & (rs == r)].mean(axis=0) for r in u_mrna], dtype=np.float64)
-        # 5' direction (nt 13 -> earlier) and 3' direction (nt 24 -> later)
-        d5 = mrna_core[0] - mrna_core[2]
-        d5 /= np.linalg.norm(d5) + 1e-12
-        d3 = mrna_core[-1] - mrna_core[-3]
-        d3 /= np.linalg.norm(d3) + 1e-12
+        d5_init = mrna_core[0] - mrna_core[2]
+        d5_init /= np.linalg.norm(d5_init) + 1e-12
+        d3_init = mrna_core[-1] - mrna_core[-3]
+        d3_init /= np.linalg.norm(d3_init) + 1e-12
+
+        # All ribosomal heavy atoms (50S + 30S) excluding mRNA (X) and tRNAs (Y, Z, 5)
+        ribo_mask = (ch != "X") & (ch != "Y") & (ch != "Z") & (ch != "5")
+        tree_ribo = cKDTree(xyz[ribo_mask])
+
+        def _trace_mrna_channel(start_pt: np.ndarray, fwd_dir: np.ndarray) -> np.ndarray:
+            """Find the widest clash-free 3D cavity path from a Chain X endpoint out to open cytoplasm."""
+            e0 = fwd_dir / (np.linalg.norm(fwd_dir) + 1e-12)
+            tmp = np.array([1.0, 0.0, 0.0]) if abs(e0[0]) < 0.8 else np.array([0.0, 1.0, 0.0])
+            e1 = np.cross(e0, tmp)
+            e1 /= np.linalg.norm(e1) + 1e-12
+            e2 = np.cross(e0, e1)
+
+            step = 2.0
+            ni, nj, nk = 42, 31, 31
+            ii = (np.arange(ni) - 2) * step
+            jj = (np.arange(nj) - nj // 2) * step
+            kk = (np.arange(nk) - nk // 2) * step
+            GI, GJ, GK = np.meshgrid(ii, jj, kk, indexing="ij")
+            pts_g = start_pt + GI[..., None] * e0 + GJ[..., None] * e1 + GK[..., None] * e2
+            clr_g = tree_ribo.query(pts_g.reshape(-1, 3))[0].reshape(ni, nj, nk)
+
+            si, sj, sk = 2, nj // 2, nk // 2
+            inf = 1e18
+            dist_g = np.full((ni, nj, nk), inf)
+            parent_g = np.full((ni, nj, nk, 3), -1, dtype=np.int16)
+            dist_g[si, sj, sk] = 0.0
+            pq_g: list[tuple[float, int, int, int]] = [(0.0, si, sj, sk)]
+            nbrs_g = [
+                (di, dj, dk, float(np.sqrt(di * di + dj * dj + dk * dk) * step))
+                for di in (-1, 0, 1)
+                for dj in (-1, 0, 1)
+                for dk in (-1, 0, 1)
+                if not (di == 0 and dj == 0 and dk == 0)
+            ]
+
+            goal_g = (si, sj, sk)
+            while pq_g:
+                d_cur, i, j, k = heapq.heappop(pq_g)
+                if d_cur > dist_g[i, j, k]:
+                    continue
+                if clr_g[i, j, k] >= 10.8 and i >= 10:
+                    goal_g = (i, j, k)
+                    break
+                for di, dj, dk, elen in nbrs_g:
+                    ni_, nj_, nk_ = i + di, j + dj, k + dk
+                    if 0 <= ni_ < ni and 0 <= nj_ < nj and 0 <= nk_ < nk:
+                        c = float(clr_g[ni_, nj_, nk_])
+                        if c < 2.6:
+                            continue
+                        wall_pen = (5.0 / max(c - 1.5, 0.25)) ** 3.2
+                        back_pen = 1.8 if di < 0 else 0.0
+                        nd = d_cur + elen * (1.0 + wall_pen + back_pen)
+                        if nd < dist_g[ni_, nj_, nk_]:
+                            dist_g[ni_, nj_, nk_] = nd
+                            parent_g[ni_, nj_, nk_] = (i, j, k)
+                            heapq.heappush(pq_g, (nd, ni_, nj_, nk_))
+
+            raw = []
+            cur_g: tuple[int, int, int] | None = goal_g
+            while cur_g is not None and cur_g[0] >= 0:
+                raw.append(pts_g[cur_g])
+                p = parent_g[cur_g]
+                cur_g = (int(p[0]), int(p[1]), int(p[2])) if p[0] >= 0 else None
+            raw.reverse()
+            arr = np.asarray(raw, dtype=np.float64)
+            arr[0] = start_pt
+
+            # Clearance-preserving Laplacian smoothing (endpoints pinned, min clearance >= 3.5 A)
+            S = arr.copy()
+            for _ in range(14):
+                cand = S.copy()
+                if len(S) > 2:
+                    cand[1:-1] = 0.25 * S[:-2] + 0.50 * S[1:-1] + 0.25 * S[2:]
+                    c_clr = tree_ribo.query(cand)[0]
+                    ok = c_clr >= 3.5
+                    ok[0] = False
+                    ok[-1] = False
+                    S[ok] = cand[ok]
+            return S
+
+        chan_5_out = _trace_mrna_channel(mrna_core[0], d5_init)
+        chan_3_out = _trace_mrna_channel(mrna_core[-1], d3_init)
+        # Assemble continuous 5' exit port -> Chain X decoding groove -> 3' entry port polyline
+        raw_channel = np.vstack([chan_5_out[::-1][:-1], mrna_core, chan_3_out[1:]])
+        seg_ch = np.linalg.norm(np.diff(raw_channel, axis=0), axis=1)
+        arc_ch = np.concatenate([[0.0], np.cumsum(seg_ch)])
+        chan_total_len = float(arc_ch[-1])
+
+        # Exact arc positions of P-site codon start (core idx 3 = nt 16) and A-site codon start (core idx 6 = nt 19)
+        core_offset = len(chan_5_out) - 1
+        mrna_p_s = float(arc_ch[core_offset + 3])
+        mrna_a_s = float(arc_ch[core_offset + 6])
+
+        # Uniformly resample full 30S mRNA channel (~3.4 A/waypoint)
+        n_chan = max(32, int(round(chan_total_len / 3.4)) + 1)
+        u_chan = np.linspace(0.0, chan_total_len, n_chan)
+        chan_resamp = np.column_stack([np.interp(u_chan, arc_ch, raw_channel[:, c]) for c in range(3)])
+        chan_clr = tree_ribo.query(chan_resamp)[0]
+        mrna_channel = np.column_stack([chan_resamp, chan_clr])
+
+        # Outward open-cytoplasm tangents at 5' exit port (idx 0) and 3' entry port (idx -1)
+        mrna_5_dir = chan_resamp[0] - chan_resamp[min(4, len(chan_resamp) - 1)]
+        mrna_5_dir /= np.linalg.norm(mrna_5_dir) + 1e-12
+        mrna_3_dir = chan_resamp[-1] - chan_resamp[max(0, len(chan_resamp) - 5)]
+        mrna_3_dir /= np.linalg.norm(mrna_3_dir) + 1e-12
+
+        # Backward-compatible 28-nt mrna_path sampled symmetrically around Chain X along the clash-free channel
         step_nt = float(np.median(np.linalg.norm(np.diff(mrna_core, axis=0), axis=1)))
-        pre_5 = np.array([mrna_core[0] + d5 * step_nt * k for k in range(8, 0, -1)], dtype=np.float64)
-        post_3 = np.array([mrna_core[-1] + d3 * step_nt * k for k in range(1, 9)], dtype=np.float64)
-        mrna_path = np.vstack([pre_5, mrna_core, post_3])  # 28 nt positions along real 30S mRNA groove
+        u_compat = mrna_a_s + (np.arange(28) - 14) * step_nt
+        u_compat_clamped = np.clip(u_compat, 0.0, chan_total_len)
+        mrna_path = np.column_stack([np.interp(u_compat_clamped, arc_ch, raw_channel[:, c]) for c in range(3)])
 
         # Factor-binding entrance (open +X intersubunit cleft) & E-site exit vector (-Z past L1 stalk)
         eftu_dock = trna_at[-1] + np.array([14.0, -4.0, 6.0])
@@ -420,12 +556,25 @@ class MicroscopeAssets:
         result = {
             "trna_at": trna_at.round(2).tolist(),
             "trna_a": trna_a.round(2).tolist(),
+            "trna_ap": trna_ap.round(2).tolist(),
             "trna_p": trna_p.round(2).tolist(),
+            "trna_pe": trna_pe.round(2).tolist(),
             "trna_e": trna_e.round(2).tolist(),
             "anticodon_idx": ac_idx,
+            "srl_pos": srl_pos.round(2).tolist(),
+            "l7l12_base": l7l12_base.round(2).tolist(),
+            "l1_base": l1_base.round(2).tolist(),
+            "a_loop_pos": a_loop_pos.round(2).tolist(),
             "mrna_path": mrna_path.round(2).tolist(),
-            "mrna_a_idx": 8 + 6,  # nt 19..21 (0-based in core is 6..8 -> +8 pre_5 = 14..16)
-            "mrna_p_idx": 8 + 3,  # nt 16..18 -> 11..13
+            "mrna_channel": mrna_channel.round(3).tolist(),
+            "mrna_channel_len_a": round(chan_total_len, 2),
+            "mrna_channel_min_clr": round(float(chan_clr.min()), 2),
+            "mrna_a_s": round(mrna_a_s, 2),
+            "mrna_p_s": round(mrna_p_s, 2),
+            "mrna_5_dir": mrna_5_dir.round(4).tolist(),
+            "mrna_3_dir": mrna_3_dir.round(4).tolist(),
+            "mrna_a_idx": 14,
+            "mrna_p_idx": 11,
             "eftu_dock": eftu_dock.round(2).tolist(),
             "eftu_entry": eftu_entry.round(2).tolist(),
             "efg_dock": efg_dock.round(2).tolist(),

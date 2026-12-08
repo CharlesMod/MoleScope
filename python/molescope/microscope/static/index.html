@@ -440,6 +440,10 @@
       <input type="range" id="sl-speed" min="0.2" max="6.0" step="0.1" value="1.5" />
     </div>
     <div class="toggle-row">
+      <span>Mechanical Forces</span>
+      <div class="switch on" id="sw-forces"></div>
+    </div>
+    <div class="toggle-row">
       <span>Active-Site Labels</span>
       <div class="switch on" id="sw-labels"></div>
     </div>
@@ -1409,9 +1413,29 @@ async function boot() {
   }
   const tunnelTotalArc = tunnelArc[tunnelArc.length - 1] || tunnelLen;
 
+  // Pre-build cumulative arc-length table for real 7K00 30S mRNA channel (5' exit -> Chain X -> 3' entry)
+  const mrnaChannel = (mach && mach.mrna_channel) ? mach.mrna_channel : (mach ? mach.mrna_path.map(p => [p[0], p[1], p[2], 4.5]) : [[aSite[0], aSite[1], aSite[2], 5.0]]);
+  const mrnaChanArc = new Float32Array(mrnaChannel.length);
+  for (let i = 1; i < mrnaChannel.length; i++) {
+    const a = mrnaChannel[i - 1], b = mrnaChannel[i];
+    mrnaChanArc[i] = mrnaChanArc[i - 1] + Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+  }
+  const mrnaChanTotalArc = mrnaChanArc[mrnaChanArc.length - 1] || 110.0;
+  const mrnaAS = (mach && mach.mrna_a_s != null) ? mach.mrna_a_s : mrnaChanTotalArc * 0.5;
+  const mrna5Port = mrnaChannel[0].slice(0, 3);
+  const mrna3Port = mrnaChannel[mrnaChannel.length - 1].slice(0, 3);
+  const mrna5Dir = (mach && mach.mrna_5_dir) ? v3.norm(mach.mrna_5_dir) : [0.18, -0.26, -0.95];
+  const mrna3Dir = (mach && mach.mrna_3_dir) ? v3.norm(mach.mrna_3_dir) : [-0.25, 0.76, 0.61];
+  const srlPos = (mach && mach.srl_pos) ? mach.srl_pos : [17.5, -24.9, 60.8];
+  const l7l12Base = (mach && mach.l7l12_base) ? mach.l7l12_base : [62.3, -51.0, 55.2];
+  const l1Base = (mach && mach.l1_base) ? mach.l1_base : [-10.8, 32.9, -66.0];
+  const aLoopPos = (mach && mach.a_loop_pos) ? mach.a_loop_pos : [-0.2, -16.4, 17.8];
+  const trnaAP = (mach && mach.trna_ap) ? mach.trna_ap : (mach ? mach.trna_p : []);
+  const trnaPE = (mach && mach.trna_pe) ? mach.trna_pe : (mach ? mach.trna_e : []);
+
   // Unified dynamic buffer for ALL persistent physics-driven molecular actors:
-  // 10 persistent tRNAs + 6 persistent EF-Tu + 4 persistent EF-G + sliding mRNA + physical folding polypeptide + Pi
-  const MAX_CAUSAL_SPHERES = 4800;
+  // 12 persistent tRNAs + 8 EF-Tu + 5 articulated EF-G + L7/L12 & L1 stalks + full 5'->3' mRNA + folding protein + 3D force bridges
+  const MAX_CAUSAL_SPHERES = 7800;
   const causalFloat = new Float32Array(MAX_CAUSAL_SPHERES * 6);
   const riboCausalMesh = makeAtomVAO(causalFloat, true);
   let riboCausalCount = 0;
@@ -1490,6 +1514,7 @@ async function boot() {
     cutAxis: "tunnel",
     ratchet: true,
     showLigands: true,
+    showForces: true,
     showLabels: true,
     pocketOnly: false,
     domainMask: 0x07,
@@ -1531,13 +1556,13 @@ async function boot() {
         }
         const yaw = Math.atan2(cn[0], cn[2]);
         const pitch = Math.asin(Math.max(-0.92, Math.min(0.92, cn[1])));
-        cam.tTarget = [machCenter[0] - 4, machCenter[1] - 20, machCenter[2] - 8];
-        cam.tDist = 335; cam.tYaw = yaw; cam.tPitch = pitch;
+        cam.tTarget = [machCenter[0] - 4, machCenter[1] - 28, machCenter[2] - 8];
+        cam.tDist = 375; cam.tYaw = yaw; cam.tPitch = pitch;
         state.cutAxis = "machinery"; syncCutAxisUI();
         setCut(true, Math.round(minP - 2));
         setCopies(1); setColorMode(0);
       } },
-      { id: "overview", label: "70S Whole", fn: () => { cam.tTarget = [0, -16, 0]; cam.tDist = 385; cam.tYaw = 0.55; cam.tPitch = 0.22; setCut(false, 0); setCopies(1); } },
+      { id: "overview", label: "70S Whole", fn: () => { cam.tTarget = [4, -4, 0]; cam.tDist = 460; cam.tYaw = 0.55; cam.tPitch = 0.22; setCut(false, 0); setCopies(1); } },
       { id: "asite", label: "A-Site & PTC", fn: () => {
         const mid = v3.scale(v3.add(aSite, ptc), 0.5);
         const cn = machCutN;
@@ -1790,6 +1815,9 @@ async function boot() {
   document.getElementById("sw-ligands").addEventListener("click", (e) => {
     state.showLigands = !state.showLigands; e.currentTarget.classList.toggle("on", state.showLigands);
   });
+  document.getElementById("sw-forces").addEventListener("click", (e) => {
+    state.showForces = !state.showForces; e.currentTarget.classList.toggle("on", state.showForces);
+  });
   document.getElementById("sw-labels").addEventListener("click", (e) => {
     state.showLabels = !state.showLabels; e.currentTarget.classList.toggle("on", state.showLabels);
   });
@@ -1857,7 +1885,8 @@ async function boot() {
   const lm1 = document.createElement("div"); lm1.className = "lm-tag";
   const lm2 = document.createElement("div"); lm2.className = "lm-tag gold";
   const lm3 = document.createElement("div"); lm3.className = "lm-tag mint";
-  labelsDiv.appendChild(lm1); labelsDiv.appendChild(lm2); labelsDiv.appendChild(lm3);
+  const lm4 = document.createElement("div"); lm4.className = "lm-tag gold";
+  labelsDiv.appendChild(lm1); labelsDiv.appendChild(lm2); labelsDiv.appendChild(lm3); labelsDiv.appendChild(lm4);
 
   function getCopyTransforms(count) {
     if (count === 1) return [{ off: [0,0,0], yaw: 0 }];
@@ -1871,19 +1900,68 @@ async function boot() {
   }
 
   /* ===================== 100% Causal Ribosome Translation Machinery ===================== */
+  // Real amino-acid biophysical parameters: [helixProp, betaProp, kyteDoolittleNorm, pH74Charge]
+  // Derived from Chou-Fasman / Pace-Scholtz secondary-structure propensities & Kyte-Doolittle hydropathy.
+  const AA_PHYS = {
+    A: [1.42, 0.83,  0.40,  0],
+    E: [1.51, 0.37, -0.78, -1],
+    M: [1.45, 1.05,  0.42,  0],
+    L: [1.21, 1.30,  0.84,  0],
+    K: [1.16, 0.74, -0.87, +1],
+    F: [1.13, 1.38,  0.62,  0],
+    Q: [1.11, 1.10, -0.78,  0],
+    W: [1.08, 1.37, -0.20,  0],
+    I: [1.08, 1.60,  1.00,  0],
+    V: [1.06, 1.70,  0.93,  0],
+    D: [1.01, 0.54, -0.78, -1],
+    H: [1.00, 0.87, -0.71,  0],
+    R: [0.98, 0.93, -1.00, +1],
+    T: [0.83, 1.19, -0.15,  0],
+    S: [0.77, 0.75, -0.18,  0],
+    C: [0.70, 1.19,  0.55,  0],
+    Y: [0.69, 1.47, -0.29,  0],
+    N: [0.67, 0.89, -0.78,  0],
+    G: [0.57, 0.75, -0.09,  0],
+    P: [0.57, 0.55, -0.35,  0],
+  };
+  function aaPhys(aa) { return AA_PHYS[aa] || AA_PHYS.A; }
+  function classifyChainSS(ch) {
+    // Compute sequence-derived secondary structure ('H'=alpha-helix, 'E'=beta-strand, 'T'=turn/loop)
+    // purely from local 5-residue biophysical propensity windows (zero target-coordinate bias!).
+    const n = ch.length;
+    for (let i = 0; i < n; i++) {
+      const aa = ch[i].aa || "A";
+      if (aa === "P" || aa === "G") { ch[i].ss = "T"; continue; }
+      let sH = 0, sB = 0, cnt = 0;
+      for (let d = -2; d <= 2; d++) {
+        const j = i + d;
+        if (j < 0 || j >= n) continue;
+        const p = aaPhys(ch[j].aa);
+        const w = d === 0 ? 1.5 : (Math.abs(d) === 1 ? 1.0 : 0.6);
+        sH += p[0] * w; sB += p[1] * w; cnt += w;
+      }
+      const mH = sH / cnt, mB = sB / cnt;
+      if (mH >= 0.98 && mH >= mB - 0.05) ch[i].ss = "H";
+      else if (mB >= 1.04) ch[i].ss = "E";
+      else ch[i].ss = "T";
+    }
+  }
   function aaColorCode(aa) {
-    // 2=amber-gold (hydrophobic), 0=emerald (polar), 3=cyan (basic), 5=periwinkle (acidic)
-    if ("AVILMFWP".includes(aa)) return 2;
+    // 2=amber-gold (hydrophobic), 0=emerald (polar), 3=cyan (basic +), 5=periwinkle (acidic -)
+    if ("AVILMFWPC".includes(aa)) return 2;
     if ("KRH".includes(aa)) return 3;
     if ("DE".includes(aa)) return 5;
     return 0;
   }
-  function isHydrophobic(aa) { return "AVILMFWP".includes(aa); }
+  function isHydrophobic(aa) { return aaPhys(aa)[2] > 0.25; }
   function baseColorCode(nt) {
     if (nt === "A") return 0; // green
     if (nt === "U" || nt === "T") return 1; // coral-red
     if (nt === "G") return 2; // amber-gold
     return 3; // C cyan
+  }
+  function basesComplement(a, b) {
+    return (a === "A" && b === "U") || (a === "U" && b === "A") || (a === "G" && b === "C") || (a === "C" && b === "G");
   }
 
   function lerpPose(A, B, u) {
@@ -2112,12 +2190,14 @@ async function boot() {
     // Ordered Rodnina chemical reaction queue (compiled directly from real Rodnina KMC frames)
     queue: [],
     qIdx: 0,
-    phase: "IDLE",        // "IDLE" | "FUNNEL_TC" | "DECODE_DWELL" | "SWING_PTC" | "PTC_BOND" | "FUNNEL_EFG" | "TRANSLOCATE" | "STALL_CHLORAM" | "STALL_FUSIDIC"
+    phase: "IDLE",        // "IDLE" | "REEL_TC" | "DECODE_DWELL" | "SWING_PTC" | "PTC_BOND" | "HYBRID_RATCHET" | "WAIT_EFG" | "REEL_EFG" | "TRANSLOCATE" | "STALL_CHLORAM" | "STALL_FUSIDIC"
     dwellTimer: 0.0,
     // Persistent conserved molecules (NEVER created/destroyed during animation!)
-    trnas: [],            // 10 persistent L-shaped tRNAs
-    eftus: [],            // 6 persistent EF-Tu factors
-    efgs: [],             // 4 persistent EF-G translocases
+    trnas: [],            // 12 persistent L-shaped tRNAs (pure unbiased Brownian diffusion when free!)
+    eftus: [],            // 8 persistent EF-Tu factors
+    efgs: [],             // 5 persistent articulated EF-G translocases (with Domain IV steric rod)
+    l7Stalks: [],         // 2 flexible 50S L7/L12 catcher arms (uL10 + waving bL12 CTDs)
+    l1Stalk: null,        // Mobile 50S L1 stalk escorting P/E -> E tRNA
     piSparks: [],         // Diffusing inorganic phosphate Pi
     // Active slot bindings (indices into persistent arrays)
     pTrnaId: 0,
@@ -2125,11 +2205,16 @@ async function boot() {
     eTrnaId: -1,
     activeEftuId: -1,
     activeEfgId: -1,
+    activeStalkId: -1,
     chainOnA: false,
-    // Continuous physical degrees of freedom (2nd-order Langevin springs — zero keyframe rails!)
+    // Continuous physical degrees of freedom (mRNA physically dragged by H-bonded tRNAs — ZERO independent tween!)
     mrnaCodonPos: 0.0,
     mrnaCodonVel: 0.0,
     mrnaCodonTarget: 0.0,
+    transBaseCodon: 0.0,
+    mrnaInitialA: 84,     // Bead index of codon 0 nt 0 at t=0 (after 12-nt 5' UTR + 24 already-read codons)
+    mrnaBeads: [],        // Full ~288-nt physical 5'->3' ssRNA strand (free 5' tail -> 30S channel -> free 3' tail)
+    forceBonds: [],       // Live 3D mechanical interaction / force bridges rendered each frame
     ratchetTarget: 0.0,
     headTarget: 0.0,
     // Physical PBD + Langevin nascent polypeptide chain
@@ -2202,36 +2287,46 @@ async function boot() {
       if (world.releasedProteins.length > 2) world.releasedProteins.shift();
     }
 
-    // Initialize physical PBD+Langevin polypeptide at mid-elongation (t = 2.4 s into translating 394-aa E. coli tufA):
-    // First 44 N-terminal residues already occupy the 130.7 A 50S exit tunnel with the N-terminal 7 residues
-    // freshly emerging out the 50S Exit Port — and every new residue from here onward is causally delivered
-    // by an arriving aa-tRNA -> 72 A swing -> 23S PTC bond -> physically pushing the folding domain outward!
-    const N_PRE_TUF = "MSKEKFERTKPHVNVGTIGHVDHGKTTLTAAITTVLAKTYGGAA"; // real E. coli tufA residues 1..44
+    // Initialize physical PBD+Langevin polypeptide at mid-elongation on real E. coli tufA (EF-Tu Domain I):
+    // First 72 residues: ~36 inside the 130.7 A 50S exit tunnel + 36 N-terminal residues (alpha1 + beta1 + P-loop + alpha2)
+    // freshly emerging out the 50S Exit Port and co-translationally folding into a real 3D alpha/beta domain!
+    const N_PRE_TUF = "MSKEKFERTKPHVNVGTIGHVDHGKTTLTAAITTVLAKTYGGAARAFDQIDNAPEEKARGITINTSHVEYDT"; // real E. coli tufA residues 1..72
     const pCca = mach ? mach.trna_p[mach.trna_p.length - 1] : ptc;
     world.chain = [];
     const exTmp = Math.abs(exitOutDir[0]) < 0.8 ? [1, 0, 0] : [0, 1, 0];
     const exU = v3.norm(v3.cross(exitOutDir, exTmp));
     const exV = v3.cross(exitOutDir, exU);
     for (let idx = 0; idx < N_PRE_TUF.length; idx++) {
-      // idx = 0 is C-terminus at PTC 3'-CCA (residue 44); idx = 43 is N-terminus emerging out 50S Exit Port (residue 1)
+      // idx = 0 is C-terminus at PTC 3'-CCA (residue 72); idx = 71 is N-terminus outside 50S Exit Port (residue 1)
       const aa = N_PRE_TUF[N_PRE_TUF.length - 1 - idx];
-      const s = idx * 3.45;
+      const s = idx * 3.55;
       if (idx === 0) {
-        world.chain.push({ pos: [...pCca], vel: [0,0,0], aa, isErr: false, flash: 0.0, emerged: false, tunnelS: 0.0 });
+        world.chain.push({ pos: [...pCca], vel: [0,0,0], aa, ss: "T", isErr: false, flash: 0.0, emerged: false, tunnelS: 0.0 });
       } else if (s < tunnelTotalArc - 1.5) {
         const tp = sampleTunnelAtS(s);
-        world.chain.push({ pos: [...tp.pt], vel: [0,0,0], aa, isErr: false, flash: 0.0, emerged: false, tunnelS: s });
+        world.chain.push({ pos: [...tp.pt], vel: [0,0,0], aa, ss: "T", isErr: false, flash: 0.0, emerged: false, tunnelS: s });
       } else {
+        // Seed freshly emerged N-terminal residues in a gentle open S-curve outside Exit Port
+        // before physical force-field folding equilibrates helices, beta-strand, and tertiary packing!
         const extra = s - (tunnelTotalArc - 1.5);
-        const ax = 3.0 + extra * 0.55;
-        const ang = extra * 0.42;
-        const rad = Math.min(7.0, 2.0 + extra * 0.16);
+        const ax = 6.0 + Math.min(34.0, extra * 0.34) + Math.sin(extra * 0.065) * 6.0;
+        const ang = extra * 0.32;
+        const rad = 4.0 + Math.min(14.0, extra * 0.14);
         const px = exitPort[0] + exitOutDir[0]*ax + exU[0]*Math.cos(ang)*rad + exV[0]*Math.sin(ang)*rad;
         const py = exitPort[1] + exitOutDir[1]*ax + exU[1]*Math.cos(ang)*rad + exV[1]*Math.sin(ang)*rad;
         const pz = exitPort[2] + exitOutDir[2]*ax + exU[2]*Math.cos(ang)*rad + exV[2]*Math.sin(ang)*rad;
-        world.chain.push({ pos: [px, py, pz], vel: [0,0,0], aa, isErr: false, flash: 0.0, emerged: true, tunnelS: tunnelTotalArc });
+        world.chain.push({ pos: [px, py, pz], vel: [0,0,0], aa, ss: "T", isErr: false, flash: 0.0, emerged: true, tunnelS: tunnelTotalArc });
       }
     }
+    classifyChainSS(world.chain);
+    // Physically pre-equilibrate the emerged N-terminal alpha/beta domain via the exact same force field (zero bias!)
+    for (let kPre = 0; kPre < 120; kPre++) {
+      stepPhysicalPeptideChain(pCca, 0.028, true);
+    }
+
+    // Initialize full ~309-nt physical 5'->3' mRNA polymer (5' Shine-Dalgarno UTR + 24 already-read codons
+    // spooling out the 5' exit port -> ~36 nt inside real 127 A 30S channel -> full unread 3' cytoplasmic coil!)
+    initPhysicalMrnaStrand();
     world.piSparks = [];
     world.qIdx = 0;
     world.phase = "IDLE";
@@ -2241,17 +2336,48 @@ async function boot() {
     world.eTrnaId = -1;
     world.activeEftuId = -1;
     world.activeEfgId = -1;
+    world.activeStalkId = -1;
     world.chainOnA = false;
     world.mrnaCodonPos = 0.0;
     world.mrnaCodonVel = 0.0;
     world.mrnaCodonTarget = 0.0;
+    world.transBaseCodon = 0.0;
+    world.forceBonds = [];
     world.ratchetTarget = 0.0;
     world.headTarget = 0.0;
 
-    // Initialize 10 persistent tRNAs, 6 persistent EF-Tu, and 4 persistent EF-G (conserved pool!)
+    // Initialize 2 flexible waving 50S L7/L12 catcher stalks anchored at real 7K00 H43/H44 (l7l12Base)
+    // and 1 hinged 50S L1 stalk anchored at real 7K00 H76 (l1Base)!
     const entryDir = mach ? v3.norm(v3.sub(mach.eftu_entry, mach.eftu_dock)) : [1, 0, 0];
+    world.l7Stalks = [0, 1].map((sid) => {
+      const pts = [];
+      const biasY = sid === 0 ? 0.35 : -0.35;
+      const dir = v3.norm([entryDir[0] * 0.85 + 0.35, entryDir[1] + biasY, entryDir[2] * 0.75 + (sid === 0 ? 0.25 : -0.25)]);
+      for (let b = 0; b < 7; b++) {
+        pts.push([l7l12Base[0] + dir[0] * b * 8.5, l7l12Base[1] + dir[1] * b * 8.5, l7l12Base[2] + dir[2] * b * 8.5]);
+      }
+      return {
+        id: sid,
+        pts,
+        vel: pts.map(() => [0, 0, 0]),
+        ouTip: [(Math.random() - 0.5) * 18, (Math.random() - 0.5) * 18, (Math.random() - 0.5) * 18],
+        grabKind: null, // null | "eftu" | "efg"
+        grabId: -1,
+      };
+    });
+    const l1OpenTip = [l1Base[0] - 8.0, l1Base[1] + 22.0, l1Base[2] - 28.0];
+    world.l1Stalk = {
+      base: [...l1Base],
+      tip: [...l1OpenTip],
+      vel: [0, 0, 0],
+      openTip: l1OpenTip,
+      closedTip: mach ? [mach.trna_e[10][0] - 4.0, mach.trna_e[10][1] + 4.0, mach.trna_e[10][2] - 4.0] : [...l1OpenTip],
+      pts: Array.from({ length: 7 }, (_, b) => v3.lerp(l1Base, l1OpenTip, b / 6)),
+    };
+
+    // Initialize 12 persistent tRNAs, 8 persistent EF-Tu, and 5 persistent articulated EF-G (conserved pool!)
     world.trnas = [];
-    for (let i = 0; i < 10; i++) {
+    for (let i = 0; i < 12; i++) {
       if (i === 0) {
         const pts0 = mach ? mach.trna_p.map(p => [...p]) : [];
         world.trnas.push({
@@ -2263,13 +2389,12 @@ async function boot() {
           eftuId: -1,
         });
       } else {
-        const ang = ((i - 1) / 9) * 6.28318 + 0.2;
-        const elev = (i % 3 - 1) * 0.55;
-        const rad = (i <= 4) ? (132 + (i % 2) * 18) : (160 + (i % 3) * 20);
-        const px = (i <= 4) ? (mach.eftu_dock[0] + entryDir[0] * 52 + (Math.random()-0.5)*42) : rad * Math.cos(elev) * Math.cos(ang);
-        const py = (i <= 4) ? (mach.eftu_dock[1] + (Math.random()-0.5)*56) : rad * Math.sin(elev);
-        const pz = (i <= 4) ? (mach.eftu_dock[2] + entryDir[2] * 52 + (Math.random()-0.5)*46) : rad * Math.cos(elev) * Math.sin(ang);
-        // Build initial 38 live vertices directly in world space with a gentle random 3D orientation
+        const ang = ((i - 1) / 11) * 6.28318 + 0.15;
+        const elev = (i % 3 - 1) * 0.48;
+        const rad = (i <= 6) ? (122 + (i % 2) * 16) : (148 + (i % 3) * 16);
+        const px = (i <= 6) ? (l7l12Base[0] + entryDir[0] * (38 + (i % 3) * 18) + (Math.random()-0.5)*38) : rad * Math.cos(elev) * Math.cos(ang);
+        const py = (i <= 6) ? (l7l12Base[1] + 22 + (Math.random()-0.5)*54) : rad * Math.sin(elev);
+        const pz = (i <= 6) ? (l7l12Base[2] + entryDir[2] * (26 + (i % 3) * 16) + (Math.random()-0.5)*46) : rad * Math.cos(elev) * Math.sin(ang);
         const ax = v3.norm([Math.random()-0.5, Math.random()-0.5, Math.random()-0.5]);
         const rAng = Math.random() * 6.28318;
         const pts = TRNA_LOCAL_AT.map(lp => {
@@ -2279,7 +2404,7 @@ async function boot() {
         world.trnas.push({
           id: i, mode: "free",
           pos: [px, py, pz], vel: [0, 0, 0],
-          ouVel: [(Math.random()-0.5)*10, (Math.random()-0.5)*10, (Math.random()-0.5)*10],
+          ouVel: [(Math.random()-0.5)*14, (Math.random()-0.5)*14, (Math.random()-0.5)*14],
           ouAng: [(Math.random()-0.5)*0.5, (Math.random()-0.5)*0.5, (Math.random()-0.5)*0.5],
           aa: "MVKLAGTSFDERYIQN"[i % 16], isCog: true, isErr: false,
           pts, rmsd: 99.0,
@@ -2289,7 +2414,7 @@ async function boot() {
     }
 
     world.eftus = [];
-    for (let i = 0; i < 6; i++) {
+    for (let i = 0; i < 8; i++) {
       const tid = i + 1;
       const t = world.trnas[tid];
       t.eftuId = i;
@@ -2298,7 +2423,7 @@ async function boot() {
         id: i, mode: "paired",
         pos: [cca[0] + 8, cca[1] - 5, cca[2] + 5],
         vel: [0, 0, 0],
-        ouVel: [(Math.random()-0.5)*8, (Math.random()-0.5)*8, (Math.random()-0.5)*8],
+        ouVel: [(Math.random()-0.5)*10, (Math.random()-0.5)*10, (Math.random()-0.5)*10],
         hasGTP: state.riboDrug !== "low_gtp",
         trnaId: tid,
         cooldown: 0.0,
@@ -2306,20 +2431,21 @@ async function boot() {
     }
 
     world.efgs = [];
-    for (let i = 0; i < 4; i++) {
-      const px = mach.efg_dock[0] + entryDir[0] * (54 + i * 16) + (Math.random()-0.5)*36;
-      const py = mach.efg_dock[1] - 18 + (i - 1.5) * 28;
-      const pz = mach.efg_dock[2] + entryDir[2] * (48 + i * 14) + (Math.random()-0.5)*36;
+    for (let i = 0; i < 5; i++) {
+      const px = l7l12Base[0] + entryDir[0] * (36 + (i % 3) * 18) + (Math.random()-0.5)*36;
+      const py = l7l12Base[1] + 10 + (i - 2) * 24;
+      const pz = l7l12Base[2] + entryDir[2] * (30 + (i % 3) * 16) + (Math.random()-0.5)*38;
       world.efgs.push({
         id: i, mode: "free",
         pos: [px, py, pz],
         vel: [0, 0, 0],
-        ouVel: [(Math.random()-0.5)*8, (Math.random()-0.5)*8, (Math.random()-0.5)*8],
+        ouVel: [(Math.random()-0.5)*14, (Math.random()-0.5)*14, (Math.random()-0.5)*14],
+        dom4Tip: [px - 18, py + 12, pz - 8],
         hasGTP: state.riboDrug !== "low_gtp",
         cooldown: 0.0,
       });
     }
-    world.stageNote = "Initiation · fMet-tRNA in P-site";
+    world.stageNote = "Brownian search · L7/L12 stalk waving to recruit aa-tRNA·EF-Tu·GTP";
   }
 
   function spawnPi(originPos) {
@@ -2345,14 +2471,257 @@ async function boot() {
     return { pt, clr, tan, s: sc };
   }
 
-  function stepPhysicalPeptideChain(anchorLocal50, dt) {
+  // Sample exact 3D point + clearance + tangent along the real 7K00 30S mRNA channel (5' exit -> 3' entry)
+  function sampleMrnaChannelAtS(s) {
+    const sc = Math.max(0.0, Math.min(mrnaChanTotalArc, s));
+    let idx = 0;
+    while (idx < mrnaChanArc.length - 2 && mrnaChanArc[idx + 1] < sc) idx++;
+    const a = mrnaChannel[idx], b = mrnaChannel[idx + 1];
+    const frac = Math.max(0, Math.min(1, (sc - mrnaChanArc[idx]) / Math.max(1e-4, mrnaChanArc[idx + 1] - mrnaChanArc[idx])));
+    const pt = [a[0] + (b[0] - a[0]) * frac, a[1] + (b[1] - a[1]) * frac, a[2] + (b[2] - a[2]) * frac];
+    const clr = a[3] + (b[3] - a[3]) * frac;
+    const tan = v3.norm([b[0] - a[0], b[1] - a[1], b[2] - a[2]]);
+    return { pt, clr, tan, s: sc };
+  }
+
+  // Initialize the ENTIRE physical 5'->3' mRNA strand (Shine-Dalgarno 5'-UTR + already-translated 5' tail
+  // spooling out the 30S exit port + ~36 nt inside real 127 A 30S channel + unread 3' tail coiling in cytoplasm!)
+  function initPhysicalMrnaStrand() {
+    // 12-nt E. coli Shine-Dalgarno 5'-UTR + 24 already-read codons (72 nt) = 84 nt before codon 0
+    const PRE_UTR_AND_READ = "AGGAGGAAAAAAAAUGUCUAAAGAAAAGUUUGAACGUACAAAACCGCACGUUAACGUUGGUACUAUCGGCCACGUUGACCACGGC";
+    const codingMrna = (state.riboTraj && state.riboTraj.mrna)
+      ? state.riboTraj.mrna
+      : "AUGUCUAAAGAAAAGUUUGAACGUACAAAACCGCACGUUAACGUUGGUACUAUCGGCCACGUUGACCACGGCAAGACUACCCUGACCGCUGCAAUCACCACCGUUCUGGCUAAAACCUACGGCGGUGCUGCU";
+    const POST_3UTR = "UAAAGCUUCCUGUUUUUUGCCGC";
+    const fullSeq = PRE_UTR_AND_READ + codingMrna + POST_3UTR;
+    world.mrnaInitialA = PRE_UTR_AND_READ.length;
+
+    const ntStep = 3.55;
+    const makeBasis = (dir) => {
+      const tmp = Math.abs(dir[0]) < 0.8 ? [1, 0, 0] : [0, 1, 0];
+      const u = v3.norm(v3.cross(dir, tmp));
+      const v = v3.cross(dir, u);
+      return [u, v];
+    };
+    const [u5, v5] = makeBasis(mrna5Dir);
+    const [u3, v3b] = makeBasis(mrna3Dir);
+
+    const beads = [];
+    for (let i = 0; i < fullSeq.length; i++) {
+      const s = mrnaAS + (i - world.mrnaInitialA) * ntStep;
+      let pos;
+      if (s >= 0.0 && s <= mrnaChanTotalArc) {
+        pos = sampleMrnaChannelAtS(s).pt;
+      } else if (s < 0.0) {
+        // Already-translated 5' mRNA strand streaming smoothly out the 30S 5' exit channel into open solvent
+        const dOut = -s; // distance past 5' exit port along 5' tail
+        const reach = dOut <= 42.0 ? dOut : (42.0 + (dOut - 42.0) * 0.56);
+        const swell = Math.max(0.0, dOut - 22.0);
+        const waveU = Math.sin(dOut * 0.075) * Math.min(34.0, swell * 0.34);
+        const waveV = (Math.cos(dOut * 0.055) - 1.0) * Math.min(30.0, swell * 0.28);
+        pos = [
+          mrna5Port[0] + mrna5Dir[0] * reach + u5[0] * waveU + v5[0] * waveV,
+          mrna5Port[1] + mrna5Dir[1] * reach + u5[1] * waveU + v5[1] * waveV,
+          mrna5Port[2] + mrna5Dir[2] * reach + u5[2] * waveU + v5[2] * waveV,
+        ];
+      } else {
+        // Unread 3' mRNA strand coiling gently in open cytoplasm outside the 30S 3' entry channel!
+        const dOut = s - mrnaChanTotalArc;
+        const reach = dOut <= 18.0 ? dOut : (18.0 + (dOut - 18.0) * 0.20);
+        const swell = Math.max(0.0, dOut - 12.0);
+        const ang = dOut * 0.052;
+        const rad = Math.min(62.0, 8.0 + swell * 0.30);
+        const waveU = Math.sin(ang) * rad + Math.min(48.0, swell * 0.22);
+        const waveV = (1.0 - Math.cos(ang)) * rad * 0.65 + Math.sin(dOut * 0.11) * Math.min(14.0, swell * 0.14);
+        pos = [
+          mrna3Port[0] + mrna3Dir[0] * reach + u3[0] * waveU + v3b[0] * waveV,
+          mrna3Port[1] + mrna3Dir[1] * reach + u3[1] * waveU + v3b[1] * waveV,
+          mrna3Port[2] + mrna3Dir[2] * reach + u3[2] * waveU + v3b[2] * waveV,
+        ];
+      }
+      beads.push({
+        nt: fullSeq[i],
+        pos,
+        vel: [0, 0, 0],
+        ouVel: [(Math.random() - 0.5) * 4, (Math.random() - 0.5) * 4, (Math.random() - 0.5) * 4],
+        inChannel: (s >= 0.0 && s <= mrnaChanTotalArc),
+      });
+    }
+    world.mrnaBeads = beads;
+  }
+
+  // Real physical 3D overdamped Langevin + PBD ssRNA polymer simulation for the ENTIRE 5'->3' mRNA strand:
+  // - Inside 30S channel: gripped & translocated +3 nt per EF-G cycle along real clash-free 7K00 30S cavity
+  // - Outside 5' exit port & 3' entry port: free 3D Brownian waves + persistence-length bending + steric exclusion
+  //   with ZERO modulo wrapping and ZERO teleporting!
+  function stepPhysicalMrnaStrand(dt) {
+    const beads = world.mrnaBeads;
+    const N = beads.length;
+    if (N < 4) return;
+    const h = Math.min(0.032, dt * Math.max(0.5, state.speed * 0.65));
+    const ntStep = 3.55;
+    const activeA = world.mrnaInitialA + world.mrnaCodonPos * 3.0;
+
+    // 1. Overdamped Langevin + persistence-length bending + ribosome outer-surface exclusion
+    const ouDamp = Math.exp(-h * 1.8);
+    const ouSig = 9.5 * Math.sqrt(Math.max(0, 1.0 - ouDamp * ouDamp));
+    const damp = Math.exp(-h * 8.5);
+
+    for (let i = 0; i < N; i++) {
+      const b = beads[i];
+      const s = mrnaAS + (i - activeA) * ntStep;
+
+      if (s >= 0.0 && s <= mrnaChanTotalArc) {
+        b.inChannel = true;
+        const tgt = sampleMrnaChannelAtS(s);
+        // Smooth overdamped tracking centered cleanly inside the real 7K00 30S cavity (ZERO white-noise Z-flicker!)
+        const fx = (tgt.pt[0] - b.pos[0]) * 86.0;
+        const fy = (tgt.pt[1] - b.pos[1]) * 86.0;
+        const fz = (tgt.pt[2] - b.pos[2]) * 86.0;
+        b.vel[0] = b.vel[0] * damp + fx * h;
+        b.vel[1] = b.vel[1] * damp + fy * h;
+        b.vel[2] = b.vel[2] * damp + fz * h;
+        b.pos[0] += b.vel[0] * h;
+        b.pos[1] += b.vel[1] * h;
+        b.pos[2] += b.vel[2] * h;
+        const dx = b.pos[0] - tgt.pt[0], dy = b.pos[1] - tgt.pt[1], dz = b.pos[2] - tgt.pt[2];
+        const rD = Math.hypot(dx, dy, dz);
+        const maxR = Math.max(0.35, tgt.clr - 2.1);
+        if (rD > maxR) {
+          const sc = maxR / (rD + 1e-6);
+          b.pos[0] = tgt.pt[0] + dx * sc;
+          b.pos[1] = tgt.pt[1] + dy * sc;
+          b.pos[2] = tgt.pt[2] + dz * sc;
+        }
+      } else {
+        b.inChannel = false;
+        // Smooth correlated 310 K solvent Brownian drift (liquid thermal undulation)
+        for (let c = 0; c < 3; c++) {
+          b.ouVel[c] = b.ouVel[c] * ouDamp + (Math.random() - 0.5) * 2.0 * ouSig;
+        }
+        let fx = b.ouVel[0] * 2.8, fy = b.ouVel[1] * 2.8, fz = b.ouVel[2] * 2.8;
+
+        // ssRNA persistence-length bending elasticity (smooths curvature along i-1, i, i+1)
+        if (i > 0 && i < N - 1) {
+          const pm = beads[i - 1].pos, pp = beads[i + 1].pos;
+          const mx = 0.5 * (pm[0] + pp[0]) - b.pos[0];
+          const my = 0.5 * (pm[1] + pp[1]) - b.pos[1];
+          const mz = 0.5 * (pm[2] + pp[2]) - b.pos[2];
+          fx += mx * 18.0; fy += my * 18.0; fz += mz * 18.0;
+        }
+
+        // Smooth C1 ribosome excluded-volume boundaries (ZERO discontinuity shockwaves!)
+        if (s < 0.0) {
+          const rx = b.pos[0] - mrna5Port[0], ry = b.pos[1] - mrna5Port[1], rz = b.pos[2] - mrna5Port[2];
+          const proj = rx * mrna5Dir[0] + ry * mrna5Dir[1] + rz * mrna5Dir[2];
+          if (proj < 2.0) {
+            const push = (2.0 - proj) * 24.0;
+            fx += mrna5Dir[0] * push; fy += mrna5Dir[1] * push; fz += mrna5Dir[2] * push;
+          }
+          // Smoothly ramp minimum radial distance from 58 A at 5' exit port to 116 A at proj = 90 A (zero jump!)
+          const uR = Math.max(0.0, Math.min(1.0, proj / 90.0));
+          const rMin5 = 58.0 + 58.0 * (uR * uR * (3.0 - 2.0 * uR));
+          const r = Math.hypot(b.pos[0], b.pos[1], b.pos[2]) + 1e-6;
+          if (r < rMin5) {
+            const push = Math.min(32.0, (rMin5 - r) * 14.0) / r;
+            fx += b.pos[0] * push; fy += b.pos[1] * push; fz += b.pos[2] * push;
+          }
+        } else {
+          const rx = b.pos[0] - mrna3Port[0], ry = b.pos[1] - mrna3Port[1], rz = b.pos[2] - mrna3Port[2];
+          const proj = rx * mrna3Dir[0] + ry * mrna3Dir[1] + rz * mrna3Dir[2];
+          if (proj < 2.0) {
+            const push = (2.0 - proj) * 24.0;
+            fx += mrna3Dir[0] * push; fy += mrna3Dir[1] * push; fz += mrna3Dir[2] * push;
+          }
+          const uR = Math.max(0.0, Math.min(1.0, proj / 26.0));
+          const rMin3 = 102.0 + 14.0 * (uR * uR * (3.0 - 2.0 * uR));
+          const r = Math.hypot(b.pos[0], b.pos[1], b.pos[2]) + 1e-6;
+          if (r < rMin3) {
+            const push = Math.min(32.0, (rMin3 - r) * 14.0) / r;
+            fx += b.pos[0] * push; fy += b.pos[1] * push; fz += b.pos[2] * push;
+          }
+        }
+
+        // Gentle cytoplasmic field-of-view boundary so long 3' coil stays readable around the ribosome
+        const rAll = Math.hypot(b.pos[0], b.pos[1], b.pos[2]) + 1e-6;
+        if (rAll > 270.0) {
+          const pull = Math.min(22.0, (rAll - 270.0) * 0.55) / rAll;
+          fx -= b.pos[0] * pull; fy -= b.pos[1] * pull; fz -= b.pos[2] * pull;
+        }
+
+        b.vel[0] = b.vel[0] * damp + fx * h;
+        b.vel[1] = b.vel[1] * damp + fy * h;
+        b.vel[2] = b.vel[2] * damp + fz * h;
+        b.pos[0] += b.vel[0] * h;
+        b.pos[1] += b.vel[1] * h;
+        b.pos[2] += b.vel[2] * h;
+      }
+    }
+
+    // 2. Mild steric self-exclusion along free tails (prevents RNA self-intersection/tangling)
+    for (let i = 0; i < N; i += 2) {
+      const bi = beads[i];
+      if (bi.inChannel) continue;
+      for (let j = i + 4; j < N; j += 2) {
+        const bj = beads[j];
+        if (bj.inChannel) continue;
+        const dx = bj.pos[0] - bi.pos[0], dy = bj.pos[1] - bi.pos[1], dz = bj.pos[2] - bi.pos[2];
+        const d2 = dx * dx + dy * dy + dz * dz;
+        if (d2 < 36.0 && d2 > 1e-4) {
+          const d = Math.sqrt(d2);
+          const push = (6.0 - d) * 0.25 / d;
+          bi.pos[0] -= dx * push; bi.pos[1] -= dy * push; bi.pos[2] -= dz * push;
+          bj.pos[0] += dx * push; bj.pos[1] += dy * push; bj.pos[2] += dz * push;
+        }
+      }
+    }
+
+    // 3. PBD phosphodiester backbone constraints (4 iterations): transmits EF-G pulling tension down the whole 3' coil!
+    for (let it = 0; it < 4; it++) {
+      for (let i = 1; i < N; i++) {
+        const a = beads[i - 1], b = beads[i];
+        const dx = b.pos[0] - a.pos[0], dy = b.pos[1] - a.pos[1], dz = b.pos[2] - a.pos[2];
+        const d = Math.hypot(dx, dy, dz) + 1e-6;
+        const err = (d - ntStep) / d;
+        const wa = a.inChannel ? 0.06 : 0.50;
+        const wb = b.inChannel ? 0.06 : 0.50;
+        const wSum = wa + wb;
+        const fa = (wa / wSum) * err, fb = (wb / wSum) * err;
+        a.pos[0] += dx * fa; a.pos[1] += dy * fa; a.pos[2] += dz * fa;
+        b.pos[0] -= dx * fb; b.pos[1] -= dy * fb; b.pos[2] -= dz * fb;
+      }
+    }
+  }
+
+  // Exact Newton's-3rd-Law biophysical coarse-grained C-alpha protein folding engine:
+  // - Right-handed alpha-helices (exact C-alpha geometry: d12=3.80, d13=5.43, d14=5.05, d15=6.20 A + chiral triple product > 0)
+  // - Pleated beta-strands (d13=6.65 A, d14=9.90 A) + inter-strand beta-sheet H-bond zippering (d_eq=5.1 A)
+  // - Proline/Glycine flexible loop turns + Miyazawa-Jernigan hydrophobic packing (d_eq=7.4 A)
+  // - Screened Debye-Huckel salt bridges (K/R <-> D/E) + hydrophilic surface solvation + hard 5.6 A excluded volume (ZERO clumping!)
+  function stepPhysicalPeptideChain(anchorLocal50, dt, preRelax = false) {
     const ch = causal.chain;
-    if (ch.length === 0) return;
-    const subSteps = 4;
-    const h = Math.min(dt * Math.max(0.5, state.speed * 0.65), 0.06) / subSteps;
-    const bondLen = 3.65; // Physical Ca-Ca peptide bond spacing (A)
+    const n = ch.length;
+    if (n === 0) return;
+    const subSteps = preRelax ? 2 : 4;
+    const h = preRelax ? (dt / subSteps) : (Math.min(dt * Math.max(0.5, state.speed * 0.75), 0.06) / subSteps);
+    const bondLen = 3.80; // Exact physical Ca-Ca covalent peptide bond spacing (A)
+
+    const fxArr = new Float64Array(n);
+    const fyArr = new Float64Array(n);
+    const fzArr = new Float64Array(n);
+
+    const addSpring = (i, j, dEq, kStiff) => {
+      const pi = ch[i].pos, pj = ch[j].pos;
+      const dx = pj[0] - pi[0], dy = pj[1] - pi[1], dz = pj[2] - pi[2];
+      const d = Math.hypot(dx, dy, dz) + 1e-6;
+      const f = Math.max(-95.0, Math.min(95.0, (d - dEq) * kStiff)) / d;
+      fxArr[i] += dx * f; fyArr[i] += dy * f; fzArr[i] += dz * f;
+      fxArr[j] -= dx * f; fyArr[j] -= dy * f; fzArr[j] -= dz * f;
+    };
 
     for (let sStep = 0; sStep < subSteps; sStep++) {
+      fxArr.fill(0); fyArr.fill(0); fzArr.fill(0);
+
       // 1. Pin residue 0 (C-terminus) directly to the exact live 3'-CCA ester bond!
       ch[0].pos[0] = anchorLocal50[0];
       ch[0].pos[1] = anchorLocal50[1];
@@ -2360,49 +2729,151 @@ async function boot() {
       ch[0].vel[0] = ch[0].vel[1] = ch[0].vel[2] = 0;
       ch[0].tunnelS = 0.0;
 
-      // 2. Real steric extrusion inside the 10 A 50S tunnel + real 3D self-folding outside the exit port!
-      for (let i = 1; i < ch.length; i++) {
+      // 2. Monotonic steric extrusion inside the 10 A 50S exit tunnel + vestibule transition
+      for (let i = 1; i < n; i++) {
         const ri = ch[i];
-        ri.flash = Math.max(0, ri.flash - h * 1.4);
-
+        if (!preRelax) ri.flash = Math.max(0, ri.flash - h * 1.4);
         if (!ri.emerged) {
-          // Real narrow 10 A ribosomal exit tunnel sterically blocks hairpin backtracking:
-          // each peptide bond added at the PTC propagates 1:1 down the tunnel (3.55 A/residue)!
           const minS = (ch[i - 1].tunnelS || 0.0) + 3.55;
           let curS = ri.tunnelS || 0.0;
-          if (curS < minS) {
-            curS += (minS - curS) * Math.min(1.0, h * 24.0);
-          }
+          if (curS < minS) curS += (minS - curS) * Math.min(1.0, h * 24.0);
           ri.tunnelS = curS;
-
           if (curS >= tunnelTotalArc - 1.5) {
             ri.emerged = true;
-            ri.pos[0] = exitPort[0] + exitOutDir[0] * 3.0;
-            ri.pos[1] = exitPort[1] + exitOutDir[1] * 3.0;
-            ri.pos[2] = exitPort[2] + exitOutDir[2] * 3.0;
-            ri.vel[0] = exitOutDir[0] * 16.0;
-            ri.vel[1] = exitOutDir[1] * 16.0;
-            ri.vel[2] = exitOutDir[2] * 16.0;
-            continue;
+            ri.pos[0] = exitPort[0] + exitOutDir[0] * 3.5;
+            ri.pos[1] = exitPort[1] + exitOutDir[1] * 3.5;
+            ri.pos[2] = exitPort[2] + exitOutDir[2] * 3.5;
+            ri.vel[0] = exitOutDir[0] * 10.0;
+            ri.vel[1] = exitOutDir[1] * 10.0;
+            ri.vel[2] = exitOutDir[2] * 10.0;
           }
+        }
+      }
 
-          const tgt = sampleTunnelAtS(curS);
-          // Smooth viscous guidance along real 7K00 cavity centerline + gentle 310 K transverse wiggle
-          let fx = (tgt.pt[0] - ri.pos[0]) * 68.0 + (Math.random() - 0.5) * 16.0;
-          let fy = (tgt.pt[1] - ri.pos[1]) * 68.0 + (Math.random() - 0.5) * 16.0;
-          let fz = (tgt.pt[2] - ri.pos[2]) * 68.0 + (Math.random() - 0.5) * 16.0;
-          const damp = Math.exp(-h * 11.0);
-          ri.vel[0] = ri.vel[0] * damp + fx * h;
-          ri.vel[1] = ri.vel[1] * damp + fy * h;
-          ri.vel[2] = ri.vel[2] * damp + fz * h;
+      // 3. Exact Newton's-3rd-law Secondary-Structure Forces on emerged residues
+      //    (plus nascent helix nucleation inside the wide lower exit vestibule s > tunnelTotalArc - 18 A)
+      for (let i = 1; i < n; i++) {
+        const ri = ch[i];
+        const inVestibule = !ri.emerged && (ri.tunnelS > tunnelTotalArc - 18.0);
+        if (!ri.emerged && !inVestibule) continue;
+        const wLoc = ri.emerged ? 1.0 : 0.45;
+
+        if (ri.ss === "H") {
+          // Real right-handed alpha-helix C-alpha geometry: 3.6 res/turn, 5.4 A pitch
+          if (i + 2 < n && (ch[i + 2].emerged || inVestibule) && ch[i + 1].ss === "H") {
+            addSpring(i, i + 2, 5.43, 46.0 * wLoc);
+          }
+          if (i + 3 < n && ch[i + 3].emerged && ri.emerged && ch[i + 1].ss === "H" && ch[i + 2].ss === "H") {
+            addSpring(i, i + 3, 5.05, 42.0);
+            // Exact momentum-conserving right-handed chiral dihedral force on (i, i+1, i+2, i+3):
+            // Right-handed alpha-helix has scalar triple product (v1 x v2) . v3 ~= +42 A^3!
+            const p0 = ch[i].pos, p1 = ch[i + 1].pos, p2 = ch[i + 2].pos, p3 = ch[i + 3].pos;
+            const v1 = [p1[0]-p0[0], p1[1]-p0[1], p1[2]-p0[2]];
+            const v2 = [p2[0]-p1[0], p2[1]-p1[1], p2[2]-p1[2]];
+            const v3v = [p3[0]-p2[0], p3[1]-p2[1], p3[2]-p2[2]];
+            const c12 = v3.cross(v1, v2);
+            const vol = v3.dot(c12, v3v);
+            if (vol < 40.0) {
+              const c23 = v3.cross(v2, v3v);
+              const c31 = v3.cross(v3v, v1);
+              const kChi = Math.min(2.4, (40.0 - vol) * 0.055);
+              // Exact analytical gradient of vol (sum of forces across 0,1,2,3 === 0 identically!)
+              fxArr[i]     += -c23[0] * kChi;           fyArr[i]     += -c23[1] * kChi;           fzArr[i]     += -c23[2] * kChi;
+              fxArr[i + 1] += (c23[0] - c31[0]) * kChi; fyArr[i + 1] += (c23[1] - c31[1]) * kChi; fzArr[i + 1] += (c23[2] - c31[2]) * kChi;
+              fxArr[i + 2] += (c31[0] - c12[0]) * kChi; fyArr[i + 2] += (c31[1] - c12[1]) * kChi; fzArr[i + 2] += (c31[2] - c12[2]) * kChi;
+              fxArr[i + 3] +=  c12[0] * kChi;           fyArr[i + 3] +=  c12[1] * kChi;           fzArr[i + 3] +=  c12[2] * kChi;
+            }
+          }
+          if (i + 4 < n && ch[i + 4].emerged && ri.emerged && ch[i + 2].ss === "H") {
+            addSpring(i, i + 4, 6.20, 44.0);
+          }
+        } else if (ri.ss === "E" && ri.emerged) {
+          // Real extended pleated beta-strand C-alpha geometry
+          if (i + 2 < n && ch[i + 2].emerged) addSpring(i, i + 2, 6.65, 44.0);
+          if (i + 3 < n && ch[i + 3].emerged && ch[i + 1].ss === "E" && ch[i + 2].ss === "E") {
+            addSpring(i, i + 3, 9.85, 24.0);
+          }
+        } else if (ri.emerged) {
+          // Flexible P/G turn: prevent acute backbone collapse (d_13 >= 5.2 A)
+          if (i + 2 < n && ch[i + 2].emerged) {
+            const p0 = ch[i].pos, p2 = ch[i + 2].pos;
+            const d13 = Math.hypot(p2[0]-p0[0], p2[1]-p0[1], p2[2]-p0[2]);
+            if (d13 < 5.2) addSpring(i, i + 2, 5.2, 30.0);
+          }
+        }
+      }
+
+      // 4. Exact Newton's-3rd-law Tertiary Packing, Beta-Sheet Pairing, Electrostatics & Hard Anti-Clump Core!
+      for (let i = 1; i < n; i++) {
+        const ri = ch[i];
+        if (!ri.emerged) continue;
+        const pi = aaPhys(ri.aa);
+        for (let j = i + 3; j < n; j++) {
+          const rj = ch[j];
+          if (!rj.emerged) continue;
+          const dx = rj.pos[0] - ri.pos[0], dy = rj.pos[1] - ri.pos[1], dz = rj.pos[2] - ri.pos[2];
+          const d2 = dx * dx + dy * dy + dz * dz;
+          if (d2 > 1156.0) continue; // 34 A cooperative hydrophobic capture cutoff
+          const d = Math.sqrt(d2) + 1e-6;
+          const seqSep = j - i;
+          const pj = aaPhys(rj.aa);
+          const betaPair = (ri.ss === "E" && rj.ss === "E" && seqSep >= 5);
+
+          // Hard excluded-volume radius (6.0 A for helices/loops so helices pack side-by-side at ~8.2 A, NEVER clumping!)
+          const dMin = betaPair ? 4.8 : ((seqSep <= 4 && ri.ss === "H") ? 4.7 : 6.0);
+          let fPair = 0.0;
+          if (d < dMin) {
+            fPair = -(dMin - d) * 72.0; // Strong steric repulsion
+          } else {
+            // Inter-strand beta-sheet H-bond zippering (forms clean pleated sheets at 5.1 A!)
+            if (betaPair && d < 16.0) {
+              fPair += Math.max(-18.0, Math.min(22.0, (d - 5.15) * 7.0)) * Math.exp(-Math.max(0, d - 8.0) * 0.28);
+            }
+            // Miyazawa-Jernigan hydrophobic core packing (side-by-side helix/sheet equilibrium at d_eq = 8.2 A!)
+            if (seqSep >= 5 && pi[2] > 0.25 && pj[2] > 0.25 && d < 34.0) {
+              const strength = 18.0 * pi[2] * pj[2];
+              if (d < 8.2) fPair -= (8.2 - d) * 9.5;
+              else fPair += strength * Math.exp(-((d - 11.0) * (d - 11.0)) / 145.0);
+            }
+            // Hydrophilic desolvation repulsion (keeps polar/charged sidechains on the water-facing exterior!)
+            if (seqSep >= 5 && d < 7.8 && ((pi[2] < -0.35 && pj[2] > 0.35) || (pj[2] < -0.35 && pi[2] > 0.35))) {
+              fPair -= (7.8 - d) * 10.0;
+            }
+            // Screened Debye-Huckel electrostatics (salt bridges between K/R and D/E; like-charge repulsion)
+            if (seqSep >= 4 && pi[3] !== 0 && pj[3] !== 0 && d < 22.0) {
+              const qq = pi[3] * pj[3];
+              const scr = Math.exp(-d / 10.0);
+              if (qq < 0) fPair += Math.min(16.0, (d - 6.2) * 4.5 * scr); // Salt bridge at 6.2 A
+              else if (d < 14.0) fPair -= 15.0 * scr; // Like-charge repulsion
+            }
+          }
+          if (fPair !== 0.0) {
+            const inv = fPair / d;
+            fxArr[i] += dx * inv; fyArr[i] += dy * inv; fzArr[i] += dz * inv;
+            fxArr[j] -= dx * inv; fyArr[j] -= dy * inv; fzArr[j] -= dz * inv;
+          }
+        }
+      }
+
+      // 5. Integrate velocities & positions (tunnel wall confinement inside 50S; clean 50S surface plane outside)
+      const dampTun = Math.exp(-h * 11.5);
+      const dampOut = Math.exp(-h * 8.0);
+      for (let i = 1; i < n; i++) {
+        const ri = ch[i];
+        if (!ri.emerged) {
+          const tgt = sampleTunnelAtS(ri.tunnelS);
+          const fx = fxArr[i] + (tgt.pt[0] - ri.pos[0]) * 68.0 + (preRelax ? 0 : (Math.random() - 0.5) * 10.0);
+          const fy = fyArr[i] + (tgt.pt[1] - ri.pos[1]) * 68.0 + (preRelax ? 0 : (Math.random() - 0.5) * 10.0);
+          const fz = fzArr[i] + (tgt.pt[2] - ri.pos[2]) * 68.0 + (preRelax ? 0 : (Math.random() - 0.5) * 10.0);
+          ri.vel[0] = ri.vel[0] * dampTun + fx * h;
+          ri.vel[1] = ri.vel[1] * dampTun + fy * h;
+          ri.vel[2] = ri.vel[2] * dampTun + fz * h;
           ri.pos[0] += ri.vel[0] * h;
           ri.pos[1] += ri.vel[1] * h;
           ri.pos[2] += ri.vel[2] * h;
-
-          // Hard wall confinement inside real 7K00 cavity (clearance - 2.0 A)
           const dx = ri.pos[0] - tgt.pt[0], dy = ri.pos[1] - tgt.pt[1], dz = ri.pos[2] - tgt.pt[2];
           const rDist = Math.hypot(dx, dy, dz);
-          const maxR = Math.max(0.55, tgt.clr - 2.05);
+          const maxR = Math.max(0.55, tgt.clr - 1.95);
           if (rDist > maxR) {
             const sc = maxR / (rDist + 1e-6);
             ri.pos[0] = tgt.pt[0] + dx * sc;
@@ -2410,63 +2881,35 @@ async function boot() {
             ri.pos[2] = tgt.pt[2] + dz * sc;
           }
         } else {
-          // Outside 50S exit port: REAL 3D co-translational folding in open cytoplasm!
-          let fx = (Math.random() - 0.5) * 12.0;
-          let fy = (Math.random() - 0.5) * 12.0;
-          let fz = (Math.random() - 0.5) * 12.0;
+          let fx = fxArr[i] + (preRelax ? 0 : (Math.random() - 0.5) * 14.0);
+          let fy = fyArr[i] + (preRelax ? 0 : (Math.random() - 0.5) * 14.0);
+          let fz = fzArr[i] + (preRelax ? 0 : (Math.random() - 0.5) * 14.0);
 
-          // Excluded-volume plane outside 50S outer shell so emerging protein never clips back into 50S
+          // Excluded-volume plane outside 50S outer shell (NEVER pushes folding domain flat, only blocks clipping!)
           const relX = ri.pos[0] - exitPort[0], relY = ri.pos[1] - exitPort[1], relZ = ri.pos[2] - exitPort[2];
           const outProj = relX * exitOutDir[0] + relY * exitOutDir[1] + relZ * exitOutDir[2];
-          if (outProj < 4.5) {
-            const push = (4.5 - outProj) * 34.0;
+          if (outProj < 5.0) {
+            const push = (5.0 - outProj) * 42.0;
             fx += exitOutDir[0] * push; fy += exitOutDir[1] * push; fz += exitOutDir[2] * push;
           }
-          if (outProj < 22.0) {
-            fx += exitOutDir[0] * 7.5; fy += exitOutDir[1] * 7.5; fz += exitOutDir[2] * 7.5;
-          }
 
-          // Real i -> i+4 alpha-helical hydrogen-bond spring (d_eq = 5.4 A)
-          if (i + 4 < ch.length && ch[i + 4].emerged) {
-            const r4 = ch[i + 4];
-            const dx = r4.pos[0] - ri.pos[0], dy = r4.pos[1] - ri.pos[1], dz = r4.pos[2] - ri.pos[2];
-            const d = Math.hypot(dx, dy, dz) + 1e-6;
-            const fHel = (d - 5.4) * 5.2;
-            fx += (dx / d) * fHel; fy += (dy / d) * fHel; fz += (dz / d) * fHel;
-          }
-          // Real pairwise hydrophobic collapse + hard steric exclusion against all other emerged residues!
-          const hi = isHydrophobic(ri.aa);
-          for (let j = 1; j < ch.length; j++) {
-            if (Math.abs(i - j) < 2) continue;
-            const rj = ch[j];
-            if (!rj.emerged) continue;
-            const dx = rj.pos[0] - ri.pos[0], dy = rj.pos[1] - ri.pos[1], dz = rj.pos[2] - ri.pos[2];
-            const d2 = dx * dx + dy * dy + dz * dz;
-            if (d2 > 256.0) continue; // 16 A cutoff
-            const d = Math.sqrt(d2) + 1e-6;
-            if (d < 4.2) {
-              const rep = (4.2 - d) * 36.0;
-              fx -= (dx / d) * rep; fy -= (dy / d) * rep; fz -= (dz / d) * rep;
-            } else if (hi && isHydrophobic(rj.aa) && d < 15.0) {
-              const att = 6.0 / (1.0 + 0.10 * (d - 5.2) * (d - 5.2));
-              fx += (dx / d) * att; fy += (dy / d) * att; fz += (dz / d) * att;
-            }
-          }
+          // Clamp max instantaneous acceleration for unconditional numerical stability
+          const fMag = Math.hypot(fx, fy, fz);
+          if (fMag > 260.0) { const s = 260.0 / fMag; fx *= s; fy *= s; fz *= s; }
 
-          const damp = Math.exp(-h * 7.0);
-          ri.vel[0] = ri.vel[0] * damp + fx * h;
-          ri.vel[1] = ri.vel[1] * damp + fy * h;
-          ri.vel[2] = ri.vel[2] * damp + fz * h;
+          ri.vel[0] = ri.vel[0] * dampOut + fx * h;
+          ri.vel[1] = ri.vel[1] * dampOut + fy * h;
+          ri.vel[2] = ri.vel[2] * dampOut + fz * h;
           ri.pos[0] += ri.vel[0] * h;
           ri.pos[1] += ri.vel[1] * h;
           ri.pos[2] += ri.vel[2] * h;
         }
       }
 
-      // 3. Position-Based Dynamics (PBD) covalent peptide-bond constraints (6 iterations)
+      // 6. Position-Based Dynamics (PBD) covalent Ca-Ca peptide-bond constraints (6 iterations)
       for (let it = 0; it < 6; it++) {
         ch[0].pos[0] = anchorLocal50[0]; ch[0].pos[1] = anchorLocal50[1]; ch[0].pos[2] = anchorLocal50[2];
-        for (let i = 1; i < ch.length; i++) {
+        for (let i = 1; i < n; i++) {
           const a = ch[i - 1].pos, b = ch[i].pos;
           const dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2];
           const d = Math.hypot(dx, dy, dz) + 1e-6;
@@ -2474,12 +2917,11 @@ async function boot() {
           if (i === 1) {
             b[0] -= dx * err; b[1] -= dy * err; b[2] -= dz * err;
           } else if (!ch[i - 1].emerged && ch[i].emerged) {
-            // Tunnel-anchored residue pushes emerging folding domain outward (never pulled backward!)
-            a[0] += dx * err * 0.10; a[1] += dy * err * 0.10; a[2] += dz * err * 0.10;
-            b[0] -= dx * err * 0.90; b[1] -= dy * err * 0.90; b[2] -= dz * err * 0.90;
+            a[0] += dx * err * 0.08; a[1] += dy * err * 0.08; a[2] += dz * err * 0.08;
+            b[0] -= dx * err * 0.92; b[1] -= dy * err * 0.92; b[2] -= dz * err * 0.92;
           } else {
-            a[0] += dx * err * 0.45; a[1] += dy * err * 0.45; a[2] += dz * err * 0.45;
-            b[0] -= dx * err * 0.55; b[1] -= dy * err * 0.55; b[2] -= dz * err * 0.55;
+            a[0] += dx * err * 0.48; a[1] += dy * err * 0.48; a[2] += dz * err * 0.48;
+            b[0] -= dx * err * 0.52; b[1] -= dy * err * 0.52; b[2] -= dz * err * 0.52;
           }
         }
       }
@@ -2550,8 +2992,145 @@ async function boot() {
     };
 
     const lowGtp = state.riboDrug === "low_gtp";
+    const acIdx = mach.anticodon_idx || 17;
+    const acA = mach.trna_a[acIdx];
+    const acP = mach.trna_p[acIdx];
+    const acAPVec = [acP[0] - acA[0], acP[1] - acA[1], acP[2] - acA[2]];
+    const acAPLen2 = acAPVec[0]**2 + acAPVec[1]**2 + acAPVec[2]**2 + 1e-6;
 
-    // Sub-step physics & reaction checks cleanly so Playback Speed (0.2x..6.0x) scales true physical rate!
+    // Hinged elastic accommodation around the H-bond-locked anticodon (ZERO linear translation!)
+    // Anticodon stem-loop stays pinned on the 30S A-site codon while the bent 3'-CCA acceptor arm
+    // swings in a true 72 A rotational catapult arc into the 23S A-loop / PTC!
+    const stepHingedTrna = (t, targetPts, kRot, kFlex, stepH) => {
+      const n = t.pts.length;
+      const pivotCur = t.pts[acIdx];
+      const pivotTgt = targetPts[acIdx];
+      // Stiff Watson-Crick H-bond pin on anticodon tip
+      const pBlend = 1.0 - Math.exp(-stepH * 14.0);
+      const px = pivotCur[0] + (pivotTgt[0] - pivotCur[0]) * pBlend;
+      const py = pivotCur[1] + (pivotTgt[1] - pivotCur[1]) * pBlend;
+      const pz = pivotCur[2] + (pivotTgt[2] - pivotCur[2]) * pBlend;
+
+      // Pure rotational torque around the locked anticodon pivot!
+      let tx = 0, ty = 0, tz = 0, r2Sum = 1e-4;
+      for (let i = 0; i < n; i++) {
+        const rx = t.pts[i][0] - pivotCur[0], ry = t.pts[i][1] - pivotCur[1], rz = t.pts[i][2] - pivotCur[2];
+        const qx = targetPts[i][0] - pivotTgt[0], qy = targetPts[i][1] - pivotTgt[1], qz = targetPts[i][2] - pivotTgt[2];
+        tx += ry * qz - rz * qy;
+        ty += rz * qx - rx * qz;
+        tz += rx * qy - ry * qx;
+        r2Sum += rx * rx + ry * ry + rz * rz;
+      }
+      const rawWx = (tx / r2Sum) * kRot, rawWy = (ty / r2Sum) * kRot, rawWz = (tz / r2Sum) * kRot;
+      const rawW = Math.hypot(rawWx, rawWy, rawWz);
+      const wMax = 3.2;
+      const wSc = rawW > 1e-6 ? (wMax * Math.tanh(rawW / wMax) / rawW) : 0.0;
+      const wx = rawWx * wSc, wy = rawWy * wSc, wz = rawWz * wSc;
+      const wMag = Math.hypot(wx, wy, wz);
+      const dAng = Math.min(0.10, wMag * stepH);
+      const ax = wMag > 1e-6 ? [wx / wMag, wy / wMag, wz / wMag] : [0, 1, 0];
+      const flexA = Math.min(0.18, kFlex * stepH);
+      let rmsd2 = 0.0;
+      for (let i = 0; i < n; i++) {
+        const rel = [t.pts[i][0] - pivotCur[0], t.pts[i][1] - pivotCur[1], t.pts[i][2] - pivotCur[2]];
+        const rr = rodriguesRot(rel, ax, dAng);
+        let nx = px + rr[0], ny = py + rr[1], nz = pz + rr[2];
+        const fx = targetPts[i][0] - nx, fy = targetPts[i][1] - ny, fz = targetPts[i][2] - nz;
+        const fd = Math.hypot(fx, fy, fz);
+        const fStep = Math.min(fd * flexA, 2.2);
+        if (fd > 1e-5) { nx += (fx / fd) * fStep; ny += (fy / fd) * fStep; nz += (fz / fd) * fStep; }
+        t.pts[i][0] = nx; t.pts[i][1] = ny; t.pts[i][2] = nz;
+        rmsd2 += (nx - targetPts[i][0])**2 + (ny - targetPts[i][1])**2 + (nz - targetPts[i][2])**2;
+      }
+      t.pos = meanPts(t.pts);
+      return Math.sqrt(rmsd2 / n);
+    };
+
+    // Update flexible waving 50S L7/L12 stalks + hinged 50S L1 stalk!
+    const stepStalks = (stepH) => {
+      const segLen = 9.0;
+      const ouD = Math.exp(-stepH * 2.0);
+      const ouS = 26.0 * Math.sqrt(Math.max(0, 1.0 - ouD * ouD));
+      const dampS = Math.exp(-stepH * 7.0);
+      for (const st of world.l7Stalks) {
+        st.pts[0][0] = l7l12Base[0]; st.pts[0][1] = l7l12Base[1]; st.pts[0][2] = l7l12Base[2];
+        const tipIdx = st.pts.length - 1;
+        let grabPos = null;
+        if (st.grabKind === "eftu" && st.grabId >= 0 && world.eftus[st.grabId]) grabPos = world.eftus[st.grabId].pos;
+        else if (st.grabKind === "efg" && st.grabId >= 0 && world.efgs[st.grabId]) grabPos = world.efgs[st.grabId].pos;
+
+        // Correlated thermal waving of the flexible bL12 C-terminal catcher domain
+        for (let c = 0; c < 3; c++) st.ouTip[c] = st.ouTip[c] * ouD + (Math.random() - 0.5) * 2.0 * ouS;
+        const restDir = v3.norm([entryDir[0] * 0.85 + 0.35, entryDir[1] + (st.id === 0 ? 0.40 : -0.35), entryDir[2] * 0.7 + (st.id === 0 ? 0.3 : -0.3)]);
+        const restTip = [l7l12Base[0] + restDir[0] * 52, l7l12Base[1] + restDir[1] * 52, l7l12Base[2] + restDir[2] * 52];
+
+        for (let b = 1; b <= tipIdx; b++) {
+          let fx = 0, fy = 0, fz = 0;
+          if (b === tipIdx) {
+            if (grabPos) {
+              // Real spring tether connecting bL12 CTD tip directly to captured EF-Tu/EF-G G-domain!
+              fx = (grabPos[0] - st.pts[b][0]) * 42.0;
+              fy = (grabPos[1] - st.pts[b][1]) * 42.0;
+              fz = (grabPos[2] - st.pts[b][2]) * 42.0;
+            } else {
+              fx = (restTip[0] - st.pts[b][0]) * 6.5 + st.ouTip[0] * 4.5;
+              fy = (restTip[1] - st.pts[b][1]) * 6.5 + st.ouTip[1] * 4.5;
+              fz = (restTip[2] - st.pts[b][2]) * 6.5 + st.ouTip[2] * 4.5;
+            }
+          } else {
+            const pm = st.pts[b - 1], pp = st.pts[b + 1];
+            fx = (0.5 * (pm[0] + pp[0]) - st.pts[b][0]) * 26.0;
+            fy = (0.5 * (pm[1] + pp[1]) - st.pts[b][1]) * 26.0;
+            fz = (0.5 * (pm[2] + pp[2]) - st.pts[b][2]) * 26.0;
+          }
+          st.vel[b][0] = st.vel[b][0] * dampS + fx * stepH;
+          st.vel[b][1] = st.vel[b][1] * dampS + fy * stepH;
+          st.vel[b][2] = st.vel[b][2] * dampS + fz * stepH;
+          st.pts[b][0] += st.vel[b][0] * stepH;
+          st.pts[b][1] += st.vel[b][1] * stepH;
+          st.pts[b][2] += st.vel[b][2] * stepH;
+        }
+        // PBD tether length constraint (anchored firmly to real 7K00 l7l12Base)
+        for (let it = 0; it < 4; it++) {
+          st.pts[0][0] = l7l12Base[0]; st.pts[0][1] = l7l12Base[1]; st.pts[0][2] = l7l12Base[2];
+          for (let b = 1; b <= tipIdx; b++) {
+            const a = st.pts[b - 1], c = st.pts[b];
+            const dx = c[0] - a[0], dy = c[1] - a[1], dz = c[2] - a[2];
+            const d = Math.hypot(dx, dy, dz) + 1e-6;
+            const err = (d - segLen) / d;
+            if (b === 1) { c[0] -= dx * err; c[1] -= dy * err; c[2] -= dz * err; }
+            else {
+              a[0] += dx * err * 0.45; a[1] += dy * err * 0.45; a[2] += dz * err * 0.45;
+              c[0] -= dx * err * 0.55; c[1] -= dy * err * 0.55; c[2] -= dz * err * 0.55;
+            }
+          }
+        }
+      }
+
+      // Mobile 50S L1 stalk: swings IN to grab P/E tRNA elbow during HYBRID_RATCHET & TRANSLOCATE,
+      // then swings OUT to escort E-tRNA past the 50S rim into cytoplasm!
+      const l1 = world.l1Stalk;
+      if (l1) {
+        let l1Target = l1.openTip;
+        if (world.phase === "HYBRID_RATCHET" || world.phase === "WAIT_EFG" || world.phase === "REEL_EFG" || world.phase === "TRANSLOCATE") {
+          const tP = world.trnas[world.pTrnaId];
+          l1Target = (tP && tP.pts.length > 10) ? tP.pts[10] : l1.closedTip;
+        }
+        const bl = 1.0 - Math.exp(-stepH * 5.0);
+        for (let c = 0; c < 3; c++) l1.tip[c] += (l1Target[c] - l1.tip[c]) * bl;
+        for (let b = 0; b < l1.pts.length; b++) {
+          const u = b / (l1.pts.length - 1);
+          const bend = Math.sin(u * Math.PI) * 7.0;
+          l1.pts[b] = [
+            l1.base[0] + (l1.tip[0] - l1.base[0]) * u - bend * 0.4,
+            l1.base[1] + (l1.tip[1] - l1.base[1]) * u + bend * 0.8,
+            l1.base[2] + (l1.tip[2] - l1.base[2]) * u - bend * 0.3,
+          ];
+        }
+      }
+    };
+
+    // Sub-step physics & local contact-driven reaction checks!
     for (let sub = 0; sub < nSub; sub++) {
       const item = world.queue[world.qIdx];
       if (item) {
@@ -2568,49 +3147,52 @@ async function boot() {
             world.stageNote = "LOW GTP / HIGH GDP · Waiting for GTP-charged ternary complex";
             world.dwellTimer = 1.0;
           } else {
-            let bestT = -1, bestD = 1e18;
-            for (const t of world.trnas) {
-              if (t.mode === "free" && t.eftuId >= 0) {
-                const d = Math.hypot(t.pos[0] - TRNA_COM_AT[0], t.pos[1] - TRNA_COM_AT[1], t.pos[2] - TRNA_COM_AT[2]);
-                if (d < bestD) { bestD = d; bestT = t.id; }
-              }
-            }
-            if (bestT < 0) {
-              // Pair the closest free tRNA & free EF-Tu cleanly
-              let bPairD = 1e18, bT = null, bE = null;
+            // ZERO long-range phantom tractor beam!
+            // Recruit ONLY when a freely diffusing ternary complex actually wanders within physical contact
+            // of a waving 50S L7/L12 bL12 catcher tip!
+            let hitT = -1, hitStalk = -1, bestD = 72.0;
+            for (const st of world.l7Stalks) {
+              const tip = st.pts[st.pts.length - 1];
               for (const t of world.trnas) {
-                if (t.mode !== "free") continue;
-                for (const ef of world.eftus) {
-                  if (ef.mode !== "free") continue;
-                  const d = Math.hypot(t.pos[0] - ef.pos[0], t.pos[1] - ef.pos[1], t.pos[2] - ef.pos[2]);
-                  if (d < bPairD) { bPairD = d; bT = t; bE = ef; }
-                }
-              }
-              if (bT && bE) {
-                bT.eftuId = bE.id; bE.trnaId = bT.id; bE.mode = "paired"; bE.hasGTP = true;
-                bestT = bT.id;
+                if (t.mode !== "free" || t.eftuId < 0) continue;
+                const ef = world.eftus[t.eftuId];
+                if (!ef || !ef.hasGTP) continue;
+                const d = Math.hypot(ef.pos[0] - tip[0], ef.pos[1] - tip[1], ef.pos[2] - tip[2]);
+                if (d < bestD) { bestD = d; hitT = t.id; hitStalk = st.id; }
               }
             }
-            if (bestT >= 0) {
-              const t = world.trnas[bestT];
+            if (hitT >= 0) {
+              const t = world.trnas[hitT];
               const ef = world.eftus[t.eftuId];
+              const st = world.l7Stalks[hitStalk];
               t.mode = "docking_at";
               t.aa = item.aa;
               t.isCog = item.isCog;
               t.isErr = item.isErr;
               ef.mode = "docking"; ef.hasGTP = true;
+              st.grabKind = "eftu"; st.grabId = ef.id;
               world.aTrnaId = t.id;
               world.activeEftuId = ef.id;
-              world.phase = "FUNNEL_TC";
-              world.stageNote = `${item.isCog ? "Cognate" : "Near-cognate"} ${item.aa}-tRNA·EF-Tu·GTP funneling into A-site`;
+              world.activeStalkId = hitStalk;
+              world.phase = "REEL_TC";
+              world.stageNote = `L7/L12 stalk caught Brownian ${item.aa}-tRNA·EF-Tu·GTP -> reeling to SRL`;
+            } else {
+              world.stageNote = "Unbiased Brownian diffusion · L7/L12 stalk scanning for passing aa-tRNA·EF-Tu";
             }
           }
-        } else if (world.phase === "FUNNEL_TC") {
+        } else if (world.phase === "REEL_TC") {
           const t = world.trnas[world.aTrnaId];
-          if (t.rmsd < 9.0) {
+          if (t.rmsd < 10.0) {
+            if (world.activeStalkId >= 0) {
+              world.l7Stalks[world.activeStalkId].grabKind = null;
+              world.l7Stalks[world.activeStalkId].grabId = -1;
+              world.activeStalkId = -1;
+            }
             world.phase = "DECODE_DWELL";
-            world.dwellTimer = item.outcome === "decode_reject" ? 0.25 : 0.16;
-            world.stageNote = `30S A-site decoding ${item.fr.codon} vs ${t.aa}-tRNA anticodon`;
+            world.dwellTimer = item.outcome === "decode_reject" ? 0.28 : 0.18;
+            world.stageNote = item.isCog
+              ? `30S A-site Watson-Crick H-bonds locking ${item.fr.codon} <-> ${t.aa}-tRNA`
+              : `30S A-site mismatch! ${item.fr.codon} vs near-cognate ${t.aa}-tRNA H-bonds unstable`;
           }
         } else if (world.phase === "DECODE_DWELL" && world.dwellTimer <= 0.0) {
           const t = world.trnas[world.aTrnaId];
@@ -2624,7 +3206,7 @@ async function boot() {
             world.qIdx = (world.qIdx + 1) % world.queue.length;
             world.phase = "IDLE";
             world.dwellTimer = 0.14;
-            world.stageNote = `Near-cognate ${t.aa}-tRNA thermally unbound from A-site`;
+            world.stageNote = `H-bond mismatch failed -> near-cognate ${t.aa}-tRNA thermally unbound`;
           } else {
             spawnPi(ef.pos);
             ef.hasGTP = false;
@@ -2638,7 +3220,7 @@ async function boot() {
             world.phase = "SWING_PTC";
             world.ratchetTarget = 0.14;
             world.headTarget = 0.16;
-            world.stageNote = `EF-Tu·GDP + Pi released -> ${t.aa}-tRNA swinging 72 A to PTC`;
+            world.stageNote = `SRL GTPase unclamps EF-Tu -> ${t.aa}-tRNA unbending 72 A around H-bonded anticodon`;
           }
         } else if (world.phase === "SWING_PTC") {
           const t = world.trnas[world.aTrnaId];
@@ -2656,8 +3238,8 @@ async function boot() {
             world.qIdx = (world.qIdx + 1) % world.queue.length;
             world.phase = "IDLE";
             world.dwellTimer = 0.16;
-            world.stageNote = `Proofreading rejected ${t.aa}-tRNA (1 GTP spent)`;
-          } else if (t.rmsd < 7.0 && dCca < 7.0) {
+            world.stageNote = `Proofreading rejected ${t.aa}-tRNA during accommodation (1 GTP spent)`;
+          } else if (t.rmsd < 7.0 && dCca < 7.5) {
             t.mode = "a_site";
             world.ratchetTarget = 0.30; world.headTarget = 0.12;
             if (item.outcome === "stall_chloram") {
@@ -2665,45 +3247,71 @@ async function boot() {
               world.stageNote = "CHLORAMPHENICOL BLOCKS 23S PTC · Peptide bond stalled";
             } else {
               world.phase = "PTC_BOND";
-              world.dwellTimer = 0.14;
-              world.stageNote = `23S PTC catalytic alignment (${t.aa}) between P & A tRNAs`;
+              world.dwellTimer = 0.15;
+              world.stageNote = `23S PTC nucleophilic attack -> transferring nascent chain to ${t.aa}-tRNA`;
             }
           }
         } else if (world.phase === "PTC_BOND" && world.dwellTimer <= 0.0) {
           const t = world.trnas[world.aTrnaId];
+          const tP = world.trnas[world.pTrnaId];
           const aCca = t.pts[t.pts.length - 1];
           world.chain.unshift({
             pos: [...aCca],
             vel: [0, 0, 0],
             aa: t.aa || "A",
+            ss: "T",
             isErr: !!t.isErr,
             flash: 1.0,
             emerged: false,
             tunnelS: 0.0,
           });
+          classifyChainSS(world.chain);
           t.aa = null;
           world.chainOnA = true;
+          // Phase 1 of translocation: SPONTANEOUS thermal 30S ratcheting (-6 deg) drives tRNAs into
+          // hybrid A/P & P/E states BEFORE EF-G arrives, while 50S L1 stalk swings in to grab P/E!
+          t.mode = "hybrid_ap";
+          tP.mode = "hybrid_pe";
           world.ratchetTarget = 0.85;
-          world.headTarget = 0.30;
-
-          let bestG = 0, bestD = 1e18;
-          for (const g of world.efgs) {
-            if (g.mode === "free") {
-              const d = Math.hypot(g.pos[0] - efgCleftDock[0], g.pos[1] - efgCleftDock[1], g.pos[2] - efgCleftDock[2]);
-              if (d < bestD) { bestD = d; bestG = g.id; }
+          world.headTarget = 0.35;
+          world.phase = "HYBRID_RATCHET";
+          world.dwellTimer = 0.24;
+          world.stageNote = t.isErr
+            ? `MISSENSE BOND (${world.chain[0].aa}) -> thermal 30S ratchet forms A/P & P/E hybrids`
+            : `Peptide bond (${world.chain[0].aa}) -> thermal 30S ratchet + L1 stalk form A/P & P/E hybrids`;
+        } else if (world.phase === "HYBRID_RATCHET" && world.dwellTimer <= 0.0) {
+          world.phase = "WAIT_EFG";
+          world.stageNote = "Hybrid A/P & P/E state · L7/L12 stalk scanning for Brownian EF-G·GTP";
+        } else if (world.phase === "WAIT_EFG") {
+          // Real physical L7/L12 contact recruitment of passing Brownian EF-G·GTP (ZERO long-range pull!)
+          let hitG = -1, hitStalk = -1, bestD = 76.0;
+          for (const st of world.l7Stalks) {
+            const tip = st.pts[st.pts.length - 1];
+            for (const g of world.efgs) {
+              if (g.mode !== "free" || !g.hasGTP) continue;
+              const d = Math.hypot(g.pos[0] - tip[0], g.pos[1] - tip[1], g.pos[2] - tip[2]);
+              if (d < bestD) { bestD = d; hitG = g.id; hitStalk = st.id; }
             }
           }
-          const g = world.efgs[bestG];
-          g.mode = "docking"; g.hasGTP = true;
-          world.activeEfgId = g.id;
-          world.phase = "FUNNEL_EFG";
-          world.stageNote = t.isErr
-            ? `PTC MISSENSE BOND (${world.chain[0].aa}) -> EF-G·GTP funneling in`
-            : `PTC peptide bond (${world.chain[0].aa}) -> EF-G·GTP funneling in`;
-        } else if (world.phase === "FUNNEL_EFG") {
+          if (hitG >= 0) {
+            const g = world.efgs[hitG];
+            const st = world.l7Stalks[hitStalk];
+            g.mode = "docking"; g.hasGTP = true;
+            st.grabKind = "efg"; st.grabId = g.id;
+            world.activeEfgId = g.id;
+            world.activeStalkId = hitStalk;
+            world.phase = "REEL_EFG";
+            world.stageNote = "L7/L12 stalk caught Brownian EF-G·GTP -> reeling to 23S SRL";
+          }
+        } else if (world.phase === "REEL_EFG") {
           const g = world.efgs[world.activeEfgId];
           const d = Math.hypot(g.pos[0] - efgCleftDock[0], g.pos[1] - efgCleftDock[1], g.pos[2] - efgCleftDock[2]);
-          if (d < 9.5) {
+          if (d < 10.5) {
+            if (world.activeStalkId >= 0) {
+              world.l7Stalks[world.activeStalkId].grabKind = null;
+              world.l7Stalks[world.activeStalkId].grabId = -1;
+              world.activeStalkId = -1;
+            }
             spawnPi(g.pos);
             g.hasGTP = false;
             g.mode = "pushing";
@@ -2711,22 +3319,32 @@ async function boot() {
             const tP = world.trnas[world.pTrnaId];
             tA.mode = "translocating_ap";
             tP.mode = "translocating_pe";
-            world.mrnaCodonTarget = item.codonAfter ?? (world.mrnaCodonTarget + 1);
+            world.transBaseCodon = Math.round(world.mrnaCodonPos);
+            world.mrnaCodonTarget = item.codonAfter ?? (world.transBaseCodon + 1);
             world.ratchetTarget = 1.0;
             world.headTarget = 1.0;
             world.phase = "TRANSLOCATE";
-            world.stageNote = "EF-G·GTP drives translocation (A->P->E, mRNA +3 nt)";
+            world.stageNote = "EF-G Domain IV steric wedge pushes A/P tRNA -> H-bonds drag mRNA +3 nt!";
           }
         } else if (world.phase === "TRANSLOCATE") {
           const tA = world.trnas[world.aTrnaId];
           const tP = world.trnas[world.pTrnaId];
-          if (tA.rmsd < 7.5 && tP.rmsd < 9.0) {
+          // 100% H-BOND-COUPLED mRNA DRAG (ZERO independent mRNA tween!):
+          // Project the actual live 3D A/P tRNA anticodon displacement onto the A->P mRNA vector!
+          const curAc = tA.pts[acIdx];
+          const frac = Math.max(0.0, Math.min(1.0,
+            ((curAc[0] - acA[0]) * acAPVec[0] + (curAc[1] - acA[1]) * acAPVec[1] + (curAc[2] - acA[2]) * acAPVec[2]) / acAPLen2
+          ));
+          world.mrnaCodonPos = world.transBaseCodon + frac;
+
+          if (tA.rmsd < 7.5 && tP.rmsd < 9.5) {
+            world.mrnaCodonPos = world.transBaseCodon + 1.0;
             tA.mode = "p_site";
             world.pTrnaId = tA.id;
             world.aTrnaId = -1;
             world.chainOnA = false;
             tP.mode = "free";
-            tP.vel = peelAwayVel(mach.e_exit_dir, 24.0);
+            tP.vel = peelAwayVel(mach.e_exit_dir, 22.0);
             tP.ouAng = [(Math.random()-0.5)*0.9, (Math.random()-0.5)*0.9, (Math.random()-0.5)*0.9];
 
             const g = world.efgs[world.activeEfgId];
@@ -2749,34 +3367,44 @@ async function boot() {
               } else {
                 world.phase = "IDLE";
                 world.dwellTimer = 0.12;
-                world.stageNote = "EF-G·GDP & E-tRNA diffused away · A-site open";
+                world.stageNote = "L1 stalk released E-tRNA · 30S back-ratcheting · A-site open";
               }
             }
           }
         }
       }
 
-      // Integrate 1 stable sub-step `h` for mRNA, all 10 tRNAs, 6 EF-Tu, and 4 EF-G
-      world.mrnaCodonPos += (world.mrnaCodonTarget - world.mrnaCodonPos) * Math.min(0.35, 3.8 * h);
+      // Integrate 1 stable sub-step `h` for L7/L12 stalks, L1 stalk, 12 tRNAs, 8 EF-Tu, and 5 articulated EF-G
+      stepStalks(h);
 
       for (const t of world.trnas) {
         if (t.mode === "free") {
           stepFreeTrna(t, h);
-          if (!t.aa && Math.hypot(t.pos[0], t.pos[1], t.pos[2]) > 140.0) {
+          if (!t.aa && Math.hypot(t.pos[0], t.pos[1], t.pos[2]) > 136.0) {
             t.aa = "MVKLAGTSFDERYIQN"[t.id % 16];
           }
         } else if (t.mode === "docking_at") {
-          t.rmsd = stepTrnaTowardPose(t, mach.trna_at, 82.0, 3.8, 5.2, 3.4, 2.0, h);
+          // Pulled into SRL/A-site vestibule by L7/L12 stalk tether on EF-Tu!
+          t.rmsd = stepTrnaTowardPose(t, mach.trna_at, 78.0, 3.6, 5.0, 3.2, 2.0, h);
         } else if (t.mode === "accommodating") {
-          t.rmsd = stepTrnaTowardPose(t, mach.trna_a, 82.0, 3.8, 5.0, 4.2, 1.6, h);
+          // Real hinged elastic catapult rotation around the H-bond-locked anticodon!
+          t.rmsd = stepHingedTrna(t, mach.trna_a, 5.4, 4.4, h);
         } else if (t.mode === "a_site") {
-          t.rmsd = stepTrnaTowardPose(t, mach.trna_a, 38.0, 4.0, 4.5, 3.4, 1.5, h);
+          t.rmsd = stepTrnaTowardPose(t, mach.trna_a, 38.0, 4.0, 4.5, 3.4, 1.4, h);
+        } else if (t.mode === "hybrid_ap") {
+          // Spontaneous thermal hybrid A/P: anticodon stays on 30S A-codon, acceptor arm swings to 50S P-site!
+          t.rmsd = stepHingedTrna(t, trnaAP, 4.6, 4.0, h);
+        } else if (t.mode === "hybrid_pe") {
+          // Spontaneous thermal hybrid P/E: anticodon stays on 30S P-codon, elbow/acceptor swings to L1 stalk / 50S E-site!
+          t.rmsd = stepHingedTrna(t, trnaPE, 4.6, 4.0, h);
         } else if (t.mode === "translocating_ap") {
-          t.rmsd = stepTrnaTowardPose(t, mach.trna_p, 74.0, 3.6, 4.5, 3.6, 1.6, h);
+          // Pushed out of A-site by EF-G Domain IV steric wedge!
+          t.rmsd = stepTrnaTowardPose(t, mach.trna_p, 68.0, 3.6, 4.5, 3.6, 1.4, h);
         } else if (t.mode === "p_site") {
-          t.rmsd = stepTrnaTowardPose(t, mach.trna_p, 38.0, 4.0, 4.5, 3.4, 1.4, h);
+          t.rmsd = stepTrnaTowardPose(t, mach.trna_p, 38.0, 4.0, 4.5, 3.4, 1.3, h);
         } else if (t.mode === "translocating_pe") {
-          t.rmsd = stepTrnaTowardPose(t, mach.trna_e, 74.0, 3.6, 4.5, 3.6, 1.6, h);
+          // Pushed out of P-site into E-site & escorted by mobile 50S L1 stalk!
+          t.rmsd = stepTrnaTowardPose(t, mach.trna_e, 68.0, 3.6, 4.5, 3.6, 1.4, h);
         }
       }
 
@@ -2785,7 +3413,7 @@ async function boot() {
         if (ef.mode === "docking") {
           const t = world.trnas[ef.trnaId];
           const cca = t && t.pts.length ? t.pts[t.pts.length - 1] : mach.eftu_dock;
-          stepOverdampedPoint(ef, [cca[0] + 10, cca[1] - 4, cca[2] + 6], 82.0, 4.2, 2.5, h);
+          stepOverdampedPoint(ef, [cca[0] + 10, cca[1] - 4, cca[2] + 6], 78.0, 4.2, 2.2, h);
         } else if (ef.mode === "paired") {
           const t = world.trnas[ef.trnaId];
           if (t && t.mode === "free" && t.pts.length) {
@@ -2795,11 +3423,11 @@ async function boot() {
             ef.mode = "free"; ef.trnaId = -1;
           }
         } else {
-          stepOverdampedPoint(ef, null, 34.0, 0.0, 11.0, h);
+          stepOverdampedPoint(ef, null, 34.0, 0.0, 13.0, h);
           if (ef.cooldown <= 0.0) {
             ef.hasGTP = !lowGtp;
             if (!lowGtp) {
-              let nearT = null, nearD = 52.0;
+              let nearT = null, nearD = 54.0;
               for (const t of world.trnas) {
                 if (t.mode === "free" && t.eftuId < 0 && t.aa) {
                   const d = Math.hypot(t.pos[0] - ef.pos[0], t.pos[1] - ef.pos[1], t.pos[2] - ef.pos[2]);
@@ -2815,11 +3443,69 @@ async function boot() {
       for (const g of world.efgs) {
         g.cooldown = Math.max(0.0, g.cooldown - h);
         if (g.mode === "docking" || g.mode === "pushing" || g.mode === "fusidic_locked") {
-          stepOverdampedPoint(g, efgCleftDock, 82.0, 4.0, 2.2, h);
+          stepOverdampedPoint(g, efgCleftDock, 78.0, 4.0, 2.0, h);
+          // Articulate EF-G Domain IV steric rod directly into 30S A-site during pushing / fusidic lock!
+          const tgtDom4 = (g.mode === "pushing" || g.mode === "fusidic_locked")
+            ? [acA[0] + 4.0, acA[1] - 3.0, acA[2] + 3.0]
+            : [g.pos[0] - 24.0, g.pos[1] + 18.0, g.pos[2] - 10.0];
+          const dBl = 1.0 - Math.exp(-h * 7.0);
+          for (let c = 0; c < 3; c++) g.dom4Tip[c] += (tgtDom4[c] - g.dom4Tip[c]) * dBl;
         } else {
-          stepOverdampedPoint(g, null, 34.0, 0.0, 10.0, h);
+          stepOverdampedPoint(g, null, 36.0, 0.0, 14.0, h);
+          const restDom4 = [g.pos[0] - 20.0, g.pos[1] + 14.0, g.pos[2] - 8.0];
+          const dBl = 1.0 - Math.exp(-h * 5.0);
+          for (let c = 0; c < 3; c++) g.dom4Tip[c] += (restDom4[c] - g.dom4Tip[c]) * dBl;
           if (g.cooldown <= 0.0) g.hasGTP = !lowGtp;
         }
+      }
+    }
+
+    // Compile live 3D mechanical interaction / force bridges for direct visualization!
+    world.forceBonds = [];
+    // 1. L7/L12 stalk recruitment tether
+    for (const st of world.l7Stalks) {
+      if (st.grabKind && st.grabId >= 0) {
+        const tgt = st.grabKind === "eftu" ? world.eftus[st.grabId]?.pos : world.efgs[st.grabId]?.pos;
+        if (tgt) world.forceBonds.push({ a: st.pts[st.pts.length - 1], b: tgt, el: 2, fl: 1, space: "50", label: "L7/L12" });
+      }
+    }
+    // 2. Watson-Crick codon-anticodon H-bonds (3 real base-pair bridges on A-site & P-site!)
+    const activeAInt = Math.round(world.mrnaInitialA + world.mrnaCodonPos * 3.0);
+    const mBeads = world.mrnaBeads;
+    if (world.aTrnaId >= 0 && (world.phase === "DECODE_DWELL" || world.phase === "SWING_PTC" || world.phase === "PTC_BOND" || world.phase === "HYBRID_RATCHET" || world.phase === "WAIT_EFG" || world.phase === "REEL_EFG" || world.phase === "TRANSLOCATE")) {
+      const tA = world.trnas[world.aTrnaId];
+      const isBad = (world.phase === "DECODE_DWELL" && !tA.isCog);
+      for (let kB = 0; kB < 3; kB++) {
+        const mIdx = Math.max(0, Math.min(mBeads.length - 1, activeAInt + kB));
+        const aIdx = Math.max(0, Math.min(tA.pts.length - 1, acIdx - 1 + kB));
+        if (mBeads[mIdx] && tA.pts[aIdx]) {
+          world.forceBonds.push({
+            a: tA.pts[aIdx], b: mBeads[mIdx].pos,
+            el: isBad ? 1 : 0, fl: isBad ? 2 : 1, space: "50_to_30",
+          });
+        }
+      }
+    }
+    // 3. Elastic unbending / 23S A-loop capture tension during hinged accommodation
+    if (world.phase === "SWING_PTC" && world.aTrnaId >= 0) {
+      const tA = world.trnas[world.aTrnaId];
+      world.forceBonds.push({ a: tA.pts[tA.pts.length - 1], b: aLoopPos, el: 3, fl: 1, space: "50" });
+    }
+    // 4. 23S PTC peptide-bond catalytic transfer bridge
+    if (world.phase === "PTC_BOND" && world.aTrnaId >= 0 && world.pTrnaId >= 0) {
+      const tA = world.trnas[world.aTrnaId], tP = world.trnas[world.pTrnaId];
+      world.forceBonds.push({ a: tP.pts[tP.pts.length - 1], b: tA.pts[tA.pts.length - 1], el: 6, fl: 1, space: "50" });
+    }
+    // 5. EF-G Domain IV steric push contact pushing A/P tRNA anticodon!
+    if ((world.phase === "TRANSLOCATE" || world.phase === "STALL_FUSIDIC") && world.activeEfgId >= 0 && world.aTrnaId >= 0) {
+      const g = world.efgs[world.activeEfgId], tA = world.trnas[world.aTrnaId];
+      world.forceBonds.push({ a: g.dom4Tip, b: tA.pts[acIdx], el: 6, fl: 1, space: "50" });
+    }
+    // 6. 50S L1 stalk contact escorting P/E -> E tRNA elbow!
+    if (world.l1Stalk && world.pTrnaId >= 0 && (world.phase === "HYBRID_RATCHET" || world.phase === "WAIT_EFG" || world.phase === "REEL_EFG" || world.phase === "TRANSLOCATE")) {
+      const tP = world.trnas[world.pTrnaId];
+      if (tP && tP.pts.length > 10) {
+        world.forceBonds.push({ a: world.l1Stalk.tip, b: tP.pts[10], el: 0, fl: 1, space: "50" });
       }
     }
 
@@ -2838,6 +3524,7 @@ async function boot() {
     const holder = world.chainOnA && world.aTrnaId >= 0 ? world.trnas[world.aTrnaId] : world.trnas[world.pTrnaId];
     const anchor50 = (holder && holder.pts.length) ? holder.pts[holder.pts.length - 1] : mach.trna_p[mach.trna_p.length - 1];
     stepPhysicalPeptideChain(anchor50, dt);
+    stepPhysicalMrnaStrand(dt);
 
     let k = 0;
     const push = (wp, rad, el, flags) => {
@@ -2868,7 +3555,7 @@ async function boot() {
       }
     };
 
-    const drawFactor = (centerW, kind, hasGTP) => {
+    const drawFactor = (centerW, kind, hasGTP, dom4TipW = null) => {
       if (kind === "eftu") {
         const offs = [
           [0,0,0,3.8], [3.6,1.8,1.2,3.4], [-3.4,2.2,-1.0,3.4], [1.4,-3.5,1.8,3.3],
@@ -2879,46 +3566,110 @@ async function boot() {
         for (const o of offs) push([centerW[0]+o[0], centerW[1]+o[1], centerW[2]+o[2]], o[3], 5, 0);
         if (hasGTP) push([centerW[0]-1.5, centerW[1]+4.8, centerW[2]+3.6], 2.4, 6, 1);
       } else {
+        // Real 5-domain EF-G translocase: globular G/II/III/V core + articulated Domain IV steric rod!
         const offs = [
           [0,0,0,4.0], [3.8,2.0,1.2,3.6], [-3.6,2.2,-1.4,3.6], [1.8,-3.6,1.6,3.5],
-          [-2.6,-3.2,2.0,3.4], [5.8,4.6,-0.8,3.4], [7.6,7.4,-1.6,3.1], [8.8,10.2,-2.0,2.7],
-          [3.6,6.8,1.4,3.1], [-4.8,4.8,0.8,3.2], [4.5,-2.4,-2.2,3.2], [-1.5,4.2,-3.2,3.2],
+          [-2.6,-3.2,2.0,3.4], [4.5,-2.4,-2.2,3.2], [-1.5,4.2,-3.2,3.2],
         ];
         for (const o of offs) push([centerW[0]+o[0], centerW[1]+o[1], centerW[2]+o[2]], o[3], 3, 0);
+        if (dom4TipW) {
+          // Articulated Domain IV steric wedge rod extending into 30S A-site decoding groove!
+          for (let s = 1; s <= 6; s++) {
+            const u = s / 6.0;
+            const px = centerW[0] + (dom4TipW[0] - centerW[0]) * u;
+            const py = centerW[1] + (dom4TipW[1] - centerW[1]) * u;
+            const pz = centerW[2] + (dom4TipW[2] - centerW[2]) * u;
+            const isTip = s === 6;
+            push([px, py, pz], isTip ? 2.8 : (3.3 - u * 0.8), isTip ? 6 : 3, isTip ? 1 : 0);
+          }
+        }
         if (hasGTP) push([centerW[0]+2.2, centerW[1]+5.2, centerW[2]+3.4], 2.5, 6, 1);
       }
     };
 
-    // 1. REAL SLIDING mRNA RIBBON (Chain X, driven by damped Langevin world.mrnaCodonPos!)
-    const mrnaStr = (state.riboTraj && state.riboTraj.mrna) ? state.riboTraj.mrna : "AUGUCUAAAGAAAAGUUUGAACGUACAAAACCGCACGUUAACGUUGGU";
-    const mPath = mach.mrna_path;
-    const ntShift = Math.max(0.0, world.mrnaCodonPos * 3.0);
-    const ntInt = Math.floor(ntShift);
-    const ntFrac = ntShift - ntInt;
+    const drawForceLine = (pA, pB, el, fl) => {
+      const dx = pB[0] - pA[0], dy = pB[1] - pA[1], dz = pB[2] - pA[2];
+      const dist = Math.hypot(dx, dy, dz);
+      if (dist < 1.5 || dist > 95.0) return;
+      const nDots = Math.max(3, Math.min(14, Math.floor(dist / 3.8)));
+      const pulse = (tSec * 2.4) % 1.0;
+      for (let i = 0; i < nDots; i++) {
+        const u = (i + pulse) / nDots;
+        const rad = (i === 0 || i === nDots - 1) ? 1.15 : 0.92;
+        push([pA[0] + dx * u, pA[1] + dy * u, pA[2] + dz * u], rad, el, fl);
+      }
+    };
+
+    // 1. FULL PHYSICAL 5'->3' mRNA STRAND (free 5' tail -> real 127 A 30S channel -> free unread 3' coil!)
+    // Uses a C-infinity Parallel-Transport (Bishop) normal frame along the polymer -> ZERO single-frame flips or fog-of-war blips!
+    const mBeads = world.mrnaBeads;
+    const activeAF = world.mrnaInitialA + world.mrnaCodonPos * 3.0;
     let prevMrnaW = null;
-    for (let i = 0; i < mPath.length - 1; i++) {
-      const pA = mPath[i], pB = mPath[i + 1];
-      const pt = [
-        pB[0] + (pA[0] - pB[0]) * ntFrac,
-        pB[1] + (pA[1] - pB[1]) * ntFrac,
-        pB[2] + (pA[2] - pB[2]) * ntFrac,
+    let mrnaN1 = [0, 1, 0];
+    for (let i = 0; i < mBeads.length; i++) {
+      const b = mBeads[i];
+      const wp = mulM(bodyDelta, b.pos);
+      const inASite = (i >= activeAF - 0.5 && i <= activeAF + 2.5);
+      push(wp, inASite ? 1.85 : 1.55, 6, inASite ? 1 : 0);
+      if (prevMrnaW) {
+        push([(wp[0]+prevMrnaW[0])*0.5, (wp[1]+prevMrnaW[1])*0.5, (wp[2]+prevMrnaW[2])*0.5], 1.32, 6, 0);
+      }
+      const pPrev = mBeads[Math.max(0, i - 1)].pos;
+      const pNext = mBeads[Math.min(mBeads.length - 1, i + 1)].pos;
+      const tan = v3.norm([pNext[0] - pPrev[0], pNext[1] - pPrev[1], pNext[2] - pPrev[2]]);
+      // Continuous Parallel-Transport projection (zero discontinuous axis swaps!)
+      const dNT = mrnaN1[0]*tan[0] + mrnaN1[1]*tan[1] + mrnaN1[2]*tan[2];
+      let nx = mrnaN1[0] - dNT * tan[0], ny = mrnaN1[1] - dNT * tan[1], nz = mrnaN1[2] - dNT * tan[2];
+      const nLen = Math.hypot(nx, ny, nz);
+      if (nLen > 1e-4) { mrnaN1 = [nx / nLen, ny / nLen, nz / nLen]; }
+      const n2 = v3.cross(tan, mrnaN1);
+      const twist = i * 0.55;
+      // Tuck base teeth safely inside narrow 30S channel clearance (1.05 A) and extend cleanly in open cytoplasm (2.15 A)
+      const baseOff = b.inChannel ? 1.05 : 2.15;
+      const bLocal = [
+        b.pos[0] + (mrnaN1[0] * Math.cos(twist) + n2[0] * Math.sin(twist)) * baseOff,
+        b.pos[1] + (mrnaN1[1] * Math.cos(twist) + n2[1] * Math.sin(twist)) * baseOff,
+        b.pos[2] + (mrnaN1[2] * Math.cos(twist) + n2[2] * Math.sin(twist)) * baseOff,
       ];
-      const seqIdx = (i - mach.mrna_a_idx + ntInt + mrnaStr.length * 10) % mrnaStr.length;
-      const nt = mrnaStr[seqIdx];
-      const wp = mulM(bodyDelta, pt);
-      const inASite = (i >= mach.mrna_a_idx && i <= mach.mrna_a_idx + 2);
-      push(wp, inASite ? 2.5 : 2.1, baseColorCode(nt), inASite ? 1 : 0);
-      if (prevMrnaW) push([(wp[0]+prevMrnaW[0])*0.5, (wp[1]+prevMrnaW[1])*0.5, (wp[2]+prevMrnaW[2])*0.5], 1.65, 4, 0);
+      const bW = mulM(bodyDelta, bLocal);
+      push(bW, inASite ? 1.95 : (b.inChannel ? 1.35 : 1.52), baseColorCode(b.nt), inASite ? 1 : 0);
       prevMrnaW = wp;
     }
 
-    // 2. ALL 10 PERSISTENT L-SHAPED tRNAs (active bound tRNAs rendered full-density; free cytoplasm tRNAs when ambient toggle ON)
+    // 1b. ARTICULATED 50S L7/L12 FLEXIBLE CATCHER STALKS & MOBILE 50S L1 STALK!
+    for (const st of world.l7Stalks) {
+      const grabbing = st.grabKind !== null;
+      for (let b = 0; b < st.pts.length; b++) {
+        const isTip = b === st.pts.length - 1;
+        const pW = mulM(delta50, st.pts[b]);
+        push(pW, isTip ? 3.2 : (2.1 - b * 0.12), isTip ? 2 : 6, (isTip && grabbing) ? 1 : 0);
+        if (b + 1 < st.pts.length) {
+          const pW2 = mulM(delta50, st.pts[b + 1]);
+          push([(pW[0]+pW2[0])*0.5, (pW[1]+pW2[1])*0.5, (pW[2]+pW2[2])*0.5], 1.55, 6, 0);
+        }
+      }
+    }
+    if (world.l1Stalk) {
+      const l1 = world.l1Stalk;
+      const activeL1 = (world.phase === "HYBRID_RATCHET" || world.phase === "WAIT_EFG" || world.phase === "REEL_EFG" || world.phase === "TRANSLOCATE");
+      for (let b = 0; b < l1.pts.length; b++) {
+        const isTip = b === l1.pts.length - 1;
+        const pW = mulM(delta50, l1.pts[b]);
+        push(pW, isTip ? 3.3 : 2.3, 0, (isTip && activeL1) ? 1 : 0);
+        if (b + 1 < l1.pts.length) {
+          const pW2 = mulM(delta50, l1.pts[b + 1]);
+          push([(pW[0]+pW2[0])*0.5, (pW[1]+pW2[1])*0.5, (pW[2]+pW2[2])*0.5], 1.85, 0, 0);
+        }
+      }
+    }
+
+    // 2. ALL 12 PERSISTENT L-SHAPED tRNAs (active bound tRNAs rendered full-density; free cytoplasm tRNAs when ambient toggle ON)
     for (const t of world.trnas) {
       if (!t.pts.length) continue;
       const isBound = t.mode !== "free";
       if (!isBound && !state.showLigands) continue;
       let col = 3;
-      if (t.mode === "p_site" || t.mode === "translocating_ap" || t.mode === "translocating_pe") col = 0;
+      if (t.mode === "p_site" || t.mode === "hybrid_pe" || t.mode === "translocating_ap" || t.mode === "translocating_pe") col = 0;
       else if (isBound && !t.isCog) col = 1;
       drawTrna(t.pts, col, delta50, isBound && !!t.aa, true);
       if (t.aa) {
@@ -2928,7 +3679,7 @@ async function boot() {
       }
     }
 
-    // 3. ALL 6 PERSISTENT EF-Tu & 4 PERSISTENT EF-G FACTORS
+    // 3. ALL 8 PERSISTENT EF-Tu & 5 ARTICULATED EF-G FACTORS (with Domain IV steric rod!)
     for (const ef of world.eftus) {
       const isBound = ef.mode === "docking";
       if (!isBound && !state.showLigands) continue;
@@ -2938,25 +3689,67 @@ async function boot() {
       const isBound = g.mode !== "free";
       if (!isBound && !state.showLigands) continue;
       const gw = mulM(delta50, g.pos);
-      drawFactor(gw, "efg", g.hasGTP);
+      const tipW = g.dom4Tip ? mulM(delta50, g.dom4Tip) : null;
+      drawFactor(gw, "efg", g.hasGTP, tipW);
       if (g.mode === "fusidic_locked") push([gw[0] - 4.0, gw[1] + 2.0, gw[2] + 5.0], 3.2, 1, 2);
     }
 
-    // 4. REAL PHYSICAL NASCENT POLYPEPTIDE CHAIN (PTC -> 50S exit tunnel -> 3D self-folding!)
+    // 3b. LIVE 3D MECHANICAL FORCE / INTERACTION BRIDGES (H-bonds, L7/L12 tether, A-loop tension, EF-G steric push, L1 escort!)
+    if (state.showForces && world.forceBonds && world.forceBonds.length) {
+      for (const fb of world.forceBonds) {
+        const pA = mulM(delta50, fb.a);
+        const pB = (fb.space === "50_to_30") ? mulM(bodyDelta, fb.b) : mulM(delta50, fb.b);
+        drawForceLine(pA, pB, fb.el, fb.fl);
+      }
+    }
+
+    // 4. REAL PHYSICAL NASCENT POLYPEPTIDE CHAIN (PTC -> 50S exit tunnel -> crisp 3D co-translational fold!)
+    // Uses C-infinity Parallel-Transport blended cleanly with real C-beta curvature bisector -> ZERO single-frame flips!
     const ch = world.chain;
+    let pepN1 = [0, 1, 0];
     for (let i = 0; i < ch.length; i++) {
       const r = ch[i];
       const wp = mulM(delta50, r.pos);
       const el = r.isErr ? 1 : aaColorCode(r.aa);
       const fl = r.isErr ? 2 : (r.flash > 0.2 ? 1 : 0);
-      push(wp, r.isErr ? 2.55 : 2.2, r.isErr ? 1 : 4, fl);
+      push(wp, r.isErr ? 2.15 : 1.52, r.isErr ? 1 : 4, fl);
       if (i + 1 < ch.length) {
         const wNext = mulM(delta50, ch[i + 1].pos);
-        push([(wp[0]+wNext[0])*0.5, (wp[1]+wNext[1])*0.5, (wp[2]+wNext[2])*0.5], 1.7, r.isErr ? 1 : 4, r.isErr ? 2 : 0);
+        push([(wp[0]+wNext[0])*0.5, (wp[1]+wNext[1])*0.5, (wp[2]+wNext[2])*0.5], 1.26, r.isErr ? 1 : 4, r.isErr ? 2 : 0);
       }
-      const ang = (ch.length - i) * 2.25;
-      push([wp[0] + Math.cos(ang) * 2.1, wp[1] + Math.sin(ang) * 2.1, wp[2] + Math.cos(ang * 0.7) * 1.6],
-        r.isErr ? 2.65 : 2.15, el, fl);
+      // Smooth continuous C-beta outward direction (zero branch flips!)
+      const pPrev = ch[Math.max(0, i - 1)].pos;
+      const pNext = ch[Math.min(ch.length - 1, i + 1)].pos;
+      const tan = v3.norm([pNext[0] - pPrev[0], pNext[1] - pPrev[1], pNext[2] - pPrev[2]]);
+      const dPT = pepN1[0]*tan[0] + pepN1[1]*tan[1] + pepN1[2]*tan[2];
+      let px = pepN1[0] - dPT * tan[0], py = pepN1[1] - dPT * tan[1], pz = pepN1[2] - dPT * tan[2];
+      const pLen = Math.hypot(px, py, pz);
+      if (pLen > 1e-4) pepN1 = [px / pLen, py / pLen, pz / pLen];
+
+      let cbDir = pepN1;
+      if (i > 0 && i + 1 < ch.length) {
+        const vp = v3.norm([r.pos[0] - ch[i - 1].pos[0], r.pos[1] - ch[i - 1].pos[1], r.pos[2] - ch[i - 1].pos[2]]);
+        const vn = v3.norm([r.pos[0] - ch[i + 1].pos[0], r.pos[1] - ch[i + 1].pos[1], r.pos[2] - ch[i + 1].pos[2]]);
+        const sum = [vp[0] + vn[0], vp[1] + vn[1], vp[2] + vn[2]];
+        const sLen = Math.hypot(sum[0], sum[1], sum[2]);
+        // Smooth C1 blend from parallel-transport fallback (straight) to true C-beta bisector (curved helix/strand)
+        const wCurv = Math.min(1.0, sLen / 0.35);
+        const wS = wCurv * wCurv * (3.0 - 2.0 * wCurv);
+        const alt = (i % 2 === 0) ? 1 : -1;
+        const bx = (sLen > 1e-4) ? (sum[0] / sLen) : (pepN1[0] * alt);
+        const by = (sLen > 1e-4) ? (sum[1] / sLen) : (pepN1[1] * alt);
+        const bz = (sLen > 1e-4) ? (sum[2] / sLen) : (pepN1[2] * alt);
+        cbDir = v3.norm([
+          pepN1[0] * alt * (1.0 - wS) + bx * wS,
+          pepN1[1] * alt * (1.0 - wS) + by * wS,
+          pepN1[2] * alt * (1.0 - wS) + bz * wS,
+        ]);
+      }
+      // Tuck sidechains cleanly inside the narrow 10 A 50S exit tunnel (0.85 A) so they NEVER Z-flicker through the wall!
+      const cbDist = r.emerged ? 2.05 : 0.85;
+      const cbRad = r.isErr ? 2.25 : (r.emerged ? (r.aa === "G" ? 1.15 : 1.48) : 1.18);
+      const cbLocal = [r.pos[0] + cbDir[0] * cbDist, r.pos[1] + cbDir[1] * cbDist, r.pos[2] + cbDir[2] * cbDist];
+      push(mulM(delta50, cbLocal), cbRad, el, fl);
     }
 
     // 5. RELEASED COMPLETED PROTEINS DRIFTING OUT OF THE 50S EXIT PORT
@@ -3069,7 +3862,7 @@ async function boot() {
     // Build up to 6 domain transforms for active scene
     let m0 = mat4Identity(), m1 = mat4Identity(), m2 = mat4Identity(),
         m3 = mat4Identity(), m4 = mat4Identity(), m5 = mat4Identity();
-    let l1Pt = null, l2Pt = null, l3Pt = null;
+    let l1Pt = null, l2Pt = null, l3Pt = null, l4Pt = null;
     let stMetric = null;
 
     if (isSt) {
@@ -3179,9 +3972,11 @@ async function boot() {
 
       const mulPt = (M, p) => [M[0]*p[0]+M[4]*p[1]+M[8]*p[2]+M[12], M[1]*p[0]+M[5]*p[1]+M[9]*p[2]+M[13], M[2]*p[0]+M[6]*p[1]+M[10]*p[2]+M[14]];
       l1Pt = mulPt(bodyDelta, aSite); l2Pt = mulPt(delta50, ptc); l3Pt = mulPt(delta50, exitPort);
+      l4Pt = mulPt(bodyDelta, [mrna5Port[0] + mrna5Dir[0] * 48, mrna5Port[1] + mrna5Dir[1] * 48, mrna5Port[2] + mrna5Dir[2] * 48]);
       lm1.textContent = "A-Site";
       lm2.textContent = "PTC";
       lm3.textContent = "Exit Port";
+      lm4.textContent = "mRNA 5'";
       const rbStEl = document.getElementById("rb-stage");
       if (rbStEl) rbStEl.textContent = causal.stageNote;
 
@@ -3304,7 +4099,7 @@ async function boot() {
       if (p) { el.style.display = "block"; el.style.left = p[0]+"px"; el.style.top = p[1]+"px"; }
       else el.style.display = "none";
     };
-    placeTag(lm1, l1Pt); placeTag(lm2, l2Pt); placeTag(lm3, l3Pt);
+    placeTag(lm1, l1Pt); placeTag(lm2, l2Pt); placeTag(lm3, l3Pt); placeTag(lm4, l4Pt);
     updateScaleBar(proj, window.innerHeight);
 
     // Telemetry

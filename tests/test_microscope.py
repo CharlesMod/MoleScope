@@ -27,9 +27,17 @@ def test_microscope_assets_pack_and_meta():
     assert et["length_a"] >= 80.0
     assert et["min_clearance_a"] >= 3.5, f"Exit tunnel clips 50S wall: min_clearance={et['min_clearance_a']} A"
     mach = meta["machinery"]
-    for key in ("trna_at", "trna_a", "trna_p", "trna_e"):
+    for key in ("trna_at", "trna_a", "trna_ap", "trna_p", "trna_pe", "trna_e"):
         assert len(mach[key]) == 38
+    for anchor in ("srl_pos", "l7l12_base", "l1_base", "a_loop_pos"):
+        assert len(mach[anchor]) == 3
     assert len(mach["mrna_path"]) == 28
+    # Verify real 7K00 30S 5' exit + 3' entry mRNA channels are clash-free and exit to open cytoplasm
+    assert len(mach["mrna_channel"]) >= 32
+    assert mach["mrna_channel_min_clr"] >= 3.2, f"mRNA channel clips 30S wall: {mach['mrna_channel_min_clr']} A"
+    assert mach["mrna_channel"][0][3] >= 9.0, "mRNA 5' exit port not in open solvent"
+    assert mach["mrna_channel"][-1][3] >= 9.0, "mRNA 3' entry port not in open solvent"
+    assert 0.0 < mach["mrna_p_s"] < mach["mrna_a_s"] < mach["mrna_channel_len_a"]
     # Verify real 7K00 P-site tRNA 3'-CCA sits directly at the mouth of the 50S exit tunnel (< 3 A!)
     d_cca_tunnel = float(np.linalg.norm(np.array(mach["trna_p"][-1]) - np.array(et["path"][0][:3])))
     assert d_cca_tunnel < 3.0, f"Gap between P-tRNA 3'-CCA and 50S tunnel mouth: {d_cca_tunnel:.2f} A"
