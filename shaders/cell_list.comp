@@ -1,0 +1,152 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+
+#include "common.glsl"
+
+// Fair Baseline: Two-Level Instanced Spatial-Hash Cell List.
+// Uses instanced protein fold-out (so it NEVER OOMs even at M=100,000 complexes!) and
+// hashes instance bounding spheres into a uniform 3D spatial grid, then scans candidate
+// instances' atoms for exact CCD + short-range forces.
+
+layout(local_size_x = 64) in;
+
+struct InstanceBound {
+    vec4 center_radius; // world-space [cx, cy, cz, bounding_radius]
+};
+
+layout(set = 0, binding = 0) readonly buffer AtomBuf { AtomSphere atoms[]; };
+layout(set = 0, binding = 1) readonly buffer MetaBuf { InstanceMeta metas[]; };
+layout(set = 0, binding = 2) readonly buffer BoundBuf { InstanceBound bounds[]; };
+layout(set = 0, binding = 3) readonly buffer CellHeadBuf { uint cell_start[]; }; // length = grid_n^3 + 1
+layout(set = 0, binding = 4) readonly buffer CellInstBuf { uint cell_instances[]; };
+layout(set = 0, binding = 5) readonly buffer LigandBuf { LigandParticle ligands[]; };
+layout(set = 0, binding = 6) writeonly buffer ResultBuf { QueryResult results[]; };
+
+layout(set = 0, binding = 7) uniform GridUniform {
+    uint grid_dim;
+    float inv_cell_size;
+    float max_inst_radius;
+    uint _pad;
+} grid;
+
+uint cell_index(ivec3 c, uint dim) {
+    ivec3 cl = clamp(c, ivec3(0), ivec3(int(dim) - 1));
+    return uint(cl.x) + dim * (uint(cl.y) + dim * uint(cl.z));
+}
+
+void main() {
+    uint gid = gl_GlobalInvocationID.x;
+    if (gid >= pc.num_ligands) return;
+
+    LigandParticle lig = ligands[gid];
+    vec3 p0 = fixed_to_world(uvec3(lig.ix, lig.iy, lig.iz), pc.box_size);
+    vec3 disp = lig.disp_charge.xyz;
+    float q_lig = lig.disp_charge.w;
+    float disp_len = length(disp);
+    vec3 dir = (disp_len > 1e-8) ? (disp / disp_len) : vec3(1.0, 0.0, 0.0);
+
+    // Query 3x3x3 neighborhood around ligand cell (cell_size >= max_inst_radius + disp_len + r_cut)
+    ivec3 c0 = ivec3(floor(p0 * grid.inv_cell_size));
+
+    float best_t_dist = disp_len + 1.0;
+    uint best_inst = 0xFFFFFFFFu;
+    uint best_atom = 0xFFFFFFFFu;
+
+    // Pass A: CCD across candidate instances in 3x3x3 cells
+    if (disp_len > 1e-8) {
+        for (int dz = -1; dz <= 1; ++dz) {
+            for (int dy = -1; dy <= 1; ++dy) {
+                for (int dx = -1; dx <= 1; ++dx) {
+                    ivec3 cc = c0 + ivec3(dx, dy, dz);
+                    if (any(lessThan(cc, ivec3(0))) || any(greaterThanEqual(cc, ivec3(int(grid.grid_dim))))) {
+                        continue;
+                    }
+                    uint cid = cell_index(cc, grid.grid_dim);
+                    uint beg = cell_start[cid];
+                    uint end = cell_start[cid + 1u];
+                    for (uint k = beg; k < end; ++k) {
+                        uint inst_idx = cell_instances[k];
+                        InstanceBound b = bounds[inst_idx];
+                        // Broad-phase instance bounding-sphere reject
+                        float dummy_t;
+                        if (!intersect_sphere(p0, dir, b.center_radius.xyz, b.center_radius.w + lig.radius, 0.0, min(disp_len, best_t_dist), dummy_t)) {
+                            continue;
+                        }
+                        InstanceMeta m = metas[inst_idx];
+                        vec3 ro_l = xform_point(m, p0);
+                        vec3 rd_l = vec3(
+                            dot(m.w2l_row0.xyz, dir),
+                            dot(m.w2l_row1.xyz, dir),
+                            dot(m.w2l_row2.xyz, dir)
+                        );
+                        for (uint a_i = 0u; a_i < m.atom_count; ++a_i) {
+                            AtomSphere a = atoms[m.atom_offset + a_i];
+                            float t_cand;
+                            if (intersect_sphere(ro_l, rd_l, a.pos_radius.xyz, a.pos_radius.w + lig.radius, 0.0, min(disp_len, best_t_dist), t_cand)) {
+                                if (t_cand < best_t_dist) {
+                                    best_t_dist = t_cand;
+                                    best_inst = inst_idx;
+                                    best_atom = a_i;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    float best_t = (best_inst != 0xFFFFFFFFu) ? clamp(best_t_dist / disp_len, 0.0, 1.0) : 2.0;
+
+    // Pass B: Short-range active-site forces
+    vec4 total_fe = vec4(0.0);
+    uint n_cnt = 0u;
+    if ((pc.flags & 1u) != 0u) {
+        vec3 p_eval = (best_t <= 1.0) ? (p0 + disp * (0.999 * best_t)) : (p0 + disp);
+        ivec3 ce = ivec3(floor(p_eval * grid.inv_cell_size));
+        for (int dz = -1; dz <= 1; ++dz) {
+            for (int dy = -1; dy <= 1; ++dy) {
+                for (int dx = -1; dx <= 1; ++dx) {
+                    ivec3 cc = ce + ivec3(dx, dy, dz);
+                    if (any(lessThan(cc, ivec3(0))) || any(greaterThanEqual(cc, ivec3(int(grid.grid_dim))))) {
+                        continue;
+                    }
+                    uint cid = cell_index(cc, grid.grid_dim);
+                    uint beg = cell_start[cid];
+                    uint end = cell_start[cid + 1u];
+                    for (uint k = beg; k < end; ++k) {
+                        uint inst_idx = cell_instances[k];
+                        InstanceBound b = bounds[inst_idx];
+                        vec3 db = p_eval - b.center_radius.xyz;
+                        float rb = b.center_radius.w + lig.radius + pc.r_cut;
+                        if (dot(db, db) >= rb * rb) continue;
+
+                        InstanceMeta m = metas[inst_idx];
+                        vec3 p_local = xform_point(m, p_eval);
+                        for (uint a_i = 0u; a_i < m.atom_count; ++a_i) {
+                            AtomSphere a = atoms[m.atom_offset + a_i];
+                            vec3 d = p_local - a.pos_radius.xyz;
+                            float r_max = a.pos_radius.w + lig.radius + pc.r_cut;
+                            if (dot(d, d) < r_max * r_max) {
+                                vec4 fe_local = pair_force_energy(
+                                    p_local, lig.radius, q_lig, a, pc.r_cut, pc.kappa, pc.inv_eps_r
+                                );
+                                total_fe.xyz += xform_vec_transposed(m, fe_local.xyz);
+                                total_fe.w += fe_local.w;
+                                n_cnt += 1u;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    QueryResult res;
+    res.force_energy = total_fe;
+    res.t_hit = best_t;
+    res.hit_instance = best_inst;
+    res.hit_atom = best_atom;
+    res.neighbor_cnt = n_cnt;
+    results[gid] = res;
+}

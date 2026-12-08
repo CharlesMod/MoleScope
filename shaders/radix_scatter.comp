@@ -1,0 +1,47 @@
+#version 460
+
+// Pass 3 of 8-bit GPU radix sort: stable scatter into sorted key/value buffers.
+layout(local_size_x = 256) in;
+
+layout(set = 0, binding = 0) readonly buffer KeyIn { uint keys_in[]; };
+layout(set = 0, binding = 1) readonly buffer ValIn { uint vals_in[]; };
+layout(set = 0, binding = 2) readonly buffer HistBuf { uint offsets[]; }; // [num_groups * 256]
+layout(set = 0, binding = 3) writeonly buffer KeyOut { uint keys_out[]; };
+layout(set = 0, binding = 4) writeonly buffer ValOut { uint vals_out[]; };
+
+layout(push_constant) uniform SortPush {
+    uint num_items;
+    uint num_groups;
+    uint bit_shift;
+    uint _pad;
+} sp;
+
+shared uint s_digits[256];
+shared uint s_base[256];
+
+void main() {
+    uint lid = gl_LocalInvocationID.x;
+    uint gid = gl_GlobalInvocationID.x;
+    bool valid = gid < sp.num_items;
+
+    uint key = valid ? keys_in[gid] : 0u;
+    uint val = valid ? vals_in[gid] : 0u;
+    uint digit = valid ? ((key >> sp.bit_shift) & 0xFFu) : 0xFFFFu;
+
+    s_digits[lid] = digit;
+    s_base[lid] = offsets[gl_WorkGroupID.x * 256u + lid];
+    barrier();
+
+    if (valid) {
+        // Stable local rank: count threads < lid with the same 8-bit digit.
+        uint local_rank = 0u;
+        for (uint j = 0u; j < lid; ++j) {
+            if (s_digits[j] == digit) {
+                local_rank += 1u;
+            }
+        }
+        uint dst = s_base[digit] + local_rank;
+        keys_out[dst] = key;
+        vals_out[dst] = val;
+    }
+}

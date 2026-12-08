@@ -1,0 +1,33 @@
+[build-system]
+requires = ["maturin>=1.7,<2.0"]
+build-backend = "maturin"
+
+[project]
+name = "molescope"
+version = "0.1.0"
+description = "Open-source computational microscopy: hardware RT-Core accelerated multi-scale molecular & cellular simulation"
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.11,<3.14"
+dependencies = [
+    "numpy>=1.26",
+    "scipy>=1.11",
+    "zarr>=2.18",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+    "matplotlib>=3.9",
+    "maturin>=1.7,<2.0",
+]
+
+[tool.maturin]
+manifest-path = "crates/molescope-py/Cargo.toml"
+python-source = "python"
+module-name = "molescope._core"
+features = ["pyo3/extension-module"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-v"

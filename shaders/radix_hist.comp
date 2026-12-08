@@ -1,0 +1,32 @@
+#version 460
+
+// Pass 1 of 8-bit GPU radix sort: per-workgroup 256-bin histogram.
+layout(local_size_x = 256) in;
+
+layout(set = 0, binding = 0) readonly buffer KeyIn { uint keys_in[]; };
+layout(set = 0, binding = 1) writeonly buffer HistBuf { uint hist[]; }; // [num_groups * 256]
+
+layout(push_constant) uniform SortPush {
+    uint num_items;
+    uint num_groups;
+    uint bit_shift;
+    uint _pad;
+} sp;
+
+shared uint s_hist[256];
+
+void main() {
+    uint lid = gl_LocalInvocationID.x;
+    uint gid = gl_GlobalInvocationID.x;
+
+    s_hist[lid] = 0u;
+    barrier();
+
+    if (gid < sp.num_items) {
+        uint digit = (keys_in[gid] >> sp.bit_shift) & 0xFFu;
+        atomicAdd(s_hist[digit], 1u);
+    }
+    barrier();
+
+    hist[gl_WorkGroupID.x * 256u + lid] = s_hist[lid];
+}

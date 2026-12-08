@@ -1,0 +1,25 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+
+#define NO_SIM_PUSH
+#include "common.glsl"
+
+// Gather ligands in Morton-sorted order for warp-coherent RT-Core traversal.
+layout(local_size_x = 256) in;
+
+layout(set = 0, binding = 0) readonly buffer LigandIn { LigandParticle ligands_in[]; };
+layout(set = 0, binding = 1) readonly buffer ValSorted { uint sorted_idx[]; };
+layout(set = 0, binding = 2) writeonly buffer LigandOut { LigandParticle ligands_out[]; };
+
+layout(push_constant) uniform SortPush {
+    uint num_items;
+    uint num_groups;
+    uint bit_shift;
+    uint _pad;
+} sp;
+
+void main() {
+    uint gid = gl_GlobalInvocationID.x;
+    if (gid >= sp.num_items) return;
+    ligands_out[gid] = ligands_in[sorted_idx[gid]];
+}

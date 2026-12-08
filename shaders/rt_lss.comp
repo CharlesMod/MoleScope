@@ -1,0 +1,97 @@
+#version 460
+#extension GL_EXT_ray_query : require
+#extension GL_NV_linear_swept_spheres : require
+#extension GL_GOOGLE_include_directive : require
+
+#include "common.glsl"
+
+// Blackwell Fast Path: VK_NV_ray_tracing_linear_swept_spheres hardware spheres!
+// Pass A (CCD) runs 100% inside Blackwell 4th-gen RT Core silicon (OPAQUE hardware spheres,
+// zero SM candidate round-trips for misses or intersections).
+// Pass B (Short-range active-site forces) uses the interaction TLAS volume-overlap query.
+
+layout(local_size_x = 64) in;
+
+layout(set = 0, binding = 0) uniform accelerationStructureEXT shell_tlas_lss;
+layout(set = 0, binding = 1) uniform accelerationStructureEXT interact_tlas;
+layout(set = 0, binding = 2) readonly buffer AtomBuf { AtomSphere atoms[]; };
+layout(set = 0, binding = 3) readonly buffer MetaBuf { InstanceMeta metas[]; };
+layout(set = 0, binding = 4) readonly buffer LigandBuf { LigandParticle ligands[]; };
+layout(set = 0, binding = 5) writeonly buffer ResultBuf { QueryResult results[]; };
+
+void main() {
+    uint gid = gl_GlobalInvocationID.x;
+    if (gid >= pc.num_ligands) return;
+
+    LigandParticle lig = ligands[gid];
+    vec3 p0 = fixed_to_world(uvec3(lig.ix, lig.iy, lig.iz), pc.box_size);
+    vec3 disp = lig.disp_charge.xyz;
+    float q_lig = lig.disp_charge.w;
+    float disp_len = length(disp);
+
+    float best_t = 2.0;
+    uint best_inst = 0xFFFFFFFFu;
+    uint best_atom = 0xFFFFFFFFu;
+
+    // --- Pass A: 100% Hardware-Silicon Sphere CCD (Blackwell 4th-Gen RT Core) ---
+    if (disp_len > 1e-8) {
+        vec3 dir = disp / disp_len;
+        rayQueryEXT rq;
+        rayQueryInitializeEXT(
+            rq, shell_tlas_lss, gl_RayFlagsOpaqueEXT, 0xFFu,
+            p0, 0.0, dir, disp_len
+        );
+        // Hardware resolves TLAS -> local xform -> exact ray-sphere intersection in silicon!
+        while (rayQueryProceedEXT(rq)) {}
+
+        if (rayQueryGetIntersectionTypeEXT(rq, true) != gl_RayQueryCommittedIntersectionNoneEXT) {
+            float t_dist = rayQueryGetIntersectionTEXT(rq, true);
+            best_t = clamp(t_dist / disp_len, 0.0, 1.0);
+            best_inst = uint(rayQueryGetIntersectionInstanceCustomIndexEXT(rq, true));
+            best_atom = uint(rayQueryGetIntersectionPrimitiveIndexEXT(rq, true));
+        }
+    }
+
+    // --- Pass B: Exact Short-Range Active-Site Force & Neighbor Query ---
+    vec4 total_fe = vec4(0.0);
+    uint n_cnt = 0u;
+    if ((pc.flags & 1u) != 0u) {
+        vec3 p_eval = (best_t <= 1.0) ? (p0 + disp * (0.999 * best_t)) : (p0 + disp);
+
+        rayQueryEXT rq_f;
+        rayQueryInitializeEXT(
+            rq_f, interact_tlas, gl_RayFlagsNoneEXT, 0xFFu,
+            p_eval, 0.0, vec3(1.0, 0.0, 0.0), 1e-6
+        );
+
+        while (rayQueryProceedEXT(rq_f)) {
+            if (rayQueryGetIntersectionTypeEXT(rq_f, false) == gl_RayQueryCandidateIntersectionAABBEXT) {
+                uint inst_idx = uint(rayQueryGetIntersectionInstanceCustomIndexEXT(rq_f, false));
+                uint prim_idx = uint(rayQueryGetIntersectionPrimitiveIndexEXT(rq_f, false));
+                InstanceMeta m = metas[inst_idx];
+                AtomSphere a = atoms[m.atom_offset + prim_idx];
+
+                vec3 p_local = rayQueryGetIntersectionObjectRayOriginEXT(rq_f, false);
+                vec3 d = p_local - a.pos_radius.xyz;
+                float r_max = a.pos_radius.w + lig.radius + pc.r_cut;
+                if (dot(d, d) < r_max * r_max) {
+                    vec4 fe_local = pair_force_energy(
+                        p_local, lig.radius, q_lig, a, pc.r_cut, pc.kappa, pc.inv_eps_r
+                    );
+                    vec3 f_world = xform_vec_transposed(m, fe_local.xyz);
+                    total_fe.xyz += f_world;
+                    total_fe.w += fe_local.w;
+                    n_cnt += 1u;
+                }
+            }
+        }
+    }
+
+    QueryResult res;
+    res.force_energy = total_fe;
+    res.t_hit = best_t;
+    res.hit_instance = best_inst;
+    res.hit_atom = best_atom;
+    res.neighbor_cnt = n_cnt;
+    results[gid] = res;
+}

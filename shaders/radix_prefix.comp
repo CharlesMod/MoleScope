@@ -1,0 +1,48 @@
+#version 460
+
+// Pass 2 of 8-bit GPU radix sort: exclusive prefix sum over per-group histograms
+// followed by global 256-bin exclusive scan. Single workgroup of 256 threads (1 thread/bin).
+layout(local_size_x = 256) in;
+
+layout(set = 0, binding = 0) buffer HistBuf { uint hist[]; }; // [num_groups * 256], overwritten with offsets
+
+layout(push_constant) uniform SortPush {
+    uint num_items;
+    uint num_groups;
+    uint bit_shift;
+    uint _pad;
+} sp;
+
+shared uint s_bin_totals[256];
+shared uint s_bin_offsets[256];
+
+void main() {
+    uint bin = gl_LocalInvocationID.x;
+
+    // 1. Exclusive scan down this bin's column across all workgroups.
+    uint sum = 0u;
+    for (uint g = 0u; g < sp.num_groups; ++g) {
+        uint idx = g * 256u + bin;
+        uint cnt = hist[idx];
+        hist[idx] = sum;
+        sum += cnt;
+    }
+    s_bin_totals[bin] = sum;
+    barrier();
+
+    // 2. Single-thread exclusive scan across 256 bin totals (256 adds = negligible).
+    if (bin == 0u) {
+        uint running = 0u;
+        for (uint b = 0u; b < 256u; ++b) {
+            s_bin_offsets[b] = running;
+            running += s_bin_totals[b];
+        }
+    }
+    barrier();
+
+    // 3. Add global bin base offset to every workgroup's bin offset.
+    uint base = s_bin_offsets[bin];
+    for (uint g = 0u; g < sp.num_groups; ++g) {
+        hist[g * 256u + bin] += base;
+    }
+}

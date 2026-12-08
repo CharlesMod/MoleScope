@@ -1,0 +1,27 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+
+#define NO_SIM_PUSH
+#include "common.glsl"
+
+// Compute 30-bit 3D Morton code (Z-order key) for each diffusing ligand.
+layout(local_size_x = 256) in;
+
+layout(set = 0, binding = 0) readonly buffer LigandBuf { LigandParticle ligands[]; };
+layout(set = 0, binding = 1) writeonly buffer KeyBuf { uint keys_out[]; };
+layout(set = 0, binding = 2) writeonly buffer ValBuf { uint vals_out[]; };
+
+layout(push_constant) uniform SortPush {
+    uint num_items;
+    uint num_groups;
+    uint bit_shift;
+    uint _pad;
+} sp;
+
+void main() {
+    uint gid = gl_GlobalInvocationID.x;
+    if (gid >= sp.num_items) return;
+    LigandParticle lig = ligands[gid];
+    keys_out[gid] = morton3d_u32(uvec3(lig.ix, lig.iy, lig.iz));
+    vals_out[gid] = gid;
+}

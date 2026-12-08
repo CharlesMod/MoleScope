@@ -1,0 +1,221 @@
+{
+  "device": {
+    "name": "NVIDIA GeForce RTX 5080",
+    "api_version": "1.4.357",
+    "vram_mb": 16303,
+    "has_ray_query": true,
+    "has_accel_struct": true,
+    "has_blackwell_spheres": true,
+    "has_invocation_reorder": true,
+    "has_cooperative_matrix": true,
+    "timestamp_period_ns": 1.0
+  },
+  "num_ligands": 131072,
+  "run_forces": true,
+  "rows": [
+    {
+      "complexes": 1,
+      "instances": 4,
+      "effective_pruned_atoms": 28355,
+      "effective_full_atoms": 142090,
+      "blas_mb": 2.038330078125,
+      "blas_lss_mb": 2.0477294921875,
+      "tlas_mb": 0.005615234375,
+      "tlas_lss_mb": 0.0028076171875,
+      "refit_ms": 0.03264,
+      "backends": {
+        "cell_list": {
+          "query_ms": 48.26768,
+          "sort_ms": 0.0,
+          "mqps": 2.7155230995150377,
+          "hits": 19240
+        },
+        "rt_aabb_unsorted": {
+          "query_ms": 0.20704319999999998,
+          "sort_ms": 0.0,
+          "mqps": 633.0659495216457,
+          "hits": 19240
+        },
+        "rt_aabb_morton": {
+          "query_ms": 0.2235776,
+          "sort_ms": 0.46022399999999997,
+          "mqps": 586.2483540390451,
+          "hits": 19240
+        },
+        "rt_blackwell_morton": {
+          "query_ms": 0.2033312,
+          "sort_ms": 0.460352,
+          "mqps": 644.623156701972,
+          "hits": 16839
+        }
+      }
+    },
+    {
+      "complexes": 10,
+      "instances": 40,
+      "effective_pruned_atoms": 283550,
+      "effective_full_atoms": 1420900,
+      "blas_mb": 2.038330078125,
+      "blas_lss_mb": 2.0477294921875,
+      "tlas_mb": 0.031005859375,
+      "tlas_lss_mb": 0.0155029296875,
+      "refit_ms": 0.038272,
+      "backends": {
+        "cell_list": {
+          "query_ms": 61.411984,
+          "sort_ms": 0.0,
+          "mqps": 2.1343065548900033,
+          "hits": 20447
+        },
+        "rt_aabb_unsorted": {
+          "query_ms": 0.21697280000000002,
+          "sort_ms": 0.0,
+          "mqps": 604.0941537372426,
+          "hits": 20447
+        },
+        "rt_aabb_morton": {
+          "query_ms": 0.21777280000000002,
+          "sort_ms": 0.46022399999999997,
+          "mqps": 601.8749816322331,
+          "hits": 20447
+        },
+        "rt_blackwell_morton": {
+          "query_ms": 0.20134400000000002,
+          "sort_ms": 0.46096,
+          "mqps": 650.9853782581054,
+          "hits": 17911
+        }
+      }
+    },
+    {
+      "complexes": 100,
+      "instances": 400,
+      "effective_pruned_atoms": 2835500,
+      "effective_full_atoms": 14209000,
+      "blas_mb": 2.038330078125,
+      "blas_lss_mb": 2.0477294921875,
+      "tlas_mb": 0.268310546875,
+      "tlas_lss_mb": 0.1341552734375,
+      "refit_ms": 0.051264000000000004,
+      "backends": {
+        "cell_list": {
+          "query_ms": 73.832528,
+          "sort_ms": 0.0,
+          "mqps": 1.775260898556799,
+          "hits": 21561
+        },
+        "rt_aabb_unsorted": {
+          "query_ms": 0.22310399999999997,
+          "sort_ms": 0.0,
+          "mqps": 587.4928284566839,
+          "hits": 21560
+        },
+        "rt_aabb_morton": {
+          "query_ms": 0.2313312,
+          "sort_ms": 0.46022399999999997,
+          "mqps": 566.5988850617642,
+          "hits": 21560
+        },
+        "rt_blackwell_morton": {
+          "query_ms": 0.2062528,
+          "sort_ms": 0.461792,
+          "mqps": 635.4919787755609,
+          "hits": 18772
+        }
+      }
+    },
+    {
+      "complexes": 1000,
+      "instances": 4000,
+      "effective_pruned_atoms": 28355000,
+      "effective_full_atoms": 142090000,
+      "blas_mb": 2.038330078125,
+      "blas_lss_mb": 2.0477294921875,
+      "tlas_mb": 2.6494140625,
+      "tlas_lss_mb": 1.32470703125,
+      "refit_ms": 0.083392,
+      "backends": {
+        "rt_aabb_unsorted": {
+          "query_ms": 0.2525312,
+          "sort_ms": 0.0,
+          "mqps": 519.0328957372395,
+          "hits": 21571
+        },
+        "rt_aabb_morton": {
+          "query_ms": 0.2273984,
+          "sort_ms": 0.45984,
+          "mqps": 576.3980749204919,
+          "hits": 21571
+        },
+        "rt_blackwell_morton": {
+          "query_ms": 0.2054624,
+          "sort_ms": 0.460384,
+          "mqps": 637.9366735714175,
+          "hits": 18900
+        }
+      }
+    },
+    {
+      "complexes": 10000,
+      "instances": 40000,
+      "effective_pruned_atoms": 283550000,
+      "effective_full_atoms": 1420900000,
+      "blas_mb": 2.038330078125,
+      "blas_lss_mb": 2.0477294921875,
+      "tlas_mb": 26.463134765625,
+      "tlas_lss_mb": 13.2315673828125,
+      "refit_ms": 0.42128,
+      "backends": {
+        "rt_aabb_unsorted": {
+          "query_ms": 0.24732479999999998,
+          "sort_ms": 0.0,
+          "mqps": 529.9589851078421,
+          "hits": 21868
+        },
+        "rt_aabb_morton": {
+          "query_ms": 0.23293119999999998,
+          "sort_ms": 0.46096,
+          "mqps": 562.7069280542925,
+          "hits": 21868
+        },
+        "rt_blackwell_morton": {
+          "query_ms": 0.2159296,
+          "sort_ms": 0.460256,
+          "mqps": 607.0126559767627,
+          "hits": 19134
+        }
+      }
+    },
+    {
+      "complexes": 100000,
+      "instances": 400000,
+      "effective_pruned_atoms": 2835500000,
+      "effective_full_atoms": 14209000000,
+      "blas_mb": 2.038330078125,
+      "blas_lss_mb": 2.0477294921875,
+      "tlas_mb": 218.823486328125,
+      "tlas_lss_mb": 109.4117431640625,
+      "refit_ms": 4.336384,
+      "backends": {
+        "rt_aabb_unsorted": {
+          "query_ms": 0.275952,
+          "sort_ms": 0.0,
+          "mqps": 474.98115614309734,
+          "hits": 21835
+        },
+        "rt_aabb_morton": {
+          "query_ms": 0.2397856,
+          "sort_ms": 0.460512,
+          "mqps": 546.6216486728143,
+          "hits": 21835
+        },
+        "rt_blackwell_morton": {
+          "query_ms": 0.227088,
+          "sort_ms": 0.459904,
+          "mqps": 577.1859367293736,
+          "hits": 19117
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,18 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/molescope-core",
+    "crates/molescope-py",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+repository = "https://github.com/CharlesMod/MoleScope"
+description = "Open-source computational microscopy: hardware RT-Core accelerated multi-scale molecular & cellular simulation"
+
+[workspace.dependencies]
+ash = "0.38"
+bytemuck = { version = "1.21", features = ["derive"] }
+thiserror = "2.0"

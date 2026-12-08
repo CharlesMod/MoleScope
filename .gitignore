@@ -1,0 +1,12 @@
+target/
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+*.so
+*.spv
+.pytest_cache/
+data/
+results/
+*.zarr/
+.DS_Store
