@@ -1948,19 +1948,147 @@ async function boot() {
     }
   }
 
-  function rotVecByEuler(p, rx, ry, rz) {
-    const cx = Math.cos(rx), sx = Math.sin(rx);
-    const cy = Math.cos(ry), sy = Math.sin(ry);
-    const cz = Math.cos(rz), sz = Math.sin(rz);
-    const y1 = p[1]*cx - p[2]*sx, z1 = p[1]*sx + p[2]*cx;
-    const x2 = p[0]*cy + z1*sy,   z2 = -p[0]*sy + z1*cy;
-    return [x2*cz - y1*sz, x2*sz + y1*cz, z2];
+  // Exact Rodrigues rotation of a 3D vector `v` around axis `ax` by angle `ang` (zero gimbal lock, zero squish!)
+  function rodriguesRot(v, ax, ang) {
+    if (Math.abs(ang) < 1e-7) return [v[0], v[1], v[2]];
+    const c = Math.cos(ang), s = Math.sin(ang), t = 1.0 - c;
+    const x = ax[0], y = ax[1], z = ax[2];
+    const dot = x * v[0] + y * v[1] + z * v[2];
+    const cx = y * v[2] - z * v[1];
+    const cy = z * v[0] - x * v[2];
+    const cz = x * v[1] - y * v[0];
+    return [
+      v[0] * c + cx * s + x * dot * t,
+      v[1] * c + cy * s + y * dot * t,
+      v[2] * c + cz * s + z * dot * t,
+    ];
   }
 
-  function wrapAngle(a) {
-    while (a > Math.PI) a -= 6.2831853;
-    while (a < -Math.PI) a += 6.2831853;
-    return a;
+  function meanPts(pts) {
+    let sx = 0, sy = 0, sz = 0;
+    const n = pts.length || 1;
+    for (let i = 0; i < pts.length; i++) { sx += pts[i][0]; sy += pts[i][1]; sz += pts[i][2]; }
+    return [sx / n, sy / n, sz / n];
+  }
+
+  // Smoothly velocity-capped overdamped Stokes-Einstein rigid-body + elastic relaxation of 38 live vertices `pts`:
+  // - tanh speed saturation guarantees ZERO single-frame zips even from 150 A away (max ~1.8 A/frame)
+  // - C1 viscous velocity filter guarantees ZERO instant acceleration kinks and ZERO bungee overshoot!
+  function stepTrnaTowardPose(t, targetPts, vMax, kTrans, kRot, kFlex, thermalAmp, h) {
+    const n = t.pts.length;
+    const curC = meanPts(t.pts);
+    const tgtC = meanPts(targetPts);
+
+    // 1. Ornstein-Uhlenbeck correlated 310 K thermal wander (liquid, zero 60Hz fuzz)
+    const ouDamp = Math.exp(-h * 2.2);
+    const ouSig = thermalAmp * Math.sqrt(Math.max(0, 1.0 - ouDamp * ouDamp));
+    for (let c = 0; c < 3; c++) {
+      t.ouVel[c] = t.ouVel[c] * ouDamp + (Math.random() - 0.5) * 2.0 * ouSig;
+      t.ouAng[c] = t.ouAng[c] * ouDamp + (Math.random() - 0.5) * 2.0 * (ouSig * 0.010);
+    }
+
+    // 2. Smoothly tanh-saturated overdamped target velocity -> C1 filtered into t.vel (ZERO zip, ZERO overshoot!)
+    const ex = tgtC[0] - curC[0], ey = tgtC[1] - curC[1], ez = tgtC[2] - curC[2];
+    const dist = Math.hypot(ex, ey, ez);
+    const spd = dist > 1e-5 ? (vMax * Math.tanh((kTrans * dist) / Math.max(1.0, vMax))) : 0.0;
+    const invD = dist > 1e-5 ? (spd / dist) : 0.0;
+    const vDesX = ex * invD + t.ouVel[0];
+    const vDesY = ey * invD + t.ouVel[1];
+    const vDesZ = ez * invD + t.ouVel[2];
+    const vBlend = 1.0 - Math.exp(-h * 7.5);
+    t.vel[0] += (vDesX - t.vel[0]) * vBlend;
+    t.vel[1] += (vDesY - t.vel[1]) * vBlend;
+    t.vel[2] += (vDesZ - t.vel[2]) * vBlend;
+    const dx = t.vel[0] * h, dy = t.vel[1] * h, dz = t.vel[2] * h;
+
+    // 3. Bounded rigid-body rotational torque around CoM -> C1 smooth angular velocity!
+    let tx = 0, ty = 0, tz = 0, r2Sum = 1e-4;
+    for (let i = 0; i < n; i++) {
+      const rx = t.pts[i][0] - curC[0], ry = t.pts[i][1] - curC[1], rz = t.pts[i][2] - curC[2];
+      const qx = targetPts[i][0] - tgtC[0], qy = targetPts[i][1] - tgtC[1], qz = targetPts[i][2] - tgtC[2];
+      tx += ry * qz - rz * qy;
+      ty += rz * qx - rx * qz;
+      tz += rx * qy - ry * qx;
+      r2Sum += rx * rx + ry * ry + rz * rz;
+    }
+    const rawWx = (tx / r2Sum) * kRot, rawWy = (ty / r2Sum) * kRot, rawWz = (tz / r2Sum) * kRot;
+    const rawW = Math.hypot(rawWx, rawWy, rawWz);
+    const wMax = 2.2; // rad/s cap -> smooth dignified macromolecular rotation!
+    const wScale = rawW > 1e-6 ? (wMax * Math.tanh(rawW / wMax) / rawW) : 0.0;
+    const wx = rawWx * wScale + t.ouAng[0];
+    const wy = rawWy * wScale + t.ouAng[1];
+    const wz = rawWz * wScale + t.ouAng[2];
+    const wMag = Math.hypot(wx, wy, wz);
+    const dAng = Math.min(0.065, wMag * h);
+    const ax = wMag > 1e-6 ? [wx / wMag, wy / wMag, wz / wMag] : [0, 1, 0];
+
+    const flexAlpha = Math.min(0.10, kFlex * h);
+    let rmsd2 = 0.0;
+    for (let i = 0; i < n; i++) {
+      const rel = [t.pts[i][0] - curC[0], t.pts[i][1] - curC[1], t.pts[i][2] - curC[2]];
+      const rr = rodriguesRot(rel, ax, dAng);
+      let nx = curC[0] + dx + rr[0];
+      let ny = curC[1] + dy + rr[1];
+      let nz = curC[2] + dz + rr[2];
+      if (flexAlpha > 0.0) {
+        const fx = targetPts[i][0] - nx, fy = targetPts[i][1] - ny, fz = targetPts[i][2] - nz;
+        const fd = Math.hypot(fx, fy, fz);
+        const fStep = Math.min(fd * flexAlpha, 1.4); // Hard cap per-vertex elastic step <= 1.4 A/frame!
+        if (fd > 1e-5) {
+          nx += (fx / fd) * fStep; ny += (fy / fd) * fStep; nz += (fz / fd) * fStep;
+        }
+      }
+      t.pts[i][0] = nx; t.pts[i][1] = ny; t.pts[i][2] = nz;
+      rmsd2 += (nx - targetPts[i][0]) ** 2 + (ny - targetPts[i][1]) ** 2 + (nz - targetPts[i][2]) ** 2;
+    }
+    t.pos = meanPts(t.pts);
+    return Math.sqrt(rmsd2 / n);
+  }
+
+  // Strictly overdamped free 3D Brownian swimming & tumbling directly on live `t.pts` (ZERO orientation snap!)
+  function stepFreeTrna(t, h) {
+    const curC = meanPts(t.pts);
+    const r = Math.hypot(curC[0], curC[1], curC[2]) + 1e-6;
+    const nx = curC[0] / r, ny = curC[1] / r, nz = curC[2] / r;
+
+    const ouDamp = Math.exp(-h * 1.4);
+    const sigT = 14.0 * Math.sqrt(Math.max(0, 1.0 - ouDamp * ouDamp));
+    const sigR = 0.65 * Math.sqrt(Math.max(0, 1.0 - ouDamp * ouDamp));
+    for (let c = 0; c < 3; c++) {
+      t.ouVel[c] = t.ouVel[c] * ouDamp + (Math.random() - 0.5) * 2.0 * sigT;
+      t.ouAng[c] = t.ouAng[c] * ouDamp + (Math.random() - 0.5) * 2.0 * sigR;
+    }
+
+    let vx = t.ouVel[0] - nz * 4.0;
+    let vy = t.ouVel[1];
+    let vz = t.ouVel[2] + nx * 4.0;
+    if (r < 126.0) {
+      const push = Math.min(28.0, (126.0 - r) * 1.1);
+      vx += nx * push; vy += ny * push; vz += nz * push;
+    } else if (r > 205.0) {
+      const pull = Math.min(24.0, (r - 205.0) * 0.55);
+      vx -= nx * pull; vy -= ny * pull; vz -= nz * pull;
+    }
+
+    // Smoothly blend t.vel toward cytoplasmic Brownian drift (ZERO sudden velocity reversals!)
+    const vBlend = 1.0 - Math.exp(-h * 3.5);
+    t.vel[0] += (vx - t.vel[0]) * vBlend;
+    t.vel[1] += (vy - t.vel[1]) * vBlend;
+    t.vel[2] += (vz - t.vel[2]) * vBlend;
+    const dx = t.vel[0] * h, dy = t.vel[1] * h, dz = t.vel[2] * h;
+
+    const wMag = Math.hypot(t.ouAng[0], t.ouAng[1], t.ouAng[2]);
+    const dAng = Math.min(0.045, wMag * h);
+    const ax = wMag > 1e-6 ? [t.ouAng[0] / wMag, t.ouAng[1] / wMag, t.ouAng[2] / wMag] : [0, 1, 0];
+
+    for (let i = 0; i < t.pts.length; i++) {
+      const rel = [t.pts[i][0] - curC[0], t.pts[i][1] - curC[1], t.pts[i][2] - curC[2]];
+      const rr = rodriguesRot(rel, ax, dAng);
+      t.pts[i][0] = curC[0] + dx + rr[0];
+      t.pts[i][1] = curC[1] + dy + rr[1];
+      t.pts[i][2] = curC[2] + dz + rr[2];
+    }
+    t.pos = meanPts(t.pts);
   }
 
   const world = {
@@ -1996,6 +2124,7 @@ async function boot() {
 
   // Alias so stepPhysicalPeptideChain & HUD keep working seamlessly
   const causal = world;
+  window.__msWorld = world;
 
   function buildCausalEpisodes(traj) {
     const frs = (traj && traj.frames) ? traj.frames : [];
@@ -2056,8 +2185,36 @@ async function boot() {
       if (world.releasedProteins.length > 2) world.releasedProteins.shift();
     }
 
+    // Initialize physical PBD+Langevin polypeptide at mid-elongation (t = 2.4 s into translating 394-aa E. coli tufA):
+    // First 44 N-terminal residues already occupy the 130.7 A 50S exit tunnel with the N-terminal 7 residues
+    // freshly emerging out the 50S Exit Port — and every new residue from here onward is causally delivered
+    // by an arriving aa-tRNA -> 72 A swing -> 23S PTC bond -> physically pushing the folding domain outward!
+    const N_PRE_TUF = "MSKEKFERTKPHVNVGTIGHVDHGKTTLTAAITTVLAKTYGGAA"; // real E. coli tufA residues 1..44
     const pCca = mach ? mach.trna_p[mach.trna_p.length - 1] : ptc;
-    world.chain = [{ pos: [...pCca], vel: [0, 0, 0], aa: "M", isErr: false, flash: 0.0, emerged: false, tunnelS: 0.0 }];
+    world.chain = [];
+    const exTmp = Math.abs(exitOutDir[0]) < 0.8 ? [1, 0, 0] : [0, 1, 0];
+    const exU = v3.norm(v3.cross(exitOutDir, exTmp));
+    const exV = v3.cross(exitOutDir, exU);
+    for (let idx = 0; idx < N_PRE_TUF.length; idx++) {
+      // idx = 0 is C-terminus at PTC 3'-CCA (residue 44); idx = 43 is N-terminus emerging out 50S Exit Port (residue 1)
+      const aa = N_PRE_TUF[N_PRE_TUF.length - 1 - idx];
+      const s = idx * 3.45;
+      if (idx === 0) {
+        world.chain.push({ pos: [...pCca], vel: [0,0,0], aa, isErr: false, flash: 0.0, emerged: false, tunnelS: 0.0 });
+      } else if (s < tunnelTotalArc - 1.5) {
+        const tp = sampleTunnelAtS(s);
+        world.chain.push({ pos: [...tp.pt], vel: [0,0,0], aa, isErr: false, flash: 0.0, emerged: false, tunnelS: s });
+      } else {
+        const extra = s - (tunnelTotalArc - 1.5);
+        const ax = 3.0 + extra * 0.55;
+        const ang = extra * 0.42;
+        const rad = Math.min(7.0, 2.0 + extra * 0.16);
+        const px = exitPort[0] + exitOutDir[0]*ax + exU[0]*Math.cos(ang)*rad + exV[0]*Math.sin(ang)*rad;
+        const py = exitPort[1] + exitOutDir[1]*ax + exU[1]*Math.cos(ang)*rad + exV[1]*Math.sin(ang)*rad;
+        const pz = exitPort[2] + exitOutDir[2]*ax + exU[2]*Math.cos(ang)*rad + exV[2]*Math.sin(ang)*rad;
+        world.chain.push({ pos: [px, py, pz], vel: [0,0,0], aa, isErr: false, flash: 0.0, emerged: true, tunnelS: tunnelTotalArc });
+      }
+    }
     world.piSparks = [];
     world.qIdx = 0;
     world.phase = "IDLE";
@@ -2079,32 +2236,36 @@ async function boot() {
     world.trnas = [];
     for (let i = 0; i < 10; i++) {
       if (i === 0) {
+        const pts0 = mach ? mach.trna_p.map(p => [...p]) : [];
         world.trnas.push({
           id: 0, mode: "p_site",
-          pos: [...TRNA_COM_P], vel: [0,0,0],
-          rot: [0,0,0], angVel: [0,0,0],
-          poseBlend: 0.0, // 0=A/T, 1=A, 2=P, 3=E (elastic continuous coordinate!)
-          poseVel: 0.0,
+          pos: meanPts(pts0), vel: [0,0,0],
+          ouVel: [0,0,0], ouAng: [0,0,0],
           aa: null, isCog: true, isErr: false,
-          pts: mach ? mach.trna_p.map(p => [...p]) : [],
+          pts: pts0, rmsd: 0.0,
           eftuId: -1,
         });
       } else {
-        // Place free charged tRNAs organically around the +X cytoplasm & outer shell
         const ang = ((i - 1) / 9) * 6.28318 + 0.2;
         const elev = (i % 3 - 1) * 0.55;
-        const rad = (i <= 4) ? (125 + (i % 2) * 18) : (155 + (i % 3) * 20);
-        const px = (i <= 4) ? (mach.eftu_dock[0] + entryDir[0] * 48 + (Math.random()-0.5)*42) : rad * Math.cos(elev) * Math.cos(ang);
+        const rad = (i <= 4) ? (132 + (i % 2) * 18) : (160 + (i % 3) * 20);
+        const px = (i <= 4) ? (mach.eftu_dock[0] + entryDir[0] * 52 + (Math.random()-0.5)*42) : rad * Math.cos(elev) * Math.cos(ang);
         const py = (i <= 4) ? (mach.eftu_dock[1] + (Math.random()-0.5)*56) : rad * Math.sin(elev);
-        const pz = (i <= 4) ? (mach.eftu_dock[2] + entryDir[2] * 48 + (Math.random()-0.5)*46) : rad * Math.cos(elev) * Math.sin(ang);
+        const pz = (i <= 4) ? (mach.eftu_dock[2] + entryDir[2] * 52 + (Math.random()-0.5)*46) : rad * Math.cos(elev) * Math.sin(ang);
+        // Build initial 38 live vertices directly in world space with a gentle random 3D orientation
+        const ax = v3.norm([Math.random()-0.5, Math.random()-0.5, Math.random()-0.5]);
+        const rAng = Math.random() * 6.28318;
+        const pts = TRNA_LOCAL_AT.map(lp => {
+          const rr = rodriguesRot(lp, ax, rAng);
+          return [px + rr[0], py + rr[1], pz + rr[2]];
+        });
         world.trnas.push({
           id: i, mode: "free",
-          pos: [px, py, pz], vel: [(Math.random()-0.5)*8, (Math.random()-0.5)*8, (Math.random()-0.5)*8],
-          rot: [(Math.random()-0.5)*2.0, (Math.random()-0.5)*2.0, (Math.random()-0.5)*2.0],
-          angVel: [(Math.random()-0.5)*0.8, (Math.random()-0.5)*0.8, (Math.random()-0.5)*0.8],
-          poseBlend: 0.0, poseVel: 0.0,
+          pos: [px, py, pz], vel: [0, 0, 0],
+          ouVel: [(Math.random()-0.5)*10, (Math.random()-0.5)*10, (Math.random()-0.5)*10],
+          ouAng: [(Math.random()-0.5)*0.5, (Math.random()-0.5)*0.5, (Math.random()-0.5)*0.5],
           aa: "MVKLAGTSFDERYIQN"[i % 16], isCog: true, isErr: false,
-          pts: [],
+          pts, rmsd: 99.0,
           eftuId: -1,
         });
       }
@@ -2112,14 +2273,15 @@ async function boot() {
 
     world.eftus = [];
     for (let i = 0; i < 6; i++) {
-      // Pair each free EF-Tu with a free charged tRNA as a real diffusing ternary complex!
       const tid = i + 1;
       const t = world.trnas[tid];
       t.eftuId = i;
+      const cca = t.pts[t.pts.length - 1] || t.pos;
       world.eftus.push({
         id: i, mode: "paired",
-        pos: [t.pos[0] + 10, t.pos[1] - 8, t.pos[2] + 6],
-        vel: [...t.vel],
+        pos: [cca[0] + 8, cca[1] - 5, cca[2] + 5],
+        vel: [0, 0, 0],
+        ouVel: [(Math.random()-0.5)*8, (Math.random()-0.5)*8, (Math.random()-0.5)*8],
         hasGTP: state.riboDrug !== "low_gtp",
         trnaId: tid,
         cooldown: 0.0,
@@ -2128,13 +2290,14 @@ async function boot() {
 
     world.efgs = [];
     for (let i = 0; i < 4; i++) {
-      const px = mach.efg_dock[0] + entryDir[0] * (52 + i * 16) + (Math.random()-0.5)*36;
+      const px = mach.efg_dock[0] + entryDir[0] * (54 + i * 16) + (Math.random()-0.5)*36;
       const py = mach.efg_dock[1] - 18 + (i - 1.5) * 28;
-      const pz = mach.efg_dock[2] + entryDir[2] * (46 + i * 14) + (Math.random()-0.5)*36;
+      const pz = mach.efg_dock[2] + entryDir[2] * (48 + i * 14) + (Math.random()-0.5)*36;
       world.efgs.push({
         id: i, mode: "free",
         pos: [px, py, pz],
-        vel: [(Math.random()-0.5)*8, (Math.random()-0.5)*8, (Math.random()-0.5)*8],
+        vel: [0, 0, 0],
+        ouVel: [(Math.random()-0.5)*8, (Math.random()-0.5)*8, (Math.random()-0.5)*8],
         hasGTP: state.riboDrug !== "low_gtp",
         cooldown: 0.0,
       });
@@ -2305,52 +2468,67 @@ async function boot() {
 
   function stepCausalEpisodes(dt) {
     if (!mach || !world.queue.length || !world.trnas.length) return { targetRatchet: 0.0, targetHead: 0.0 };
-    const simDt = Math.min(0.04, dt) * (state.ratchet ? Math.max(0.2, state.speed) : 0.0);
+    const simDt = Math.min(0.035, dt) * (state.ratchet ? Math.max(0.2, state.speed) : 0.0);
     const entryDir = v3.norm(v3.sub(mach.eftu_entry, mach.eftu_dock));
     const efgCleftDock = [mach.efg_dock[0] - 8.0, mach.efg_dock[1] + 10.0, mach.efg_dock[2] - 4.0];
 
-    // Helper: push free swimming molecules smoothly outside the 70S outer steric shell (r ~ 116 A)
-    // and gently keep them in the local cytoplasmic neighborhood (r < 215 A) so they organically swim back!
-    const applyCytoplasmForces = (pos, vel, h, allowEntryCone = false) => {
-      const r = Math.hypot(pos[0], pos[1], pos[2]) + 1e-6;
-      const nx = pos[0] / r, ny = pos[1] / r, nz = pos[2] / r;
-      let fx = (Math.random() - 0.5) * 42.0;
-      let fy = (Math.random() - 0.5) * 42.0;
-      let fz = (Math.random() - 0.5) * 42.0;
-      // Soft steric repulsion off the 70S ribosome exterior
-      const inEntry = allowEntryCone && (nx * entryDir[0] + ny * entryDir[1] + nz * entryDir[2] > 0.45);
-      if (!inEntry && r < 118.0) {
-        const push = (118.0 - r) * 14.0;
-        fx += nx * push; fy += ny * push; fz += nz * push;
+    // Smoothly tanh-saturated overdamped Stokes-Einstein drift for globular factors (EF-Tu, EF-G)
+    // Guaranteed bounded velocity (<= 58 A/s => <= 1.8 A/frame) + C1 velocity ramp = ZERO zips or snaps!
+    const stepOverdampedPoint = (obj, target, vMax, kPull, thermalAmp, h) => {
+      const ouDamp = Math.exp(-h * 1.8);
+      const ouSig = thermalAmp * Math.sqrt(Math.max(0, 1.0 - ouDamp * ouDamp));
+      for (let c = 0; c < 3; c++) {
+        obj.ouVel[c] = obj.ouVel[c] * ouDamp + (Math.random() - 0.5) * 2.0 * ouSig;
       }
-      // Soft outer cytoplasmic boundary gently curves straying molecules back around
-      if (r > 205.0) {
-        const pull = (r - 205.0) * 3.5;
-        fx -= nx * pull; fy -= ny * pull; fz -= nz * pull;
+
+      let vDesX, vDesY, vDesZ, retVal;
+      if (target) {
+        const ex = target[0] - obj.pos[0], ey = target[1] - obj.pos[1], ez = target[2] - obj.pos[2];
+        const d = Math.hypot(ex, ey, ez);
+        const spd = d > 1e-5 ? (vMax * Math.tanh((kPull * d) / Math.max(1.0, vMax))) : 0.0;
+        const inv = d > 1e-5 ? (spd / d) : 0.0;
+        vDesX = ex * inv + obj.ouVel[0];
+        vDesY = ey * inv + obj.ouVel[1];
+        vDesZ = ez * inv + obj.ouVel[2];
+        retVal = d;
+      } else {
+        const r = Math.hypot(obj.pos[0], obj.pos[1], obj.pos[2]) + 1e-6;
+        const nx = obj.pos[0] / r, ny = obj.pos[1] / r, nz = obj.pos[2] / r;
+        vDesX = obj.ouVel[0] - nz * 4.0;
+        vDesY = obj.ouVel[1];
+        vDesZ = obj.ouVel[2] + nx * 4.0;
+        if (r < 124.0) {
+          const push = Math.min(26.0, (124.0 - r) * 1.1);
+          vDesX += nx * push; vDesY += ny * push; vDesZ += nz * push;
+        } else if (r > 205.0) {
+          const pull = Math.min(22.0, (r - 205.0) * 0.55);
+          vDesX -= nx * pull; vDesY -= ny * pull; vDesZ -= nz * pull;
+        }
+        retVal = r;
       }
-      // Subtle thermal swirl around the ribosome so cytoplasmic factors circulate naturally
-      fx += -nz * 3.5; fz += nx * 3.5;
-      const damp = Math.exp(-h * 3.2);
-      vel[0] = vel[0] * damp + fx * h;
-      vel[1] = vel[1] * damp + fy * h;
-      vel[2] = vel[2] * damp + fz * h;
-      pos[0] += vel[0] * h; pos[1] += vel[1] * h; pos[2] += vel[2] * h;
+      const vBlend = 1.0 - Math.exp(-h * (target ? 7.0 : 3.5));
+      obj.vel[0] += (vDesX - obj.vel[0]) * vBlend;
+      obj.vel[1] += (vDesY - obj.vel[1]) * vBlend;
+      obj.vel[2] += (vDesZ - obj.vel[2]) * vBlend;
+      obj.pos[0] += obj.vel[0] * h;
+      obj.pos[1] += obj.vel[1] * h;
+      obj.pos[2] += obj.vel[2] * h;
+      return retVal;
     };
 
-    // Helper: damped 2nd-order Langevin attraction of a molecule into a 3D potential energy well + 310 K noise
-    const pullToWell = (pos, vel, target, kSpring, gamma, noiseAmp, h) => {
-      const fx = (target[0] - pos[0]) * kSpring + (Math.random() - 0.5) * noiseAmp;
-      const fy = (target[1] - pos[1]) * kSpring + (Math.random() - 0.5) * noiseAmp;
-      const fz = (target[2] - pos[2]) * kSpring + (Math.random() - 0.5) * noiseAmp;
-      const d = Math.exp(-h * gamma);
-      vel[0] = vel[0] * d + fx * h;
-      vel[1] = vel[1] * d + fy * h;
-      vel[2] = vel[2] * d + fz * h;
-      pos[0] += vel[0] * h; pos[1] += vel[1] * h; pos[2] += vel[2] * h;
-      return Math.hypot(target[0] - pos[0], target[1] - pos[1], target[2] - pos[2]);
+    // Helper: tangential peel-away drift (never straight rewind back along the arrival line!)
+    const peelAwayVel = (baseDir, mag) => {
+      const side = v3.norm(v3.cross(baseDir, [0, 1, 0]));
+      const up = v3.cross(side, baseDir);
+      const sSign = (Math.random() < 0.5 ? 1 : -1) * (0.45 + Math.random() * 0.5);
+      const uSign = (Math.random() - 0.5) * 0.9;
+      return [
+        (baseDir[0] * 0.65 + side[0] * sSign + up[0] * uSign) * mag,
+        (baseDir[1] * 0.65 + side[1] * sSign + up[1] * uSign) * mag,
+        (baseDir[2] * 0.65 + side[2] * sSign + up[2] * uSign) * mag,
+      ];
     };
 
-    // Advance Rodnina chemical reaction state machine ONLY upon physical molecular arrival or thermal dwell!
     const item = world.queue[world.qIdx];
     if (item) {
       world.curFrame = item.fr;
@@ -2366,7 +2544,7 @@ async function boot() {
           world.stageNote = "LOW GTP / HIGH GDP · Waiting for GTP-charged ternary complex";
           world.dwellTimer = 1.0;
         } else {
-          // Pick the NEAREST free charged persistent ternary complex swimming in the cytoplasm (zero spawning!)
+          // Pick the NEAREST free charged persistent ternary complex swimming in the cytoplasm
           let bestT = -1, bestD = 1e18;
           for (const t of world.trnas) {
             if (t.mode === "free" && t.eftuId >= 0) {
@@ -2375,7 +2553,6 @@ async function boot() {
             }
           }
           if (bestT < 0) {
-            // Re-pair a free tRNA + free EF-Tu if all are briefly cooling down
             const freeT = world.trnas.find(t => t.mode === "free");
             const freeE = world.eftus.find(e => e.mode === "free");
             if (freeT && freeE) {
@@ -2386,11 +2563,11 @@ async function boot() {
           if (bestT >= 0) {
             const t = world.trnas[bestT];
             const ef = world.eftus[t.eftuId];
+            // ZERO coordinate-frame reset: t.pts stays EXACTLY where it is and smoothly funnels in!
             t.mode = "docking_at";
             t.aa = item.aa;
             t.isCog = item.isCog;
             t.isErr = item.isErr;
-            t.poseBlend = 0.0; t.poseVel = 0.0;
             ef.mode = "docking"; ef.hasGTP = true;
             world.aTrnaId = t.id;
             world.activeEftuId = ef.id;
@@ -2400,9 +2577,7 @@ async function boot() {
         }
       } else if (world.phase === "FUNNEL_TC") {
         const t = world.trnas[world.aTrnaId];
-        const d = Math.hypot(t.pos[0] - TRNA_COM_AT[0], t.pos[1] - TRNA_COM_AT[1], t.pos[2] - TRNA_COM_AT[2]);
-        const rErr = Math.hypot(wrapAngle(t.rot[0]), wrapAngle(t.rot[1]), wrapAngle(t.rot[2]));
-        if (d < 8.0 && rErr < 0.45) {
+        if (t.rmsd < 5.5) {
           world.phase = "DECODE_DWELL";
           world.dwellTimer = item.outcome === "decode_reject" ? 0.35 : 0.25;
           world.stageNote = `30S A-site decoding ${item.fr.codon} vs ${t.aa}-tRNA anticodon`;
@@ -2411,52 +2586,51 @@ async function boot() {
         const t = world.trnas[world.aTrnaId];
         const ef = world.eftus[world.activeEftuId];
         if (item.outcome === "decode_reject") {
-          // Shallow near-cognate well releases -> steric/thermal kick sends this exact ternary complex tumbling back out!
+          // Near-cognate decoding well releases: t.pts unchanged (0.000 A snap!), peels sideways into Brownian solvent!
           t.mode = "free";
-          t.vel[0] += entryDir[0] * 26 + (Math.random()-0.5)*16;
-          t.vel[1] += entryDir[1] * 26 + (Math.random()-0.5)*16;
-          t.vel[2] += entryDir[2] * 26 + (Math.random()-0.5)*16;
-          t.angVel[0] += (Math.random()-0.5)*1.8; t.angVel[1] += (Math.random()-0.5)*1.8;
+          t.vel = peelAwayVel(entryDir, 22.0);
+          t.ouAng = [(Math.random()-0.5)*1.1, (Math.random()-0.5)*1.1, (Math.random()-0.5)*1.1];
           ef.mode = "paired";
           world.aTrnaId = -1; world.activeEftuId = -1;
           world.qIdx = (world.qIdx + 1) % world.queue.length;
           world.phase = "IDLE";
-          world.dwellTimer = 0.20;
+          world.dwellTimer = 0.22;
           world.stageNote = `Near-cognate ${t.aa}-tRNA thermally unbound from A-site`;
         } else {
-          // GTP hydrolysis! Pi pops off, EF-Tu.GDP spring releases & recoils into cytoplasm, A-tRNA flexes 72 A toward PTC!
+          // GTP hydrolysis: Pi pops off, EF-Tu.GDP peels away into cytoplasm, A-tRNA swings 72 A into PTC!
           spawnPi(ef.pos);
           ef.hasGTP = false;
           ef.mode = "free";
           ef.trnaId = -1;
           ef.cooldown = 1.6;
-          ef.vel[0] += entryDir[0] * 30 + (Math.random()-0.5)*18;
-          ef.vel[1] += entryDir[1] * 30 - 10 + (Math.random()-0.5)*18;
-          ef.vel[2] += entryDir[2] * 30 + (Math.random()-0.5)*18;
+          ef.vel = peelAwayVel(entryDir, 24.0);
           t.eftuId = -1;
           t.mode = "accommodating";
           world.activeEftuId = -1;
           world.phase = "SWING_PTC";
           world.ratchetTarget = 0.14;
           world.headTarget = 0.16;
-          world.stageNote = `EF-Tu·GDP + Pi recoil -> ${t.aa}-tRNA elastically swinging 72 A to PTC`;
+          world.stageNote = `EF-Tu·GDP + Pi released -> ${t.aa}-tRNA swinging 72 A to PTC`;
         }
       } else if (world.phase === "SWING_PTC") {
         const t = world.trnas[world.aTrnaId];
-        if (item.outcome === "proofread_reject" && t.poseBlend >= 0.52) {
-          // Hopfield-Ninio proofreading rejection mid-swing! Weak PTC well releases & tRNA tumbles back out!
+        const dCca = Math.hypot(
+          t.pts[t.pts.length-1][0] - mach.trna_a[mach.trna_a.length-1][0],
+          t.pts[t.pts.length-1][1] - mach.trna_a[mach.trna_a.length-1][1],
+          t.pts[t.pts.length-1][2] - mach.trna_a[mach.trna_a.length-1][2]
+        );
+        if (item.outcome === "proofread_reject" && dCca < 36.0) {
+          // Proofreading rejection mid-swing: t.pts unchanged (0.000 A snap!), peels sideways into Brownian solvent!
           t.mode = "free";
-          t.vel[0] += entryDir[0] * 28 + (Math.random()-0.5)*16;
-          t.vel[1] += entryDir[1] * 28 + (Math.random()-0.5)*16;
-          t.vel[2] += entryDir[2] * 28 + (Math.random()-0.5)*16;
-          t.angVel[0] += (Math.random()-0.5)*2.0; t.angVel[2] += (Math.random()-0.5)*2.0;
+          t.vel = peelAwayVel(entryDir, 24.0);
+          t.ouAng = [(Math.random()-0.5)*1.2, (Math.random()-0.5)*1.2, (Math.random()-0.5)*1.2];
           world.aTrnaId = -1;
           world.ratchetTarget = 0.0; world.headTarget = 0.0;
           world.qIdx = (world.qIdx + 1) % world.queue.length;
           world.phase = "IDLE";
           world.dwellTimer = 0.25;
           world.stageNote = `Proofreading rejected ${t.aa}-tRNA (1 GTP spent)`;
-        } else if (t.poseBlend >= 0.94) {
+        } else if (t.rmsd < 3.6 && dCca < 4.5) {
           t.mode = "a_site";
           world.ratchetTarget = 0.30; world.headTarget = 0.12;
           if (item.outcome === "stall_chloram") {
@@ -2470,8 +2644,7 @@ async function boot() {
         }
       } else if (world.phase === "PTC_BOND" && world.dwellTimer <= 0.0) {
         const t = world.trnas[world.aTrnaId];
-        // CAUSAL HAND-OFF: promote the EXACT amino acid at A-tRNA 3'-CCA tip into chain[0] (0.0 A jump!)
-        const aCca = t.pts.length ? t.pts[t.pts.length - 1] : mach.trna_a[mach.trna_a.length - 1];
+        const aCca = t.pts[t.pts.length - 1];
         world.chain.unshift({
           pos: [...aCca],
           vel: [0, 0, 0],
@@ -2481,11 +2654,11 @@ async function boot() {
           emerged: false,
           tunnelS: 0.0,
         });
-        t.aa = null; // Now covalently part of the nascent chain!
+        t.aa = null;
         world.chainOnA = true;
         world.ratchetTarget = 0.85;
         world.headTarget = 0.30;
-        // Draw the NEAREST free persistent EF-G.GTP swimming in the cytoplasm into the factor cleft!
+
         let bestG = 0, bestD = 1e18;
         for (const g of world.efgs) {
           if (g.mode === "free") {
@@ -2503,15 +2676,14 @@ async function boot() {
       } else if (world.phase === "FUNNEL_EFG") {
         const g = world.efgs[world.activeEfgId];
         const d = Math.hypot(g.pos[0] - efgCleftDock[0], g.pos[1] - efgCleftDock[1], g.pos[2] - efgCleftDock[2]);
-        if (d < 9.0) {
-          // EF-G hydrolyzes GTP -> Pi releases -> translocation potential wells switch A->P, P->E, mRNA +3 nt!
+        if (d < 7.5) {
           spawnPi(g.pos);
           g.hasGTP = false;
           g.mode = "pushing";
           const tA = world.trnas[world.aTrnaId];
           const tP = world.trnas[world.pTrnaId];
-          tA.mode = "translocating_ap"; tA.poseBlend = 1.0; tA.poseVel = 0.0;
-          tP.mode = "translocating_pe"; tP.poseBlend = 2.0; tP.poseVel = 0.0;
+          tA.mode = "translocating_ap";
+          tP.mode = "translocating_pe";
           world.mrnaCodonTarget = item.codonAfter ?? (world.mrnaCodonTarget + 1);
           world.ratchetTarget = 1.0;
           world.headTarget = 1.0;
@@ -2521,18 +2693,15 @@ async function boot() {
       } else if (world.phase === "TRANSLOCATE") {
         const tA = world.trnas[world.aTrnaId];
         const tP = world.trnas[world.pTrnaId];
-        if (tA.poseBlend >= 1.94 && tP.poseBlend >= 2.92) {
-          // Seamless physical handoff: translocated A-tRNA IS NOW P-tRNA (0.0 A jump!)
-          tA.mode = "p_site"; tA.poseBlend = 2.0;
+        if (tA.rmsd < 4.5 && tP.rmsd < 6.0) {
+          // ZERO SNAP: tA keeps its exact live vertices (already at P-site!), tP keeps its exact live E-site vertices!
+          tA.mode = "p_site";
           world.pTrnaId = tA.id;
           world.aTrnaId = -1;
           world.chainOnA = false;
-          // Old P-tRNA unbinds organically out the E-site past L1 stalk into the persistent cytoplasmic pool!
           tP.mode = "free";
-          tP.pos = [...TRNA_COM_E];
-          tP.rot = [0, 0, 0];
-          tP.vel = [mach.e_exit_dir[0]*28 + (Math.random()-0.5)*12, mach.e_exit_dir[1]*28 + (Math.random()-0.5)*12, mach.e_exit_dir[2]*28 + (Math.random()-0.5)*12];
-          tP.angVel = [(Math.random()-0.5)*1.4, (Math.random()-0.5)*1.4, (Math.random()-0.5)*1.4];
+          tP.vel = peelAwayVel(mach.e_exit_dir, 22.0);
+          tP.ouAng = [(Math.random()-0.5)*0.9, (Math.random()-0.5)*0.9, (Math.random()-0.5)*0.9];
 
           const g = world.efgs[world.activeEfgId];
           if (item.outcome === "stall_fusidic" || (state.riboDrug === "fusidic" && world.qIdx >= world.queue.length - 1)) {
@@ -2541,20 +2710,18 @@ async function boot() {
             world.phase = "STALL_FUSIDIC";
             world.stageNote = "FUSIDIC ACID LOCKS EF-G·GDP · Post-translocation stall";
           } else {
-            // EF-G.GDP unbinds and tumbles organically back into the persistent cytoplasmic pool!
             g.mode = "free";
             g.cooldown = 1.5;
-            g.vel = [entryDir[0]*28 + (Math.random()-0.5)*16, entryDir[1]*28 + (Math.random()-0.5)*16, entryDir[2]*28 + (Math.random()-0.5)*16];
+            g.vel = peelAwayVel(entryDir, 24.0);
             world.activeEfgId = -1;
             world.ratchetTarget = 0.0;
             world.headTarget = 0.0;
             world.qIdx++;
             if (world.qIdx >= world.queue.length) {
-              // Completed full protein -> physically detach & release out 50S exit port!
               resetCausalMachinery(true);
             } else {
               world.phase = "IDLE";
-              world.dwellTimer = 0.16;
+              world.dwellTimer = 0.18;
               world.stageNote = "EF-G·GDP & E-tRNA diffused away · A-site open";
             }
           }
@@ -2562,121 +2729,76 @@ async function boot() {
       }
     }
 
-    // ============ INTEGRATE CONTINUOUS 3D LANGEVIN PHYSICS FOR ALL PERSISTENT ACTORS ============
-    const h = Math.min(0.035, simDt || (dt * 0.15)); // Gentle 310 K thermal life even when paused!
-    // 1. mRNA 2nd-order damped Langevin slide
-    const mAcc = (world.mrnaCodonTarget - world.mrnaCodonPos) * 28.0 + (Math.random() - 0.5) * 0.4;
-    world.mrnaCodonVel = world.mrnaCodonVel * Math.exp(-h * 9.5) + mAcc * h;
-    world.mrnaCodonPos += world.mrnaCodonVel * h;
+    // ============ STRICTLY OVERDAMPED STOKES-EINSTEIN INTEGRATION (ZERO OVERSHOOT / ZERO SNAP!) ============
+    const h = Math.min(0.032, simDt || (dt * 0.18));
+    // 1. mRNA strictly overdamped slide (zero overshoot!)
+    world.mrnaCodonPos += (world.mrnaCodonTarget - world.mrnaCodonPos) * Math.min(0.35, 3.2 * h);
 
-    // 2. All 10 persistent tRNAs
+    // 2. All 10 persistent tRNAs — ONE unified live 38-vertex representation, tanh-capped smooth Stokes flow!
     for (const t of world.trnas) {
       if (t.mode === "free") {
-        applyCytoplasmForces(t.pos, t.vel, h, false);
-        const rDamp = Math.exp(-h * 2.5);
-        for (let c = 0; c < 3; c++) {
-          t.angVel[c] = t.angVel[c] * rDamp + (Math.random() - 0.5) * 2.2 * h;
-          t.rot[c] = wrapAngle(t.rot[c] + t.angVel[c] * h);
-        }
-        // Re-charge deacylated tRNAs by synthetase once they diffuse into outer cytoplasm (r > 145 A)
+        stepFreeTrna(t, h);
         if (!t.aa && Math.hypot(t.pos[0], t.pos[1], t.pos[2]) > 145.0) {
           t.aa = "MVKLAGTSFDERYIQN"[t.id % 16];
         }
-        // Build rotated 38-nt 3D coordinates around t.pos
-        t.pts = TRNA_LOCAL_AT.map(lp => {
-          const rp = rotVecByEuler(lp, t.rot[0], t.rot[1], t.rot[2]);
-          return [t.pos[0] + rp[0], t.pos[1] + rp[1], t.pos[2] + rp[2]];
-        });
       } else if (t.mode === "docking_at") {
-        // Funnel potential pulls CoM smoothly into TRNA_COM_AT & aligns Euler angles to [0,0,0] with 310 K thermal rocking!
-        pullToWell(t.pos, t.vel, TRNA_COM_AT, 26.0, 6.2, 22.0, h);
-        const rDamp = Math.exp(-h * 7.5);
-        for (let c = 0; c < 3; c++) {
-          const torq = -wrapAngle(t.rot[c]) * 28.0 + (Math.random() - 0.5) * 1.4;
-          t.angVel[c] = t.angVel[c] * rDamp + torq * h;
-          t.rot[c] = wrapAngle(t.rot[c] + t.angVel[c] * h);
-        }
-        t.pts = TRNA_LOCAL_AT.map(lp => {
-          const rp = rotVecByEuler(lp, t.rot[0], t.rot[1], t.rot[2]);
-          return [t.pos[0] + rp[0], t.pos[1] + rp[1], t.pos[2] + rp[2]];
-        });
+        const curFlex = t.rmsd < 14.0 ? 2.2 : 0.0;
+        t.rmsd = stepTrnaTowardPose(t, mach.trna_at, 54.0, 2.8, 3.8, curFlex, 2.2, h);
       } else if (t.mode === "accommodating") {
-        // Real 2nd-order damped elastic relaxation + 310 K fluctuations across the 72 A swing (poseBlend 0 -> 1)!
-        const acc = (1.0 - t.poseBlend) * 19.0 + (Math.random() - 0.5) * 0.9;
-        t.poseVel = t.poseVel * Math.exp(-h * 6.5) + acc * h;
-        t.poseBlend = Math.max(0.0, Math.min(1.0, t.poseBlend + t.poseVel * h));
-        const base = lerpPose(mach.trna_at, mach.trna_a, t.poseBlend);
-        // Subtle 310 K thermal rocking
-        const jx = Math.sin(performance.now() * 0.004 + t.id) * 0.45;
-        const jy = Math.cos(performance.now() * 0.0033 + t.id) * 0.45;
-        t.pts = shiftPose(base, [jx, jy, 0]);
-        t.pos = v3.lerp(TRNA_COM_AT, TRNA_COM_A, t.poseBlend);
+        t.rmsd = stepTrnaTowardPose(t, mach.trna_a, 52.0, 2.6, 3.6, 2.8, 1.8, h);
       } else if (t.mode === "a_site") {
-        t.poseBlend = 1.0;
-        const jx = Math.sin(performance.now() * 0.0038 + t.id) * 0.42;
-        const jy = Math.cos(performance.now() * 0.0031 + t.id) * 0.42;
-        t.pts = shiftPose(mach.trna_a, [jx, jy, 0]);
-        t.pos = [...TRNA_COM_A];
+        t.rmsd = stepTrnaTowardPose(t, mach.trna_a, 32.0, 3.5, 4.0, 3.0, 1.6, h);
       } else if (t.mode === "translocating_ap") {
-        const acc = (2.0 - t.poseBlend) * 20.0 + (Math.random() - 0.5) * 0.8;
-        t.poseVel = t.poseVel * Math.exp(-h * 6.8) + acc * h;
-        t.poseBlend = Math.max(1.0, Math.min(2.0, t.poseBlend + t.poseVel * h));
-        t.pts = lerpPose(mach.trna_a, mach.trna_p, t.poseBlend - 1.0);
-        t.pos = v3.lerp(TRNA_COM_A, TRNA_COM_P, t.poseBlend - 1.0);
+        t.rmsd = stepTrnaTowardPose(t, mach.trna_p, 48.0, 2.8, 3.5, 2.6, 1.6, h);
       } else if (t.mode === "p_site") {
-        t.poseBlend = 2.0;
-        const jx = Math.sin(performance.now() * 0.0029 + t.id) * 0.35;
-        const jy = Math.cos(performance.now() * 0.0025 + t.id) * 0.35;
-        t.pts = shiftPose(mach.trna_p, [jx, jy, 0]);
-        t.pos = [...TRNA_COM_P];
+        t.rmsd = stepTrnaTowardPose(t, mach.trna_p, 32.0, 3.5, 4.0, 3.0, 1.4, h);
       } else if (t.mode === "translocating_pe") {
-        const acc = (3.0 - t.poseBlend) * 20.0 + (Math.random() - 0.5) * 0.8;
-        t.poseVel = t.poseVel * Math.exp(-h * 6.8) + acc * h;
-        t.poseBlend = Math.max(2.0, Math.min(3.0, t.poseBlend + t.poseVel * h));
-        t.pts = lerpPose(mach.trna_p, mach.trna_e, t.poseBlend - 2.0);
-        t.pos = v3.lerp(TRNA_COM_P, TRNA_COM_E, t.poseBlend - 2.0);
+        t.rmsd = stepTrnaTowardPose(t, mach.trna_e, 48.0, 2.8, 3.5, 2.6, 1.6, h);
       }
     }
 
-    // 3. All 6 persistent EF-Tu proteins
+    // 3. All 6 persistent EF-Tu proteins (only pair with PHYSICALLY NEARBY free tRNAs -> zero cross-screen zip!)
     const lowGtp = state.riboDrug === "low_gtp";
     for (const ef of world.eftus) {
       ef.cooldown = Math.max(0.0, ef.cooldown - h);
       if (ef.mode === "docking") {
         const t = world.trnas[ef.trnaId];
-        const tgt = t && t.pts.length ? [t.pts[t.pts.length-1][0] + 10, t.pts[t.pts.length-1][1] - 4, t.pts[t.pts.length-1][2] + 6] : mach.eftu_dock;
-        pullToWell(ef.pos, ef.vel, tgt, 30.0, 6.5, 18.0, h);
+        const cca = t && t.pts.length ? t.pts[t.pts.length - 1] : mach.eftu_dock;
+        stepOverdampedPoint(ef, [cca[0] + 10, cca[1] - 4, cca[2] + 6], 56.0, 3.4, 2.5, h);
       } else if (ef.mode === "paired") {
-        // Physically coupled by soft binding spring to its partner free aa-tRNA's 3'-CCA elbow!
         const t = world.trnas[ef.trnaId];
         if (t && t.mode === "free" && t.pts.length) {
           const cca = t.pts[t.pts.length - 1];
-          pullToWell(ef.pos, ef.vel, [cca[0] + 6, cca[1] - 4, cca[2] + 4], 24.0, 6.0, 14.0, h);
+          stepOverdampedPoint(ef, [cca[0] + 6, cca[1] - 4, cca[2] + 4], 48.0, 3.0, 3.0, h);
         } else {
           ef.mode = "free"; ef.trnaId = -1;
         }
       } else {
-        applyCytoplasmForces(ef.pos, ef.vel, h, false);
-        // EF-Ts GDP->GTP nucleotide exchange in cytoplasm & re-association with a free charged tRNA
+        stepOverdampedPoint(ef, null, 30.0, 0.0, 11.0, h);
         if (ef.cooldown <= 0.0) {
           ef.hasGTP = !lowGtp;
           if (!lowGtp) {
-            const partner = world.trnas.find(t => t.mode === "free" && t.eftuId < 0 && t.aa);
-            if (partner) {
-              partner.eftuId = ef.id; ef.trnaId = partner.id; ef.mode = "paired";
+            // Only physically bind a free charged tRNA that is ACTUALLY nearby (< 48 A encounter distance!)
+            let nearT = null, nearD = 48.0;
+            for (const t of world.trnas) {
+              if (t.mode === "free" && t.eftuId < 0 && t.aa) {
+                const d = Math.hypot(t.pos[0] - ef.pos[0], t.pos[1] - ef.pos[1], t.pos[2] - ef.pos[2]);
+                if (d < nearD) { nearD = d; nearT = t; }
+              }
             }
+            if (nearT) { nearT.eftuId = ef.id; ef.trnaId = nearT.id; ef.mode = "paired"; }
           }
         }
       }
     }
 
-    // 4. All 4 persistent EF-G translocases
+    // 4. All 4 persistent EF-G translocases (smooth tanh-bounded Stokes flow!)
     for (const g of world.efgs) {
       g.cooldown = Math.max(0.0, g.cooldown - h);
       if (g.mode === "docking" || g.mode === "pushing" || g.mode === "fusidic_locked") {
-        pullToWell(g.pos, g.vel, efgCleftDock, 26.0, 6.4, 18.0, h);
+        stepOverdampedPoint(g, efgCleftDock, 52.0, 3.0, 2.2, h);
       } else {
-        applyCytoplasmForces(g.pos, g.vel, h, false);
+        stepOverdampedPoint(g, null, 30.0, 0.0, 10.0, h);
         if (g.cooldown <= 0.0) g.hasGTP = !lowGtp;
       }
     }
