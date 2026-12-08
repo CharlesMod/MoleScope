@@ -9,6 +9,9 @@ from __future__ import annotations
 import argparse
 import heapq
 import json
+import shutil
+import subprocess
+import sys
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -809,6 +812,45 @@ def make_handler(assets: MicroscopeAssets):
                 self._send(HTTPStatus.OK, "application/json", assets.wholecell_meta_json)
             elif path == "/api/wholecell/atoms.bin":
                 self._send(HTTPStatus.OK, "application/octet-stream", assets.wholecell_bytes)
+            elif path == "/api/rtcore/live":
+                # Run live RTX 5080 RT-Core hardware probe strictly through HiveOS card.Arbiter (`hive gpu run`)
+                hive_bin = shutil.which("hive")
+                if not hive_bin:
+                    payload = json.dumps({"ok": False, "error": "HiveOS `hive` CLI not found on host"}).encode("utf-8")
+                    self._send(HTTPStatus.OK, "application/json", payload)
+                    return
+                cmd = [
+                    hive_bin,
+                    "gpu",
+                    "run",
+                    "-priority",
+                    "interactive",
+                    "-holder",
+                    "molescope.rtcore",
+                    "--",
+                    sys.executable,
+                    "-m",
+                    "molescope.rtcore_probe",
+                ]
+                try:
+                    proc = subprocess.run(cmd, capture_output=True, text=True, timeout=60, check=False)
+                    if proc.returncode == 0 and proc.stdout.strip():
+                        # Take last JSON line emitted by rtcore_probe
+                        last_line = [ln for ln in proc.stdout.strip().splitlines() if ln.strip().startswith("{")][-1]
+                        self._send(HTTPStatus.OK, "application/json", last_line.encode("utf-8"))
+                    else:
+                        err_msg = (proc.stderr or proc.stdout or f"exit {proc.returncode}").strip()
+                        self._send(
+                            HTTPStatus.OK,
+                            "application/json",
+                            json.dumps({"ok": False, "error": err_msg}).encode("utf-8"),
+                        )
+                except Exception as exc:
+                    self._send(
+                        HTTPStatus.OK,
+                        "application/json",
+                        json.dumps({"ok": False, "error": str(exc)}).encode("utf-8"),
+                    )
             elif path.startswith("/api/stitch/meta/"):
                 pdb = path.rsplit("/", 1)[-1].upper()
                 if pdb in assets.stitch_meta:

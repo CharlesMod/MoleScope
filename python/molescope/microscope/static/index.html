@@ -564,6 +564,10 @@
 
   <div class="section">
     <div class="sec-title">Microscope Optics</div>
+    <div class="toggle-row" id="row-full-lod">
+      <span>Full-Atom 70S LOD (142k)</span>
+      <div class="switch" id="sw-full-lod"></div>
+    </div>
     <div class="slider-row">
       <div class="slider-head"><span>QuteMol SSAO</span><span class="slider-val" id="val-ao">0.85</span></div>
       <input type="range" id="sl-ao" min="0" max="1.4" step="0.05" value="0.85" />
@@ -614,6 +618,12 @@
     <p style="font-size:12px;color:var(--muted);line-height:1.5;">
       Measured on <b style="color:#e2e8f0;">NVIDIA GeForce RTX 5080</b> (Vulkan 1.4.357, 64 MB L2) — 131,072 simultaneous active-site continuous-collision + Debye-H&uuml;ckel/steric queries across 1 to 100,000 articulated 70S ribosomes (up to <b style="color:#2dd4bf;">14.21 billion effective atoms</b> in 218.8 MB TLAS + 2.04 MB shared BLAS).
     </p>
+    <div style="display:flex;align-items:center;gap:10px;margin:10px 0 12px 0;padding:10px 12px;background:rgba(15,23,42,0.75);border:1px solid rgba(56,189,248,0.28);border-radius:10px;">
+      <button class="chip active" id="btn-rt-live" style="white-space:nowrap;padding:7px 12px;">Run Live RTX 5080 Probe (22 PDBs · 223k BVH)</button>
+      <div id="rt-live-out" style="font-size:11.5px;color:#94a3b8;line-height:1.4;font-family:ui-monospace,monospace;">
+        Dispatches 16,384 live CCD + Debye-H&uuml;ckel queries on the host RTX 5080 via HiveOS card.Arbiter (<code>hive gpu run</code>).
+      </div>
+    </div>
     <table class="bench" id="bench-table">
       <thead>
         <tr>
@@ -3681,24 +3691,53 @@ async function boot() {
   document.querySelectorAll("[data-cutaxis]").forEach(btn =>
     btn.addEventListener("click", () => { state.cutAxis = btn.dataset.cutaxis; syncCutAxisUI(); }));
 
-  document.getElementById("btn-shell").addEventListener("click", () => {
-    state.useFull = false;
-    document.getElementById("btn-shell").classList.add("active");
-    document.getElementById("btn-full").classList.remove("active");
-  });
-  document.getElementById("btn-full").addEventListener("click", async () => {
-    const btn = document.getElementById("btn-full");
-    if (!riboFullMesh) {
-      btn.textContent = "Loading 142k…";
+  async function setFullAtomLOD(enable) {
+    const btnF = document.getElementById("btn-full");
+    const btnS = document.getElementById("btn-shell");
+    const swL = document.getElementById("sw-full-lod");
+    if (enable && !riboFullMesh) {
+      if (btnF) btnF.textContent = "Loading 142k…";
       const r = await fetch("/api/atoms_full.bin");
       riboFullData = new Float32Array(await r.arrayBuffer());
       riboFullMesh = makeAtomVAO(riboFullData);
-      btn.textContent = "Full Atoms (142k)";
+      if (btnF) btnF.textContent = "Full Atoms (142k)";
     }
-    state.useFull = true;
-    btn.classList.add("active");
-    document.getElementById("btn-shell").classList.remove("active");
-  });
+    state.useFull = !!enable;
+    if (btnF) btnF.classList.toggle("active", state.useFull);
+    if (btnS) btnS.classList.toggle("active", !state.useFull);
+    if (swL) swL.classList.toggle("on", state.useFull);
+  }
+  window.__msSetFullAtomLOD = setFullAtomLOD;
+  document.getElementById("btn-shell").addEventListener("click", () => setFullAtomLOD(false));
+  document.getElementById("btn-full").addEventListener("click", () => setFullAtomLOD(true));
+  document.getElementById("sw-full-lod").addEventListener("click", () => setFullAtomLOD(!state.useFull));
+
+  const rtLiveBtn = document.getElementById("btn-rt-live");
+  if (rtLiveBtn) {
+    rtLiveBtn.addEventListener("click", async () => {
+      const outEl = document.getElementById("rt-live-out");
+      rtLiveBtn.disabled = true;
+      outEl.innerHTML = `<span style="color:#fbbf24;">Acquiring HiveOS card.Arbiter GPU lease &amp; running Blackwell RT-Core BVH on 223k atoms…</span>`;
+      try {
+        const resp = await fetch("/api/rtcore/live");
+        const d = await resp.json();
+        if (d.ok) {
+          outEl.innerHTML =
+            `<b style="color:#2dd4bf;">LIVE ${d.device} (${d.backend})</b> · ` +
+            `<b style="color:#38bdf8;">${d.active_atoms_in_bvh.toLocaleString()} BVH atoms</b> · ` +
+            `Build <b>${d.bvh_build_ms} ms</b> · ` +
+            `16,384 queries in <b style="color:#4ade80;">${d.query_ms} ms (${d.throughput_mqps} Mq/s)</b> · ` +
+            `CCD hits <b>${d.ccd_hits.toLocaleString()}</b> · Mean nbrs <b>${d.mean_force_neighbors}</b>`;
+        } else {
+          outEl.innerHTML = `<span style="color:#fb7185;">Arbiter busy / probe unavailable: ${d.error || "unknown"}</span>`;
+        }
+      } catch (err) {
+        outEl.innerHTML = `<span style="color:#fb7185;">Probe error: ${err.message}</span>`;
+      } finally {
+        rtLiveBtn.disabled = false;
+      }
+    });
+  }
 
   document.getElementById("sw-cut").addEventListener("click", () => setCut(!state.cutEnabled));
   document.getElementById("sl-cut").addEventListener("input", (e) => {
