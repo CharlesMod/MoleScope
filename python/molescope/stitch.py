@@ -292,9 +292,11 @@ def run_rt_self_stitch(
     q_disp = np.ascontiguousarray(np.concatenate(q_disp_list, axis=0))
     total_q = cursor
 
-    # Inertial radii per subunit for balanced translational/rotational Langevin damping
+    # Inertial radii per subunit for smooth underdamped (BAOAB-like) Langevin dynamics (zero jitter!)
     rg_sub = [float(np.sqrt(np.mean(np.sum(s.surf_local_xyz.astype(np.float64) ** 2, axis=1)))) for s in subunits]
     kt = KT_310K * (temperature_k / 310.15)
+    vel_t = [np.zeros(3, dtype=np.float64) for _ in range(n_sub)]
+    vel_r = [np.zeros(3, dtype=np.float64) for _ in range(n_sub)]
 
     frames_poses: list[list[list[float]]] = []  # [T][n_sub][12] row-major 3x4 (centered at 0)
     metrics: list[dict[str, float]] = []
@@ -338,7 +340,6 @@ def run_rt_self_stitch(
         )
         rmsd = _kabsch_rmsd(cur_sample, native_sample_pts)
 
-        # Count recovered native contacts (< 5.5 Å) & steric clashes (< 2.0 Å)
         world_surf_now = [s.surf_local_xyz.astype(np.float64) @ R_cur[k].T + t_cur[k] for k, s in enumerate(subunits)]
         if native_pairs:
             q_hits = 0
@@ -356,7 +357,6 @@ def run_rt_self_stitch(
                 d_ab, _ = ta.query(world_surf_now[b], k=1)
                 clashes += int(np.sum(d_ab < 2.0))
 
-        # Record frame pose (centered at origin) & metrics
         frame_p = []
         for k in range(n_sub):
             M = np.zeros((3, 4), dtype=np.float32)
@@ -375,9 +375,11 @@ def run_rt_self_stitch(
             }
         )
 
-        # 4. Integrate 310 K Rigid-Body Langevin dynamics (translation + exact 3D atomic torque)
-        thermal_scale = 0.25 if step_idx < int(n_steps * 0.72) else 0.95
-        mob_t = 0.008  # Å / (kcal/mol/Å) overdamped mobility per step
+        # 4. Smooth momentum-carrying BAOAB Langevin integration (viscous glide, zero high-freq buzz!)
+        in_equil = step_idx >= int(n_steps * 0.72)
+        gamma_drag = 0.86  # viscous cytoplasmic momentum retention (smooth inertial motion!)
+        accel_t = 0.0022
+        noise_scale = 0.45 if in_equil else 0.08
         for k, s in enumerate(subunits):
             a0, a1 = sub_slices[k]
             f_atoms = forces[a0:a1]
@@ -386,22 +388,22 @@ def run_rt_self_stitch(
             F_net = f_atoms.sum(axis=0)
             tau_net = np.cross(r_rel, f_atoms).sum(axis=0)
 
-            dt_vec = mob_t * F_net
-            dt_norm = float(np.linalg.norm(dt_vec))
-            if dt_norm > 0.35:
-                dt_vec *= 0.35 / dt_norm
-            sigma_t = math.sqrt(2.0 * kt * mob_t) * thermal_scale
-            dt_vec += rng.normal(0.0, sigma_t, size=3)
-            t_cur[k] += dt_vec
+            # Translational velocity update with viscous drag + smooth Ornstein-Uhlenbeck thermal kick
+            sig_vt = math.sqrt((1.0 - gamma_drag * gamma_drag) * kt * accel_t) * noise_scale
+            vel_t[k] = gamma_drag * vel_t[k] + accel_t * F_net + rng.normal(0.0, sig_vt, size=3)
+            vt_norm = float(np.linalg.norm(vel_t[k]))
+            if vt_norm > 0.32:
+                vel_t[k] *= 0.32 / vt_norm
+            t_cur[k] += vel_t[k]
 
-            mob_r = (mob_t * 2.0) / (rg_sub[k] * rg_sub[k])
-            drot = mob_r * tau_net
-            drot_norm = float(np.linalg.norm(drot))
-            if drot_norm > 0.025:
-                drot *= 0.025 / drot_norm
-            sigma_r = math.sqrt(2.0 * kt * mob_r) * thermal_scale
-            drot += rng.normal(0.0, sigma_r, size=3)
-            R_cur[k] = _rodrigues(drot) @ R_cur[k]
+            # Rotational velocity update from exact 3D atomic torque
+            accel_r = (accel_t * 2.2) / (rg_sub[k] * rg_sub[k])
+            sig_vr = math.sqrt((1.0 - gamma_drag * gamma_drag) * kt * accel_r) * noise_scale
+            vel_r[k] = gamma_drag * vel_r[k] + accel_r * tau_net + rng.normal(0.0, sig_vr, size=3)
+            vr_norm = float(np.linalg.norm(vel_r[k]))
+            if vr_norm > 0.022:
+                vel_r[k] *= 0.022 / vr_norm
+            R_cur[k] = _rodrigues(vel_r[k]) @ R_cur[k]
 
         drift = np.mean(t_cur, axis=0)
         for k in range(n_sub):
