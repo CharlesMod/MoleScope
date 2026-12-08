@@ -31,6 +31,7 @@ from molescope.mitochondria import (
 )
 from molescope.replisome import load_t7_replisome
 from molescope.stitch import load_multisubunit_complex
+from molescope.wholecell import load_wholecell_layer
 from molescope.structure import (
     FLAG_POCKET,
     FLAG_REACTIVE,
@@ -149,6 +150,25 @@ class MicroscopeAssets:
                 "landmarks": mito.landmarks,
                 "domains": mito_dom_meta,
                 "presets": {k: simulate_mitochondria_steady_state(k) for k in MITO_PERTURBATIONS},
+            }
+        ).encode("utf-8")
+
+        # Load real Phase 4 Whole-Cell Cytosol Glycolysis + ER-MAM + Tubulin/Kinesin-1 layer (6 PDBs)
+        wc = load_wholecell_layer()
+        self.wholecell = wc
+        self.wholecell_bytes, wc_count, wc_dom_meta = self._pack_species_list(wc.domains)
+        self.wholecell_meta_json = json.dumps(
+            {
+                "provenance": {
+                    "source_id": wc.provenance.source_id,
+                    "method": wc.provenance.method,
+                    "resolution_a": wc.provenance.resolution_a,
+                    "title": wc.provenance.title,
+                    "full_atom_count": wc.total_source_atoms,
+                    "shell_atom_count": wc_count,
+                },
+                "landmarks": wc.landmarks,
+                "domains": wc_dom_meta,
             }
         ).encode("utf-8")
 
@@ -785,6 +805,10 @@ def make_handler(assets: MicroscopeAssets):
                 self._send(HTTPStatus.OK, "application/json", assets.mito_meta_json)
             elif path == "/api/mito/atoms.bin":
                 self._send(HTTPStatus.OK, "application/octet-stream", assets.mito_bytes)
+            elif path == "/api/wholecell/meta":
+                self._send(HTTPStatus.OK, "application/json", assets.wholecell_meta_json)
+            elif path == "/api/wholecell/atoms.bin":
+                self._send(HTTPStatus.OK, "application/octet-stream", assets.wholecell_bytes)
             elif path.startswith("/api/stitch/meta/"):
                 pdb = path.rsplit("/", 1)[-1].upper()
                 if pdb in assets.stitch_meta:

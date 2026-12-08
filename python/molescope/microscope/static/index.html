@@ -319,8 +319,9 @@
   <div class="scene-switch">
     <button class="sc-btn active" data-scene="ribosome">70S Ribosome (Phase 2)</button>
     <button class="sc-btn" data-scene="mito">Mitochondrion (Crista)</button>
-    <button class="sc-btn" data-scene="stitch">Self-Stitch (RT-Core)</button>
+    <button class="sc-btn" data-scene="wholecell">Whole-Cell (Phase 4)</button>
     <button class="sc-btn" data-scene="replisome">DNA Replisome</button>
+    <button class="sc-btn" data-scene="stitch">Self-Stitch (RT-Core)</button>
   </div>
   <div class="bookmarks" id="bookmark-bar"></div>
 </div>
@@ -356,6 +357,21 @@
   <span>F<sub>0</sub>F<sub>1</sub> <b id="mt-rpm" style="color:#2dd4bf;">+0.0</b></span>
   <span style="color:#64748b;">|</span>
   <span id="mt-stage" style="color:#93c5fd;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;flex:1;">Causal double-membrane coupling active</span>
+</div>
+
+<!-- Live Phase 4 Whole-Cell Bridge Telemetry Bar (22 Real PDBs: Glycolysis + ER-MAM + Mitochondrion + 70S + Kinesin-1) -->
+<div class="agtc-bar" id="wc-bar" style="gap:8px;display:none;">
+  <span id="wc-regime" style="background:rgba(45,212,191,0.22);color:#5eead4;border:1px solid rgba(45,212,191,0.45);padding:2px 8px;border-radius:6px;font-weight:700;">WHOLE-CELL WT</span>
+  <span>Glyc Pyr <b id="wc-pyr" style="color:#fbbf24;">0</b></span>
+  <span>ER Ca<sup>2+</sup> <b id="wc-erca" style="color:#c084fc;">20</b></span>
+  <span>SERCA <b id="wc-serca" style="color:#22d3ee;">0</b></span>
+  <span>Kinesin <b id="wc-kin" style="color:#fb923c;">0</b>×8nm</span>
+  <span style="color:#64748b;">|</span>
+  <span>PMF <b id="wc-pmf" style="color:#fbbf24;">190</b>mV</span>
+  <span>F<sub>0</sub>F<sub>1</sub> <b id="wc-rpm" style="color:#2dd4bf;">+0.0</b></span>
+  <span>70S <b id="wc-pep" style="color:#38bdf8;">0 aa</b></span>
+  <span style="color:#64748b;">|</span>
+  <span id="wc-stage" style="color:#93c5fd;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;flex:1;">Glucose -> HK2/PKM2 -> VDAC1/MPC -> PDH/ETC -> F0F1 -> 70S + SERCA + Kinesin-1!</span>
 </div>
 
 <!-- Self-Stitch Live Thermodynamic Funnel Bar (Stitch mode) -->
@@ -443,6 +459,21 @@
     </div>
     <div style="font-size:10.5px;color:#94a3b8;line-height:1.35;" id="mt-desc">Cytosol Pyruvate/ADP -> VDAC1 -> MPC/ANT -> PDH &amp; TCA -> CI/CII -> CIII -> CIV -> PMF -> F0F1 ATP!</div>
     <button class="chip" id="btn-mt-reset">Reset Organelle Pools</button>
+    <div class="divider"></div>
+  </div>
+
+  <div class="section" id="sec-wc-ctrl" style="display:none;">
+    <div class="sec-title"><span>Whole-Cell Bridge (22 PDBs)</span><span class="slider-val" id="val-wc-kin">0 steps</span></div>
+    <div class="pill-grid">
+      <button class="chip active" data-wc="wt" style="grid-column: span 2;">Whole-Cell WT Active</button>
+      <button class="chip" data-wc="2dg">+ 2-Deoxyglucose (HK2)</button>
+      <button class="chip" data-wc="ip3">+ IP3 Signaling (IP3R1)</button>
+      <button class="chip" data-wc="thapsigargin">+ Thapsigargin (SERCA)</button>
+      <button class="chip" data-wc="oligomycin">+ Oligomycin (F0)</button>
+      <button class="chip" data-wc="vdac_closed" style="grid-column: span 2;">VDAC1 Closed (Trap ATP/Pyr)</button>
+    </div>
+    <div style="font-size:10.5px;color:#94a3b8;line-height:1.35;" id="wc-desc">Glucose -> 2NZT HK2 -> 1T5A PKM2 -> Pyruvate -> VDAC1/MPC -> F0F1 -> ATP fuels 70S Ribosome, 1SU4 SERCA &amp; 3KIN Kinesin-1!</div>
+    <button class="chip" id="btn-wc-reset">Reset Whole-Cell Pools</button>
     <div class="divider"></div>
   </div>
 
@@ -698,7 +729,26 @@ vec3 paletteSubunit(int dom, int flags) {
   bool isPocket = (flags & 1) != 0;
   bool isReact = (flags & 2) != 0;
   vec3 base;
-  if (u_scene_kind == 3) {
+  if (u_scene_kind == 4) {
+    // Phase 4 Whole-Cell Cytosol + ER-MAM + Microtubule/Kinesin-1 palette (4 domains):
+    // 0=Glycolysis (2NZT HK2 tangerine-gold / 1T5A PKM2 emerald-lime)
+    // 1=ER-MAM (ER bilayer slate-indigo / 3JAV IP3R1 orchid-violet / 1SU4 SERCA1a turquoise)
+    // 2=1JFF Microtubule (alpha-tubulin sky-slate / beta-tubulin seafoam)
+    // 3=3KIN Kinesin-1 Motor Dimer (vivid coral-amber)
+    base = vec3(0.92, 0.62, 0.24);
+    if (dom == 0) {
+      base = isPocket ? vec3(0.95, 0.62, 0.24) : vec3(0.28, 0.84, 0.56);
+    } else if (dom == 1) {
+      base = vec3(0.28, 0.34, 0.48);
+      if (isPocket) base = vec3(0.76, 0.44, 0.94);      // 3JAV IP3R1 Tetramer
+      else if (isReact) base = vec3(0.18, 0.82, 0.86);  // 1SU4 SERCA1a Ca2+-ATPase
+    } else if (dom == 2) {
+      base = isPocket ? vec3(0.30, 0.72, 0.78) : vec3(0.42, 0.54, 0.72); // 1JFF alpha/beta-Tubulin
+    } else if (dom == 3) {
+      base = vec3(0.96, 0.46, 0.34);                    // 3KIN Kinesin-1 Motor Dimer!
+    }
+    return base;
+  } else if (u_scene_kind == 3) {
     // Full Double-Membrane Mitochondrion palette (9 domains):
     // 0=CI cobalt, 1=CII tangerine, 2=CIII violet, 3=CIV crimson, 4=F0F1 stator gold, 5=F0F1 rotor emerald,
     // 6=Matrix PDH/TCA jade-teal (PDH/CS/MDH tinted by flags), 7=IMM bilayer slate (MPC cyan / ANT amber), 8=OMM + VDAC1 porins
@@ -830,8 +880,8 @@ void main() {
     if (u_breathe > 0.001) {
       float r_core = length(local_p);
       float dom_phase = float(dom) * 1.37;
-      if (u_scene_kind == 3) {
-        // Gentle hydrated thermal membrane undulation on IMM/OMM bilayers (dom 7, 8) & subtle protein breathing
+      if (u_scene_kind == 3 || u_scene_kind == 4) {
+        // Gentle hydrated thermal membrane undulation on IMM/OMM/ER bilayers & subtle protein breathing
         bool isMem = (dom == 7 || dom == 8);
         float amp = isMem ? (u_breathe * 0.52) : (u_breathe * (0.22 + 0.0035 * r_core));
         vec3 phase = local_p * 0.032;
@@ -1599,7 +1649,7 @@ function createReplisomeSim(repMeta) {
 //   -> Matrix PDH (1NI4) -> TCA Metabolon (1CTS -> IDH/KGDH -> CII 1ZOY -> 1MLD) -> REAL NADH & Succinate/QH2
 //   -> CI (4HEA) + CII (1ZOY) -> 2D bilayer QH2 -> CIII (1NTZ) -> IMS Cyt c -> CIV (1OCC) + O2
 //   -> 140 conserved H+ protons -> live emergent dPsi, dpH & PMF -> spins 5ARA F0F1 c8-ring & gamma shaft -> ATP -> ANT -> VDAC1 -> Cytosol!
-function createMitoCristaSim(mitoMeta, riboBridge) {
+function createMitoCristaSim(mitoMeta, riboBridge, wcBridge) {
   const lm = mitoMeta.landmarks;
   const MAX_SPHERES = 3400;
   const buf = new Float32Array(MAX_SPHERES * 6);
@@ -1677,19 +1727,23 @@ function createMitoCristaSim(mitoMeta, riboBridge) {
       }
     }
 
-    // Build real continuous 48-nt bonded ssRNA polymer bridging POLRMT (4BOC Chain R exit) -> mounted 70S 30S mRNA 3' entry!
+    // Build real flexible 60-nt Worm-Like-Chain (WLC) ssRNA polymer (~1.35x natural slack!)
+    // bridging POLRMT (4BOC Chain R exit) -> mounted 70S 30S mRNA 3' entry (ZERO taut clothesline!)
     const rStart = lm.polrmt_rna_exit || [391, -263, 21];
     const rEnd = (riboBridge && riboBridge.mrna3World) ? riboBridge.mrna3World : [567, -256, -10];
-    const N_MRNA = 48;
+    const N_MRNA = 60;
     mitoMrnaBeads = Array.from({ length: N_MRNA }, (_, i) => {
       const u = i / (N_MRNA - 1);
+      // Natural hydrated 3D S-loop slack hanging gently below the ribosome/POLRMT cleft
+      const sag = Math.sin(u * Math.PI);
       return {
         pos: [
-          rStart[0] + (rEnd[0] - rStart[0]) * u,
-          rStart[1] + (rEnd[1] - rStart[1]) * u + Math.sin(u * Math.PI) * 14.0,
-          rStart[2] + (rEnd[2] - rStart[2]) * u + Math.sin(u * Math.PI * 2.0) * 6.0,
+          rStart[0] + (rEnd[0] - rStart[0]) * u + Math.sin(u * Math.PI * 2.0) * 10.0,
+          rStart[1] + (rEnd[1] - rStart[1]) * u - sag * 36.0 + Math.sin(u * Math.PI * 3.0) * 7.0,
+          rStart[2] + (rEnd[2] - rStart[2]) * u + sag * 26.0 * Math.cos(u * Math.PI * 1.5),
         ],
         vel: [0, 0, 0],
+        ou: [0, 0, 0],
       };
     });
 
@@ -1878,13 +1932,16 @@ function createMitoCristaSim(mitoMeta, riboBridge) {
       const ant = lm.ant_pore;
 
       // 2. PYRUVATE IMPORT CHAIN: Cytosol -> VDAC1-Left (OMM) -> IMS -> MPC (IMM H+/Pyr Symport!) -> Matrix -> PDH (1NI4) -> Acetyl-CoA
+      const wcActive = !!(wcBridge && wcBridge.active);
       for (const py of pyrs) {
         py.cd = Math.max(0, py.cd - h);
         if (py.stage === "cyto_pyr") {
           driftBox(py, -412, -240, 142, 196, -78, 78, h, 62.0, [vLeft[0], 144, vLeft[2]], 72.0);
-          if (py.cd <= 0 && cfg.vdacBlock < 0.5) {
+          const glycOk = !wcActive || (wcBridge.pyrCredits > 0);
+          if (py.cd <= 0 && cfg.vdacBlock < 0.5 && glycOk) {
             const dV = Math.hypot(py.pos[0] - vLeft[0], py.pos[1] - 144, py.pos[2] - vLeft[2]);
             if (dV < 38.0) {
+              if (wcActive) wcBridge.pyrCredits = Math.max(0, wcBridge.pyrCredits - 1);
               py.stage = "ims_pyr"; py.cd = 0.35;
               py.pos = [vLeft[0], 92, vLeft[2]];
               py.vel = [0, -34, 0];
@@ -2273,6 +2330,7 @@ function createMitoCristaSim(mitoMeta, riboBridge) {
             if (dV < 44.0) {
               nu.comp = "cytosol"; nu.pos = [vRight[0], 144, vRight[2]]; nu.vel = [0, 34, 0]; nu.cd = 0.45;
               cytoAtpExported++;
+              if (wcActive) wcBridge.cytoAtpCredits = Math.min(12, (wcBridge.cytoAtpCredits || 0) + 1);
               addSpark(vRight, 2, 0.50);
             }
           }
@@ -2299,7 +2357,7 @@ function createMitoCristaSim(mitoMeta, riboBridge) {
       // 11. CAUSAL Ca2+ UPTAKE VIA VDAC1-MID -> IMM MCU UNIPORTER DRIVEN PURELY BY DeltaPsi!
       const vMid = lm.vdac_mid || [26, 118, 0];
       const mcu = lm.mcu_pore || [128, 0, 56];
-      const caActiveCap = (cfg.caLoad > 0.5) ? cas.length : 3;
+      const caActiveCap = (cfg.caLoad > 0.5 || (wcActive && wcBridge.mamCaBurst > 0.5)) ? cas.length : 3;
       let caMatCount = 0;
       for (let i = 0; i < cas.length; i++) {
         const ca = cas[i];
@@ -2395,23 +2453,37 @@ function createMitoCristaSim(mitoMeta, riboBridge) {
         if (sparks[i].age >= sparks[i].maxAge) sparks.splice(i, 1);
       }
 
-      // 14. PHYSICAL INEXTENSIBLE PBD ssRNA POLYMER (POLRMT 4BOC Chain R -> Mounted 70S Ribosome 30S 3' mRNA Entry!)
+      // 14. ORGANIC 310 K WORM-LIKE-CHAIN (WLC) ssRNA POLYMER (POLRMT 4BOC Chain R -> Mounted 70S 30S 3' Entry!)
+      // Real persistence length (~15 A bending stiffness) + correlated Ornstein-Uhlenbeck thermal writhing + 1.35x slack!
       const rStart = lm.polrmt_rna_exit || [391, -263, 21];
       const rEnd = (riboBridge && riboBridge.mrna3World) ? riboBridge.mrna3World : [567, -256, -10];
       const nR = mitoMrnaBeads.length;
-      if (nR > 2) {
-        const bondL = Math.hypot(rEnd[0]-rStart[0], rEnd[1]-rStart[1], rEnd[2]-rStart[2]) / (nR - 1) * 1.05;
-        const dampR = Math.exp(-h * 5.0);
+      if (nR > 3) {
+        const endDist = Math.hypot(rEnd[0]-rStart[0], rEnd[1]-rStart[1], rEnd[2]-rStart[2]);
+        const bondL = Math.max(4.0, (endDist * 1.34) / (nR - 1));
+        const dampR = Math.exp(-h * 4.2);
+        const ouD = Math.exp(-h * 1.8);
+        const ouS = 24.0 * Math.sqrt(Math.max(0.0, 1.0 - ouD * ouD));
         for (let i = 1; i < nR - 1; i++) {
           const b = mitoMrnaBeads[i];
-          const u = i / (nR - 1);
-          const archY = rStart[1] + (rEnd[1] - rStart[1]) * u + Math.sin(u * Math.PI) * 14.0;
-          b.vel[0] = b.vel[0] * dampR + (Math.random() - 0.5) * 18.0 * h;
-          b.vel[1] = b.vel[1] * dampR + ((archY - b.pos[1]) * 3.5 + (Math.random() - 0.5) * 18.0) * h;
-          b.vel[2] = b.vel[2] * dampR + (Math.random() - 0.5) * 18.0 * h;
+          if (!b.ou) b.ou = [0, 0, 0];
+          // Correlated 310 K Brownian solvent kicks (smooth organic thermal undulation, ZERO mechanical vibration!)
+          b.ou[0] = b.ou[0] * ouD + (Math.random() - 0.5) * 2.0 * ouS;
+          b.ou[1] = b.ou[1] * ouD + (Math.random() - 0.5) * 2.0 * ouS;
+          b.ou[2] = b.ou[2] * ouD + (Math.random() - 0.5) * 2.0 * ouS;
+          // WLC discrete curvature bending force (persistence length l_p ~ 15 A)
+          const pm = mitoMrnaBeads[i - 1].pos, pp = mitoMrnaBeads[i + 1].pos;
+          const bx = (0.5 * (pm[0] + pp[0]) - b.pos[0]) * 12.0;
+          const by = (0.5 * (pm[1] + pp[1]) - b.pos[1]) * 12.0;
+          const bz = (0.5 * (pm[2] + pp[2]) - b.pos[2]) * 12.0;
+          // Gentle spatial clearance below the 30S subunit so the slack loop drapes naturally in open Matrix
+          const softY = (b.pos[1] > -246.0) ? (-246.0 - b.pos[1]) * 4.0 : 0.0;
+          b.vel[0] = b.vel[0] * dampR + (bx + b.ou[0]) * h;
+          b.vel[1] = b.vel[1] * dampR + (by + b.ou[1] + softY - 2.2) * h;
+          b.vel[2] = b.vel[2] * dampR + (bz + b.ou[2]) * h;
           b.pos[0] += b.vel[0] * h; b.pos[1] += b.vel[1] * h; b.pos[2] += b.vel[2] * h;
         }
-        // Inextensible PBD distance projection (exact continuous covalent sugar-phosphate backbone, zero gaps!)
+        // Inextensible PBD covalent phosphodiester bond projection + 2nd-neighbor bending persistence
         for (let it = 0; it < 6; it++) {
           mitoMrnaBeads[0].pos[0] = rStart[0]; mitoMrnaBeads[0].pos[1] = rStart[1]; mitoMrnaBeads[0].pos[2] = rStart[2];
           mitoMrnaBeads[nR - 1].pos[0] = rEnd[0]; mitoMrnaBeads[nR - 1].pos[1] = rEnd[1]; mitoMrnaBeads[nR - 1].pos[2] = rEnd[2];
@@ -2430,7 +2502,13 @@ function createMitoCristaSim(mitoMeta, riboBridge) {
           }
         }
       }
-      if (riboBridge) mitoMrnaShift = riboBridge.mrnaShift || 0;
+      // Smooth continuous fractional phase synced to the mounted 70S ribosome's continuous H-bond mRNA pull!
+      if (riboBridge) {
+        const tgtShift = riboBridge.mrnaPosCont || 0.0;
+        const prevInt = Math.floor(mitoMrnaShift);
+        mitoMrnaShift += (tgtShift - mitoMrnaShift) * (1.0 - Math.exp(-h * 6.0));
+        if (Math.floor(mitoMrnaShift) > prevInt) addSpark(rStart, 0, 0.35); // subtle NTP transcription glint at POLRMT!
+      }
     }
 
     const mitoPepBuilt = riboBridge ? (riboBridge.pepBuilt || 0) : 0;
@@ -2549,15 +2627,46 @@ function createMitoCristaSim(mitoMeta, riboBridge) {
         push([bx[0] + Math.cos(a) * rBx, bx[1], bx[2] + Math.sin(a) * rBx], 3.1, 1, 2);
       }
     }
-    // (h5) Continuous 48-nt PBD-bonded MT-CO1 ssRNA polymer (A/U/G/C bases!) threading POLRMT (4BOC) -> Mounted Phase 2 70S Ribosome 3' mRNA entry!
+    // (h5) Organic 60-nt WLC ssRNA polymer threading POLRMT (4BOC) -> Mounted 70S 3' mRNA entry!
+    // Continuous fractional gliding along the writhing backbone (ZERO mechanical ticker-tape snapping!)
     {
       const ntElMap = { A: 0, U: 1, G: 2, C: 3 };
-      for (let i = 0; i < mitoMrnaBeads.length; i++) {
-        const p = mitoMrnaBeads[i].pos;
-        const nt = MT_CO1_RNA[(i + mitoMrnaShift) % MT_CO1_RNA.length];
-        push(p, 2.15, 4, 0);
-        const bAng = (i + mitoMrnaShift) * 0.68;
-        push([p[0], p[1] + Math.cos(bAng) * 2.5, p[2] + Math.sin(bAng) * 2.5], 1.75, ntElMap[nt] ?? 0, 0);
+      const nR = mitoMrnaBeads.length;
+      const baseInt = Math.floor(mitoMrnaShift);
+      const frac = mitoMrnaShift - baseInt; // smooth [0..1) advection along the physical curve!
+      const lenSeq = MT_CO1_RNA.length;
+      let prevN = [0, 1, 0];
+      for (let i = 0; i < nR - 1; i++) {
+        const a = mitoMrnaBeads[i].pos, b = mitoMrnaBeads[i + 1].pos;
+        // Interpolate nucleotide position smoothly along segment [i -> i+1] by `frac`!
+        const p = [
+          a[0] + (b[0] - a[0]) * frac,
+          a[1] + (b[1] - a[1]) * frac,
+          a[2] + (b[2] - a[2]) * frac,
+        ];
+        // Continuous parallel-transport normal frame along the 3D writhing curve
+        const tx = b[0] - a[0], ty = b[1] - a[1], tz = b[2] - a[2];
+        const tl = Math.hypot(tx, ty, tz) + 1e-6;
+        const tDir = [tx / tl, ty / tl, tz / tl];
+        const dotN = prevN[0]*tDir[0] + prevN[1]*tDir[1] + prevN[2]*tDir[2];
+        let nx = prevN[0] - dotN * tDir[0], ny = prevN[1] - dotN * tDir[1], nz = prevN[2] - dotN * tDir[2];
+        const nl = Math.hypot(nx, ny, nz);
+        if (nl > 1e-4) prevN = [nx / nl, ny / nl, nz / nl];
+        const bn = [
+          tDir[1]*prevN[2] - tDir[2]*prevN[1],
+          tDir[2]*prevN[0] - tDir[0]*prevN[2],
+          tDir[0]*prevN[1] - tDir[1]*prevN[0],
+        ];
+        const seqId = ((i - baseInt) % lenSeq + lenSeq) % lenSeq;
+        const nt = MT_CO1_RNA[seqId];
+        const bAng = (i - mitoMrnaShift) * 0.62;
+        const ca = Math.cos(bAng), sa = Math.sin(bAng);
+        push(p, 1.95, 4, 0);
+        push([
+          p[0] + (prevN[0]*ca + bn[0]*sa) * 2.4,
+          p[1] + (prevN[1]*ca + bn[1]*sa) * 2.4,
+          p[2] + (prevN[2]*ca + bn[2]*sa) * 2.4,
+        ], 1.60, ntElMap[nt] ?? 0, 0);
       }
     }
     // (i) Reaction sparks
@@ -2619,6 +2728,298 @@ function createMitoCristaSim(mitoMeta, riboBridge) {
   return { step, reset, setPreset, maxSpheres: MAX_SPHERES };
 }
 
+/* ===================== Phase 4: 100% Causal Whole-Cell Bridge Simulator ===================== */
+// Connects Cytosolic Glycolysis (2NZT HK2 -> 1T5A PKM2 -> Pyruvate), ER-MAM Ca2+ Microdomain
+// (3JAV IP3R1 release <-> VDAC1/MCU <-> 1SU4 SERCA1a ATPase refill), and Cytosolic Kinesin-1 (3KIN)
+// walking +80 A (8 nm) hand-over-hand along 1JFF alpha/beta-Tubulin STRICTLY on real VDAC1-exported ATP!
+function createWholeCellSim(wcMeta, wcBridge, mitoSim) {
+  const lm = wcMeta.landmarks;
+  const MAX_SPHERES = 520;
+  const buf = new Float32Array(MAX_SPHERES * 6);
+
+  const PRESETS = {
+    wt:           { badge: "WHOLE-CELL WT",        hk2Block: 0, ip3Open: 0.25, sercaBlock: 0, mitoPreset: "normal",      desc: "Glucose -> 2NZT HK2 -> 1T5A PKM2 -> Pyruvate -> VDAC1/MPC -> F0F1 -> ATP fuels 70S Ribosome, 1SU4 SERCA & 3KIN Kinesin-1!" },
+    "2dg":        { badge: "2-DG (HK2 BLOCK)",     hk2Block: 1, ip3Open: 0.15, sercaBlock: 0, mitoPreset: "normal",      desc: "2-Deoxyglucose locks 2NZT HK2 -> Glycolysis Pyruvate starves -> PDH/TCA/ETC/PMF drop -> 70S Ribo, SERCA & Kinesin-1 ALL stall!" },
+    ip3:          { badge: "IP3 SIGNALING BURST",  hk2Block: 0, ip3Open: 1.00, sercaBlock: 0, mitoPreset: "normal",      desc: "IP3 snaps 3JAV IP3R1 wide open -> ER Ca2+ fires across the MAM microdomain straight into VDAC1-Mid -> 6C5W MCU!" },
+    thapsigargin: { badge: "THAPSIGARGIN (SERCA)", hk2Block: 0, ip3Open: 0.85, sercaBlock: 1, mitoPreset: "ca_overload", desc: "Thapsigargin locks 1SU4 SERCA1a -> ER Ca2+ cannot refill -> floods Cytosol & MCU toward mPTP collapse!" },
+    oligomycin:   { badge: "OLIGOMYCIN (F0 LOCK)", hk2Block: 0, ip3Open: 0.20, sercaBlock: 0, mitoPreset: "oligomycin",  desc: "Oligomycin locks 5ARA F0F1 -> Matrix & Cytosolic ATP collapse -> 70S Ribosome, 1SU4 SERCA & 3KIN Kinesin-1 ALL freeze!" },
+    vdac_closed:  { badge: "VDAC1 CLOSED (OMM)",   hk2Block: 0, ip3Open: 0.20, sercaBlock: 0, mitoPreset: "vdac_closed", desc: "OMM VDAC1 sealed -> ATP trapped inside IMS & Pyruvate locked outside -> Kinesin-1 & SERCA freeze mid-cycle!" },
+  };
+
+  let presetKey = "wt";
+  let cfg = PRESETS.wt;
+  let glcs = [];     // 14 conserved Glycolysis molecules: "glucose" -> "g6p_pep" -> "pyr"
+  let erCas = [];    // 20 conserved ER/MAM Ca2+ ions: "er" | "mam_cyto"
+  let cytoAtps = []; // 12 conserved Cytosolic ATP/ADP shuttles between VDAC1-Right, 1SU4 SERCA, & 3KIN Kinesin-1
+  let sparks = [];
+
+  let glycPyrBuilt = 0;
+  let sercaPumped = 0;
+  let ip3Released = 0;
+  let kinesinSteps = 0;
+  let kinesinX = lm.mt_start_x || 285.0;
+  let kinesinTargetX = lm.mt_start_x || 285.0;
+  let kinesinStridePhase = 0.0; // 0..1 rocking stride animation during an 80 A (8 nm) step!
+  let simT = 0.0;
+
+  function addSpark(pos, el, maxAge = 0.55) {
+    sparks.push({ pos: [pos[0], pos[1], pos[2]], el, age: 0, maxAge });
+    if (sparks.length > 36) sparks.shift();
+  }
+
+  function drift(p, x0, x1, y0, y1, z0, z1, h, speed, tgt, pull) {
+    const damp = Math.exp(-h * 3.8);
+    const kick = Math.sqrt(Math.max(h, 1e-4)) * speed;
+    p.vel[0] = p.vel[0] * damp + (Math.random() - 0.5) * kick;
+    p.vel[1] = p.vel[1] * damp + (Math.random() - 0.5) * kick;
+    p.vel[2] = p.vel[2] * damp + (Math.random() - 0.5) * kick;
+    if (tgt && pull > 0) {
+      const dx = tgt[0] - p.pos[0], dy = tgt[1] - p.pos[1], dz = tgt[2] - p.pos[2];
+      const d = Math.hypot(dx, dy, dz) + 1e-5;
+      const f = Math.min(pull, d * 2.2);
+      p.vel[0] += (dx / d) * f * h * 3.2;
+      p.vel[1] += (dy / d) * f * h * 3.2;
+      p.vel[2] += (dz / d) * f * h * 3.2;
+    }
+    p.pos[0] += p.vel[0] * h; p.pos[1] += p.vel[1] * h; p.pos[2] += p.vel[2] * h;
+    if (p.pos[0] < x0) { p.pos[0] = x0; p.vel[0] = Math.abs(p.vel[0]) * 0.5; }
+    if (p.pos[0] > x1) { p.pos[0] = x1; p.vel[0] = -Math.abs(p.vel[0]) * 0.5; }
+    if (p.pos[1] < y0) { p.pos[1] = y0; p.vel[1] = Math.abs(p.vel[1]) * 0.5; }
+    if (p.pos[1] > y1) { p.pos[1] = y1; p.vel[1] = -Math.abs(p.vel[1]) * 0.5; }
+    if (p.pos[2] < z0) { p.pos[2] = z0; p.vel[2] = Math.abs(p.vel[2]) * 0.5; }
+    if (p.pos[2] > z1) { p.pos[2] = z1; p.vel[2] = -Math.abs(p.vel[2]) * 0.5; }
+  }
+
+  function reset(newPreset = null, syncMito = true) {
+    if (newPreset && PRESETS[newPreset]) { presetKey = newPreset; cfg = PRESETS[newPreset]; }
+    glycPyrBuilt = 0; sercaPumped = 0; ip3Released = 0; kinesinSteps = 0;
+    kinesinX = lm.mt_start_x || 285.0;
+    kinesinTargetX = kinesinX;
+    kinesinStridePhase = 0.0;
+    sparks = [];
+
+    wcBridge.pyrCredits = cfg.hk2Block ? 0 : 4;
+    wcBridge.cytoAtpCredits = (cfg.mitoPreset === "oligomycin" || cfg.mitoPreset === "vdac_closed") ? 0 : 2;
+    wcBridge.mamCaBurst = (cfg.ip3Open > 0.7 || cfg.sercaBlock > 0.5) ? 1.0 : 0.0;
+
+    if (syncMito && mitoSim) mitoSim.setPreset(cfg.mitoPreset);
+
+    glcs = Array.from({ length: 14 }, (_, i) => ({
+      stage: cfg.hk2Block ? "glucose" : (i < 8 ? "glucose" : (i < 12 ? "g6p_pep" : "pyr")),
+      pos: [-290 + Math.random() * 190, 175 + Math.random() * 125, (Math.random() - 0.5) * 75],
+      vel: [0, 0, 0], cd: 0,
+    }));
+    erCas = Array.from({ length: 20 }, (_, i) => ({
+      comp: i < 16 ? "er" : "mam_cyto",
+      pos: i < 16
+        ? [-60 + Math.random() * 290, 382 + Math.random() * 44, (Math.random() - 0.5) * 85]
+        : [10 + Math.random() * 185, 165 + Math.random() * 120, (Math.random() - 0.5) * 70],
+      vel: [0, 0, 0], cd: 0,
+    }));
+    cytoAtps = Array.from({ length: 12 }, (_, i) => ({
+      isATP: i < 4 && cfg.mitoPreset === "normal",
+      targetKind: i % 3 === 0 ? "serca" : "kinesin",
+      pos: [220 + Math.random() * 220, 152 + Math.random() * 115, (Math.random() - 0.5) * 65],
+      vel: [0, 0, 0], cd: 0,
+    }));
+    const dEl = document.getElementById("wc-desc");
+    if (dEl) dEl.textContent = cfg.desc;
+  }
+
+  function setPreset(k) {
+    if (!PRESETS[k]) return;
+    reset(k, true);
+  }
+
+  function step(dt, speed, active) {
+    const totalH = active ? Math.min(0.05, dt) * Math.max(0.2, speed) : 0.0;
+    const nSub = totalH > 0 ? Math.max(1, Math.ceil(totalH / 0.02)) : 0;
+    const h = nSub > 0 ? totalH / nSub : 0.0;
+    const hk2 = lm.hk2_site || [-232, 222, 0];
+    const pkm = lm.pkm2_site || [-116, 224, 0];
+    const ip3P = lm.ip3r_pore || [26, 358, 0];
+    const ip3C = lm.ip3r_cyto || [26, 245, 0];
+    const serC = lm.serca_cyto || [192, 272, 0];
+    const vLeft = [-165, 144, 0];
+    const vRight = [355, 148, 0];
+    const mtStart = lm.mt_start_x || 285.0;
+    const mtEnd = lm.mt_end_x || 525.0;
+    const mtY = lm.mt_y || 248.0;
+
+    for (let s = 0; s < nSub; s++) {
+      simT += h;
+
+      // 1. CYTOSOLIC GLYCOLYSIS: Glucose -> 2NZT HK2 -> G6P/PEP -> 1T5A PKM2 -> Pyruvate -> VDAC1-Left!
+      for (const g of glcs) {
+        g.cd = Math.max(0, g.cd - h);
+        if (g.stage === "glucose") {
+          drift(g, -330, -170, 185, 315, -70, 70, h, 56.0, hk2, 68.0);
+          if (g.cd <= 0 && cfg.hk2Block < 0.5) {
+            if (Math.hypot(g.pos[0] - hk2[0], g.pos[1] - hk2[1], g.pos[2] - hk2[2]) < 46.0) {
+              g.stage = "g6p_pep"; g.cd = 0.45; g.vel = [40, 0, 0];
+              addSpark(hk2, 2, 0.45);
+            }
+          }
+        } else if (g.stage === "g6p_pep") {
+          drift(g, -260, -65, 175, 290, -70, 70, h, 56.0, pkm, 76.0);
+          if (g.cd <= 0) {
+            if (Math.hypot(g.pos[0] - pkm[0], g.pos[1] - pkm[1], g.pos[2] - pkm[2]) < 46.0) {
+              g.stage = "pyr"; g.cd = 0.40; g.vel = [-18, -36, 0];
+              glycPyrBuilt++;
+              addSpark(pkm, 0, 0.50);
+            }
+          }
+        } else {
+          drift(g, -265, -75, 144, 240, -70, 70, h, 56.0, vLeft, 78.0);
+          if (g.cd <= 0 && Math.hypot(g.pos[0] - vLeft[0], g.pos[1] - vLeft[1], g.pos[2] - vLeft[2]) < 48.0) {
+            // Hand freshly synthesized Glycolysis Pyruvate credit straight to Mitochondrion VDAC1-Left!
+            wcBridge.pyrCredits = Math.min(10, (wcBridge.pyrCredits || 0) + 1);
+            g.stage = "glucose"; g.cd = 0.40;
+            g.pos = [-310 + Math.random() * 60, 275 + Math.random() * 35, (Math.random() - 0.5) * 50];
+          }
+        }
+      }
+
+      // 2. ER-MAM Ca2+ MICRODOMAIN: 3JAV IP3R1 Release -> VDAC1-Mid/MCU <-> 1SU4 SERCA1a ATPase Refill!
+      let erCount = 0;
+      for (const ca of erCas) {
+        ca.cd = Math.max(0, ca.cd - h);
+        if (ca.comp === "er") {
+          erCount++;
+          drift(ca, -95, 250, 382, 435, -80, 80, h, 54.0, [ip3P[0], 392, ip3P[2]], cfg.ip3Open * 78.0);
+          if (ca.cd <= 0 && Math.random() < h * (0.4 + 3.2 * cfg.ip3Open)) {
+            if (Math.hypot(ca.pos[0] - ip3P[0], ca.pos[1] - 392, ca.pos[2] - ip3P[2]) < 56.0) {
+              ca.comp = "mam_cyto"; ca.cd = 0.45;
+              ca.pos = [ip3C[0] + (Math.random() - 0.5) * 18, ip3C[1] - 18, ip3C[2]];
+              ca.vel = [(Math.random() - 0.5) * 20, -44, 0];
+              ip3Released++;
+              addSpark(ip3C, 5, 0.50);
+            }
+          }
+        } else {
+          const tgt = cfg.sercaBlock < 0.5 ? serC : [26, 152, 0];
+          drift(ca, -40, 240, 146, 305, -75, 75, h, 56.0, tgt, 58.0);
+        }
+      }
+      wcBridge.mamCaBurst = (cfg.ip3Open > 0.7 || (cfg.sercaBlock > 0.5 && erCount < 12)) ? 1.0 : 0.0;
+
+      // 3. CYTOSOLIC ATP DELIVERY (FROM VDAC1-RIGHT) -> POWERS BOTH 1SU4 SERCA1a & 3KIN KINESIN-1!
+      for (const nu of cytoAtps) {
+        nu.cd = Math.max(0, nu.cd - h);
+        if (!nu.isATP) {
+          // Spent Cytosolic ADP returns to VDAC1-Right to swap for fresh F0F1-synthesized ATP!
+          drift(nu, 165, 530, 146, 305, -70, 70, h, 60.0, vRight, 84.0);
+          if (nu.cd <= 0 && wcBridge.cytoAtpCredits > 0) {
+            if (Math.hypot(nu.pos[0] - vRight[0], nu.pos[1] - vRight[1], nu.pos[2] - vRight[2]) < 58.0) {
+              wcBridge.cytoAtpCredits--;
+              nu.isATP = true; nu.cd = 0.35;
+              nu.vel = [0, 42, 0];
+              addSpark(vRight, 2, 0.40);
+            }
+          }
+        } else if (nu.targetKind === "serca") {
+          drift(nu, 145, 420, 146, 305, -70, 70, h, 60.0, serC, 86.0);
+          if (nu.cd <= 0 && cfg.sercaBlock < 0.5) {
+            if (Math.hypot(nu.pos[0] - serC[0], nu.pos[1] - serC[1], nu.pos[2] - serC[2]) < 52.0) {
+              const cCa = erCas.find(c => c.comp === "mam_cyto" && c.cd <= 0);
+              if (cCa) {
+                // REAL SERCA1a CAUSAL PUMPING: 1 Cytosolic ATP hydrolyzed -> pumps Cytosolic Ca2+ UP into ER lumen!
+                nu.isATP = false; nu.cd = 0.45;
+                cCa.comp = "er"; cCa.cd = 0.55;
+                cCa.pos = [serC[0], 394, serC[2]]; cCa.vel = [-18, 28, 0];
+                sercaPumped++;
+                addSpark(serC, 3, 0.55);
+              }
+            }
+          }
+        } else {
+          // Target = live walking 3KIN Kinesin-1 motor heads on 1JFF Microtubule!
+          const kinPos = [kinesinX, mtY + 38, 0];
+          drift(nu, 235, 560, 146, 320, -70, 70, h, 60.0, kinPos, 88.0);
+          if (nu.cd <= 0 && Math.abs(kinesinTargetX - kinesinX) < 6.0) {
+            if (Math.hypot(nu.pos[0] - kinPos[0], nu.pos[1] - kinPos[1], nu.pos[2] - kinPos[2]) < 54.0) {
+              // REAL KINESIN-1 MECHANIC STEP: 1 Cytosolic ATP from F0F1->ANT->VDAC1 -> +80 A (8 nm) stride!
+              nu.isATP = false; nu.cd = 0.45;
+              nu.vel = [-24, -36, 0];
+              kinesinSteps++;
+              kinesinTargetX += 80.0;
+              if (kinesinTargetX > mtEnd + 10.0) {
+                kinesinX = mtStart;
+                kinesinTargetX = mtStart + 80.0;
+              }
+              kinesinStridePhase = 1.0;
+              addSpark(kinPos, 6, 0.55);
+            }
+          }
+        }
+      }
+
+      // Smooth physical Kinesin-1 hand-over-hand translation & +18 deg rocking stride!
+      kinesinX += (kinesinTargetX - kinesinX) * (1.0 - Math.exp(-h * 6.5));
+      kinesinStridePhase *= Math.exp(-h * 4.5);
+
+      for (let i = sparks.length - 1; i >= 0; i--) {
+        sparks[i].age += h;
+        if (sparks[i].age >= sparks[i].maxAge) sparks.splice(i, 1);
+      }
+    }
+
+    // Pack all live Whole-Cell dynamic molecules into GPU sphere buffer
+    let k = 0;
+    const push = (p, rad, el, fl) => {
+      if (k >= MAX_SPHERES) return;
+      const o = k * 6;
+      buf[o+0] = p[0]; buf[o+1] = p[1]; buf[o+2] = p[2]; buf[o+3] = rad;
+      buf[o+4] = 0.0;
+      buf[o+5] = ((fl & 7) << 3) | ((el & 15) << 6);
+      k++;
+    };
+    // Glycolysis substrates: Glucose = bright emerald hexose ring (3 spheres), G6P/PEP = amber, Pyruvate = cyan!
+    for (const g of glcs) {
+      const el = g.stage === "glucose" ? 0 : (g.stage === "g6p_pep" ? 2 : 3);
+      push(g.pos, 3.0, el, g.stage === "pyr" ? 1 : 0);
+      push([g.pos[0] + 2.8, g.pos[1] + 1.4, g.pos[2]], 2.1, g.stage === "g6p_pep" ? 6 : el, 0);
+      if (g.stage === "glucose") push([g.pos[0] - 2.6, g.pos[1] + 1.4, g.pos[2]], 2.1, 0, 0);
+    }
+    // ER-MAM Ca2+ ions (violet-orchid divalent glow!)
+    for (const ca of erCas) {
+      push(ca.pos, 2.55, 5, ca.comp === "mam_cyto" ? 1 : 0);
+    }
+    // Cytosolic ATP (blazing gold-orange triphosphate) & ADP (cool slate) shuttling VDAC1 <-> SERCA & Kinesin-1!
+    for (const nu of cytoAtps) {
+      push(nu.pos, nu.isATP ? 2.95 : 2.25, nu.isATP ? 2 : 4, nu.isATP ? 1 : 0);
+      push([nu.pos[0] + 2.7, nu.pos[1] + 1.2, nu.pos[2]], nu.isATP ? 2.15 : 1.65, nu.isATP ? 6 : 5, nu.isATP ? 1 : 0);
+    }
+    for (const sp of sparks) {
+      const f = Math.max(0, 1.0 - sp.age / sp.maxAge);
+      push(sp.pos, 4.2 * f + 0.9, sp.el, 1);
+    }
+
+    const erCaCount = erCas.filter(c => c.comp === "er").length;
+    const stageNote = presetKey === "2dg"
+      ? `2-DG locks 2NZT HK2 -> Glycolysis Pyr starved (${wcBridge.pyrCredits} left) -> Mitochondrion, 70S Ribo, SERCA & Kinesin starving!`
+      : (presetKey === "ip3"
+        ? `IP3 opens 3JAV IP3R1 -> ER Ca2+ (${erCaCount}/20) firing across MAM -> VDAC1-Mid -> 6C5W MCU!`
+        : (presetKey === "thapsigargin"
+          ? `Thapsigargin locks 1SU4 SERCA1a -> ER draining (${erCaCount}/20) -> Ca2+ flooding Cytosol & MCU!`
+          : (presetKey === "oligomycin"
+            ? `Oligomycin locks F0F1 -> Cytosolic ATP drained (${wcBridge.cytoAtpCredits}) -> 70S Ribo, SERCA & Kinesin-1 frozen!`
+            : (presetKey === "vdac_closed"
+              ? `OMM VDAC1 sealed -> ATP trapped in IMS -> Kinesin-1 (${kinesinSteps}×8nm) & SERCA (${sercaPumped}) starved!`
+              : `Glucose -> HK2/PKM2 (${glycPyrBuilt} Pyr) -> VDAC1/MPC -> F0F1 -> 70S Ribo + SERCA (${sercaPumped}) + Kinesin-1 (${kinesinSteps}×8nm)!`))));
+
+    return {
+      count: k, buf, presetKey, badge: cfg.badge,
+      glycPyrBuilt, erCaCount, sercaPumped, ip3Released,
+      kinesinSteps, kinesinX, kinesinStridePhase,
+      stageNote,
+    };
+  }
+
+  reset("wt", false);
+  return { step, reset, setPreset, maxSpheres: MAX_SPHERES };
+}
+
 /* ===================== Main WebGL2 Boot ===================== */
 async function boot() {
   const canvas = document.getElementById("glcanvas");
@@ -2628,12 +3029,14 @@ async function boot() {
     return;
   }
 
-  // Fetch all 4 scenes in parallel (70S Ribosome + Mitochondrial Crista + Self-Stitch + DNA Replisome)
-  const [riboMetaR, riboBinR, mitoMetaR, mitoBinR, repMetaR, repBinR, st6MetaR, st6BinR, st1MetaR, st1BinR] = await Promise.all([
+  // Fetch all 5 scenes in parallel (70S Ribosome + Mitochondrial Crista + Phase 4 Whole-Cell + DNA Replisome + Self-Stitch)
+  const [riboMetaR, riboBinR, mitoMetaR, mitoBinR, wcMetaR, wcBinR, repMetaR, repBinR, st6MetaR, st6BinR, st1MetaR, st1BinR] = await Promise.all([
     fetch("/api/meta"),
     fetch("/api/atoms_shell.bin"),
     fetch("/api/mito/meta"),
     fetch("/api/mito/atoms.bin"),
+    fetch("/api/wholecell/meta"),
+    fetch("/api/wholecell/atoms.bin"),
     fetch("/api/replisome/meta"),
     fetch("/api/replisome/atoms.bin"),
     fetch("/api/stitch/meta/6N7V"),
@@ -2645,6 +3048,8 @@ async function boot() {
   const riboShellData = new Float32Array(await riboBinR.arrayBuffer());
   const mitoMeta = await mitoMetaR.json();
   const mitoAtomData = new Float32Array(await mitoBinR.arrayBuffer());
+  const wcMeta = await wcMetaR.json();
+  const wcAtomData = new Float32Array(await wcBinR.arrayBuffer());
   const repMeta = await repMetaR.json();
   const repAtomData = new Float32Array(await repBinR.arrayBuffer());
   const stitchAssets = {
@@ -2819,9 +3224,22 @@ async function boot() {
   };
   window.__msMitoRiboBridge = mitoRiboBridge;
 
-  const mitoSim = createMitoCristaSim(mitoMeta, mitoRiboBridge);
+  const wholeCellBridge = {
+    active: false,
+    pyrCredits: 4,
+    cytoAtpCredits: 2,
+    mamCaBurst: 0.0,
+  };
+  window.__msWCBridge = wholeCellBridge;
+
+  const mitoSim = createMitoCristaSim(mitoMeta, mitoRiboBridge, wholeCellBridge);
   const mitoDynMesh = makeAtomVAO(new Float32Array(mitoSim.maxSpheres * 6), true);
   window.__msMito = mitoSim;
+
+  const wcMesh = makeAtomVAO(wcAtomData);
+  const wcSim = createWholeCellSim(wcMeta, wholeCellBridge, mitoSim);
+  const wcDynMesh = makeAtomVAO(new Float32Array(wcSim.maxSpheres * 6), true);
+  window.__msWC = wcSim;
 
   // Unified dynamic buffer for ALL persistent physics-driven molecular actors + E-field & Brownian vector clouds
   const MAX_CAUSAL_SPHERES = 9600;
@@ -2924,6 +3342,13 @@ async function boot() {
   };
 
   const SCENE_BOOKMARKS = {
+    wholecell: [
+      { id: "wc_all", label: "Whole-Cell (22 PDBs)", fn: () => { cam.tTarget = [165, 85, 0]; cam.tDist = 1820; cam.tYaw = 0.04; cam.tPitch = 0.08; setCut(false, 0); } },
+      { id: "wc_glyc", label: "Glycolysis (HK2/PKM2)", fn: () => { cam.tTarget = [-172, 185, 0]; cam.tDist = 470; cam.tYaw = 0.10; cam.tPitch = 0.08; setCut(false, 0); } },
+      { id: "wc_mam", label: "ER-MAM (IP3R1/SERCA)", fn: () => { cam.tTarget = [95, 275, 0]; cam.tDist = 560; cam.tYaw = 0.08; cam.tPitch = 0.08; setCut(false, 0); } },
+      { id: "wc_kin", label: "Kinesin-1 & Tubulin", fn: () => { cam.tTarget = [385, 225, 0]; cam.tDist = 490; cam.tYaw = -0.14; cam.tPitch = 0.10; setCut(false, 0); } },
+      { id: "wc_ribo", label: "Mito & 70S Ribosome", fn: () => { cam.tTarget = [495, -148, 8]; cam.tDist = 445; cam.tYaw = -0.22; cam.tPitch = 0.08; setCut(false, 0); } },
+    ],
     mito: [
       { id: "crista", label: "Organelle Overview", fn: () => { cam.tTarget = [245, -66, 0]; cam.tDist = 1420; cam.tYaw = 0.04; cam.tPitch = 0.12; setCut(false, 0); } },
       { id: "tca", label: "TCA & MPC Fuel", fn: () => { cam.tTarget = [-190, -86, 12]; cam.tDist = 520; cam.tYaw = 0.12; cam.tPitch = 0.06; setCut(false, 0); } },
@@ -3007,6 +3432,14 @@ async function boot() {
       { id: 4, label: "1T7P 3'→5' Exo Site", color: "#ad6be0" },
       { id: 5, label: "1NUI Primase + 1JE5 SSB", color: "#ebb842" },
     ],
+    wholecell: [
+      { id: 0, label: "Glycolysis (HK2/PKM2)", color: "#f29e3d" },
+      { id: 1, label: "ER-MAM (IP3R1/SERCA)", color: "#c270f0" },
+      { id: 2, label: "Microtubule (1JFF)", color: "#4db8c7" },
+      { id: 3, label: "Kinesin-1 Motor (3KIN)", color: "#f57557" },
+      { id: 4, label: "Mitochondrion (15 PDBs)", color: "#2e94d6" },
+      { id: 5, label: "Mounted 70S Ribo (28.4k)", color: "#388697" },
+    ],
     mito: [
       { id: 0, label: "Complex I (4HEA)", color: "#2e94d6" },
       { id: 1, label: "Complex II (1ZOY)", color: "#f08f38" },
@@ -3071,12 +3504,15 @@ async function boot() {
     state.scene = sceneName;
     // In ribosome mode, hide static frozen 7K00 domain 3 by default so our live causal tRNAs & mRNA replace it cleanly!
     state.domainMask = (sceneName === "mito") ? 0xFFF : ((sceneName === "ribosome") ? 0x07 : 0x3F);
-    if (sceneName === "mito" && mitoRiboBridge.onReset) {
+    wholeCellBridge.active = (sceneName === "wholecell");
+    if ((sceneName === "mito" || sceneName === "wholecell") && mitoRiboBridge.onReset) {
       mitoRiboBridge.atpCredits = 2;
       mitoRiboBridge.pepBuilt = 0;
       mitoRiboBridge.tmInserted = 0;
       mitoRiboBridge.mrnaShift = 0;
+      mitoRiboBridge.mrnaPosCont = 0;
       mitoRiboBridge.onReset();
+      if (sceneName === "wholecell") wcSim.reset(null, true);
     }
     state.pocketOnly = false;
     document.getElementById("sw-pocket").classList.remove("on");
@@ -3085,21 +3521,28 @@ async function boot() {
     const isSt = sceneName === "stitch";
     const isRep = sceneName === "replisome";
     const isMito = sceneName === "mito";
-    const isRibo = !isSt && !isRep && !isMito;
+    const isWC = sceneName === "wholecell";
+    const isRibo = !isSt && !isRep && !isMito && !isWC;
     document.getElementById("ribo-bar").style.display = isRibo ? "flex" : "none";
     document.getElementById("mito-bar").style.display = isMito ? "flex" : "none";
+    document.getElementById("wc-bar").style.display = isWC ? "flex" : "none";
     document.getElementById("stitch-bar").style.display = isSt ? "flex" : "none";
     document.getElementById("agtc-bar").style.display = isRep ? "flex" : "none";
     document.getElementById("sec-stitch-ctrl").style.display = isSt ? "flex" : "none";
     document.getElementById("sec-mito-ctrl").style.display = isMito ? "flex" : "none";
+    document.getElementById("sec-wc-ctrl").style.display = isWC ? "flex" : "none";
     document.getElementById("sec-rep-ctrl").style.display = isRep ? "flex" : "none";
     document.getElementById("sec-ribo-geom").style.display = isRibo ? "flex" : "none";
     document.getElementById("row-speed").style.display = "flex";
-    document.getElementById("lbl-motion").textContent = isMito ? "Live OXPHOS Coupling" : (isSt ? "310 K Thermal Breathing" : (isRep ? "Replisome Harmony" : "Live Rodnina Ratchet"));
-    document.getElementById("lbl-ligands").textContent = isMito ? "Mobile Carriers (Q, Cyt c, H+)" : (isRep ? "Free AGTC & B-DNA" : "Ambient Cytoplasm Factors");
+    document.getElementById("lbl-motion").textContent = isWC ? "Live Whole-Cell Cascade" : (isMito ? "Live OXPHOS Coupling" : (isSt ? "310 K Thermal Breathing" : (isRep ? "Replisome Harmony" : "Live Rodnina Ratchet")));
+    document.getElementById("lbl-ligands").textContent = isWC ? "Glucose, Ca2+, ATP & Carriers" : (isMito ? "Mobile Carriers (Q, Cyt c, H+)" : (isRep ? "Free AGTC & B-DNA" : "Ambient Cytoplasm Factors"));
     document.getElementById("lbl-ligands").parentElement.style.display = isSt ? "none" : "flex";
 
-    if (isMito) {
+    if (isWC) {
+      const totSrc = mitoMeta.provenance.full_atom_count + wcMeta.provenance.full_atom_count + riboMeta.provenance.full_atom_count;
+      document.getElementById("prov-sub").textContent =
+        `22 Real PDBs · ${totSrc.toLocaleString()} source atoms · Glycolysis + ER-MAM + Mitochondrion + 70S + Kinesin-1`;
+    } else if (isMito) {
       document.getElementById("prov-sub").textContent =
         `PDB ${mitoMeta.provenance.source_id} · ${mitoMeta.provenance.full_atom_count.toLocaleString()} source atoms · Real Crista OXPHOS`;
     } else if (isSt) {
@@ -3188,6 +3631,14 @@ async function boot() {
       document.querySelectorAll("[data-mito]").forEach(b => b.classList.toggle("active", b.dataset.mito === k));
     }));
   document.getElementById("btn-mt-reset").addEventListener("click", () => mitoSim.reset());
+
+  document.querySelectorAll("[data-wc]").forEach(btn =>
+    btn.addEventListener("click", () => {
+      const k = btn.dataset.wc;
+      wcSim.setPreset(k);
+      document.querySelectorAll("[data-wc]").forEach(b => b.classList.toggle("active", b.dataset.wc === k));
+    }));
+  document.getElementById("btn-wc-reset").addEventListener("click", () => wcSim.reset(null, true));
 
   document.querySelectorAll("[data-rep]").forEach(btn =>
     btn.addEventListener("click", () => {
@@ -3913,7 +4364,7 @@ async function boot() {
           const rr = rodriguesRot(lp, ax, rAng);
           return [px + rr[0], py + rr[1], pz + rr[2]];
         });
-        const startCharged = (state.scene !== "mito") || (i <= 2);
+        const startCharged = (state.scene !== "mito" && state.scene !== "wholecell") || (i <= 2);
         world.trnas.push({
           id: i, mode: "free",
           pos: [px, py, pz], vel: [0, 0, 0],
@@ -4954,7 +5405,8 @@ async function boot() {
           } else if (t.rmsd < 7.0 && dCca < 7.5) {
             t.mode = "a_site";
             world.ratchetTarget = 0.30; world.headTarget = 0.12;
-            const mitoCap = (state.scene === "mito" && mitoRiboBridge.capBlock);
+            const isMitoLike = (state.scene === "mito" || state.scene === "wholecell");
+            const mitoCap = (isMitoLike && mitoRiboBridge.capBlock);
             if (item.outcome === "stall_chloram" || mitoCap) {
               world.phase = "STALL_CHLORAM";
               world.stageNote = "CHLORAMPHENICOL BLOCKS 23S PTC · Peptide bond stalled";
@@ -4965,13 +5417,13 @@ async function boot() {
             }
           }
         } else if (world.phase === "STALL_CHLORAM") {
-          // If Chloramphenicol is washed out in Mitochondrion scene, resume peptide transfer cleanly!
-          if (state.scene === "mito" && !mitoRiboBridge.capBlock) {
+          // If Chloramphenicol is washed out in Mitochondrion/Whole-Cell scene, resume peptide transfer cleanly!
+          if ((state.scene === "mito" || state.scene === "wholecell") && !mitoRiboBridge.capBlock) {
             world.phase = "PTC_BOND";
             world.dwellTimer = 0.12;
           }
         } else if (world.phase === "PTC_BOND" && world.dwellTimer <= 0.0) {
-          if (state.scene === "mito" && mitoRiboBridge.capBlock) {
+          if ((state.scene === "mito" || state.scene === "wholecell") && mitoRiboBridge.capBlock) {
             world.phase = "STALL_CHLORAM";
             world.stageNote = "CHLORAMPHENICOL BLOCKS 23S PTC · Peptide bond stalled";
           } else {
@@ -4990,7 +5442,7 @@ async function boot() {
             emerged: false,
             tunnelS: 0.0,
           });
-          if (state.scene === "mito") {
+          if (state.scene === "mito" || state.scene === "wholecell") {
             mitoRiboBridge.pepBuilt = (mitoRiboBridge.pepBuilt || 0) + 1;
             mitoRiboBridge.tmInserted = Math.floor(mitoRiboBridge.pepBuilt / 24);
           }
@@ -5120,7 +5572,7 @@ async function boot() {
         if (t.mode === "free") {
           stepFreeTrna(t, h);
           if (!t.aa) {
-            if (state.scene === "mito") {
+            if (state.scene === "mito" || state.scene === "wholecell") {
               // 100% CAUSAL MITOCHONDRIAL COUPLING: In the Mitochondrion scene, deacylated tRNAs ONLY recharge
               // by consuming a real Matrix ATP credit hydrolyzed from 5ARA F0F1 ATP Synthase!
               if (mitoRiboBridge.atpCredits > 0) {
@@ -5222,9 +5674,10 @@ async function boot() {
           if (g.cooldown <= 0.0) g.hasGTP = !lowGtp;
         }
       }
-      if (state.scene === "mito") {
+      if (state.scene === "mito" || state.scene === "wholecell") {
         mitoRiboBridge.unchargedCount = mitoUncharged;
         mitoRiboBridge.mrnaShift = Math.round(world.mrnaCodonPos) * 3;
+        mitoRiboBridge.mrnaPosCont = world.mrnaCodonPos * 3.0;
         mitoRiboBridge.phase = world.phase;
       }
     }
@@ -5487,8 +5940,8 @@ async function boot() {
       }
 
       // (b) LIVING 310 K WATER TIDE (H2O thermal droplets + Mg2+ divalent counterions + collision impact glints!)
-      //     Shown in standalone Ribosome scene; in Mitochondrion scene, Matrix H+/ATP/NADH/O2*-/Ca2+ & IMM E-field fill the bath cleanly!
-      if (state.scene !== "mito" && state.showLigands && world.solvent) {
+      //     Shown in standalone Ribosome scene; in Mitochondrion/Whole-Cell scenes, Matrix H+/ATP/NADH/O2*-/Ca2+ & IMM E-field fill the bath cleanly!
+      if (state.scene !== "mito" && state.scene !== "wholecell" && state.showLigands && world.solvent) {
         for (let i = 0; i < world.solvent.length; i++) {
           const s = world.solvent[i];
           const pw = mulM(delta50, s.pos);
@@ -5515,7 +5968,7 @@ async function boot() {
       // (c) Crisp 3D Screened Debye-Huckel Electrostatic Field (E-Field) Cloud Vectors (exact same force as physics!):
       //     - Glowing cyan/emerald inward steering arrows into the positively charged Mg2+/L7-L12/SRL/A-site funnel
       //     - Warm coral outward repulsion arrows around the negatively charged -4,500e rRNA shell
-      const nCloud = (state.scene === "mito") ? 0 : 44;
+      const nCloud = (state.scene === "mito" || state.scene === "wholecell") ? 0 : 44;
       const ePulse = (tSec * 1.45) % 1.0;
       for (let ci = 0; ci < nCloud; ci++) {
         const golden = (ci + 0.5) / nCloud;
@@ -5680,6 +6133,7 @@ async function boot() {
   let fpsAccum = 0, fpsFrames = 0;
   let lastRepOut = null;
   let lastMitoOut = null;
+  let lastWCOut = null;
 
   function frame(now) {
     requestAnimationFrame(frame);
@@ -5709,12 +6163,14 @@ async function boot() {
     const isSt = state.scene === "stitch";
     const isRep = state.scene === "replisome";
     const isMito = state.scene === "mito";
+    const isWC = state.scene === "wholecell";
 
-    // Build up to 11 domain transforms for active scene + mounted Phase 2 70S Ribosome transforms
+    // Build up to 11 domain transforms for active scene + mounted Phase 2 70S Ribosome + Phase 4 Whole-Cell layer
     const I4 = mat4Identity();
     let m0 = I4, m1 = I4, m2 = I4, m3 = I4, m4 = I4, m5 = I4,
         m6 = I4, m7 = I4, m8 = I4, m9 = I4, m10 = I4;
     let mRibo0 = I4, mRibo1 = I4, mRibo2 = I4, mRibo3 = I4;
+    let mWC0 = I4, mWC1 = I4, mWC2 = I4, mWC3 = I4;
     let l1Pt = null, l2Pt = null, l3Pt = null, l4Pt = null;
     let riboDelta50 = I4, riboBodyDelta = I4;
     let stMetric = null;
@@ -5758,7 +6214,13 @@ async function boot() {
       if (updateDyn) updateCausalTranslationMachinery(delta50, bodyDelta, dt, tSec);
     };
 
-    if (isMito) {
+    if (isMito || isWC) {
+      if (isWC) {
+        lastWCOut = wcSim.step(dt, state.speed, state.ratchet);
+        window.__msWCOut = lastWCOut;
+        gl.bindBuffer(gl.ARRAY_BUFFER, wcDynMesh.vbo);
+        gl.bufferSubData(gl.ARRAY_BUFFER, 0, lastWCOut.buf.subarray(0, lastWCOut.count * 6));
+      }
       lastMitoOut = mitoSim.step(dt, state.speed, state.ratchet, state.showForces);
       window.__msMitoOut = lastMitoOut;
       gl.bindBuffer(gl.ARRAY_BUFFER, mitoDynMesh.vbo);
@@ -5782,14 +6244,37 @@ async function boot() {
       m9 = doms[9] ? mat4Translate(doms[9].origin) : I4; // Human MnSOD / SOD2 (1N0J)
       m10 = doms[10] ? mat4Translate(doms[10].origin) : I4; // Human POLRMT + mtDNA Bubble (4BOC)
 
-      l1Pt = [lm.c1_origin[0] - 10, 52, 0];
-      l2Pt = [lm.c2_origin[0], 54, 0];
-      l3Pt = [lm.f0f1_origin[0], 50, 0];
-      l4Pt = [mountedRiboOrigin[0], -12, mountedRiboOrigin[2]];
-      lm1.textContent = "Complex I + PDH/TCA";
-      lm2.textContent = "Complex II · CIII · CIV";
-      lm3.textContent = "F0F1 · ANT · VDAC1";
-      lm4.textContent = "OXA1L + 70S Ribosome";
+      if (isWC && lastWCOut) {
+        const wD = wcMeta.domains;
+        const wLm = wcMeta.landmarks;
+        mWC0 = mat4Translate(wD[0].origin); // 2NZT HK2 + 1T5A PKM2 Glycolysis
+        mWC1 = mat4Translate(wD[1].origin); // ER Bilayer + 3JAV IP3R1 + 1SU4 SERCA1a
+        mWC2 = mat4Translate(wD[2].origin); // 4x 1JFF alpha/beta-Tubulin Microtubule
+        // REAL PHYSICAL 8 nm (+80 A) HAND-OVER-HAND KINESIN-1 WALKING DRIVEN STRICTLY BY VDAC1-EXPORTED ATP!
+        const dxKin = lastWCOut.kinesinX - (wLm.mt_start_x || 285.0);
+        const hopY = Math.sin(lastWCOut.kinesinStridePhase * Math.PI) * 9.0;
+        const tiltZ = -Math.sin(lastWCOut.kinesinStridePhase * Math.PI) * 0.28;
+        const kinLocalRot = mat4RotAroundPivot([0, 0, 1], tiltZ, [0, 0, 0]);
+        mWC3 = mat4Mul(mat4Translate([wD[3].origin[0] + dxKin, wD[3].origin[1] + hopY, wD[3].origin[2]]), kinLocalRot);
+
+        l1Pt = [-172, 272, 0];
+        l2Pt = [105, 398, 0];
+        l3Pt = [lastWCOut.kinesinX, 326, 0];
+        l4Pt = [mountedRiboOrigin[0], -12, mountedRiboOrigin[2]];
+        lm1.textContent = "Glycolysis (HK2 · PKM2)";
+        lm2.textContent = "ER-MAM (IP3R1 · SERCA)";
+        lm3.textContent = "Kinesin-1 (8nm/ATP)";
+        lm4.textContent = "Mito + 70S Ribosome";
+      } else {
+        l1Pt = [lm.c1_origin[0] - 10, 52, 0];
+        l2Pt = [lm.c2_origin[0], 54, 0];
+        l3Pt = [lm.f0f1_origin[0], 50, 0];
+        l4Pt = [mountedRiboOrigin[0], -12, mountedRiboOrigin[2]];
+        lm1.textContent = "Complex I + PDH/TCA";
+        lm2.textContent = "Complex II · CIII · CIV";
+        lm3.textContent = "F0F1 · ANT · VDAC1";
+        lm4.textContent = "OXA1L + 70S Ribosome";
+      }
     } else if (isSt) {
       const sa = stitchAssets[state.stitchPdb].meta;
       const traj = sa.trajectory;
@@ -5928,27 +6413,34 @@ async function boot() {
     gl.uniform1i(GU.cutEnabled, state.cutEnabled ? 1 : 0);
     gl.uniform1f(GU.time, tSec);
     gl.uniform1f(GU.breathe, state.ratchet ? 1.0 : 0.0);
-    gl.uniform1i(GU.sceneKind, isMito ? 3 : (isSt ? 2 : (isRep ? 1 : 0)));
+    gl.uniform1i(GU.sceneKind, (isMito || isWC) ? 3 : (isSt ? 2 : (isRep ? 1 : 0)));
 
     let renderedCount = 0;
-    if (isMito) {
-      gl.uniform1i(GU.isLigand, 0);
-      gl.uniform1i(GU.domMask, state.domainMask & 0x7FF);
-      gl.uniform3f(GU.copyOff, 0, 0, 0); gl.uniform1f(GU.copyYaw, 0);
-      gl.bindVertexArray(mitoMesh.vao);
-      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, mitoMesh.count);
-      renderedCount += mitoMesh.count;
+    if (isMito || isWC) {
+      const showMitoMesh = isMito ? true : ((state.domainMask & (1 << 4)) !== 0);
+      const showRiboMesh = isMito ? ((state.domainMask & (1 << 11)) !== 0) : ((state.domainMask & (1 << 5)) !== 0);
 
-      if (state.showLigands && lastMitoOut && lastMitoOut.count > 0) {
-        gl.uniform1i(GU.isLigand, 2);
-        gl.uniformMatrix4fv(GU.dom0, false, I4);
-        gl.bindVertexArray(mitoDynMesh.vao);
-        gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, lastMitoOut.count);
-        renderedCount += lastMitoOut.count;
+      if (showMitoMesh) {
+        gl.uniform1i(GU.sceneKind, 3);
+        gl.uniform1i(GU.isLigand, 0);
+        gl.uniform1i(GU.domMask, isMito ? (state.domainMask & 0x7FF) : 0x7FF);
+        gl.uniform3f(GU.copyOff, 0, 0, 0); gl.uniform1f(GU.copyYaw, 0);
+        gl.bindVertexArray(mitoMesh.vao);
+        gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, mitoMesh.count);
+        renderedCount += mitoMesh.count;
+
+        if (state.showLigands && lastMitoOut && lastMitoOut.count > 0) {
+          gl.uniform1i(GU.isLigand, 2);
+          gl.uniformMatrix4fv(GU.dom0, false, I4);
+          gl.bindVertexArray(mitoDynMesh.vao);
+          gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, lastMitoOut.count);
+          renderedCount += lastMitoOut.count;
+        }
       }
 
       // LIVE-MOUNT THE FULL 28,400-ATOM PHASE 2 70S RIBOSOME + FULL CAUSAL MACHINERY INTO THE EXACT SAME G-BUFFER!
-      if ((state.domainMask & (1 << 11)) !== 0) {
+      if (showRiboMesh) {
+        const activeRiboMesh = (state.useFull && riboFullMesh) ? riboFullMesh : riboShellMesh;
         gl.uniform1i(GU.sceneKind, 0);
         gl.uniform1i(GU.domMask, 0x07);
         gl.uniform1i(GU.isLigand, 0);
@@ -5956,9 +6448,9 @@ async function boot() {
         gl.uniformMatrix4fv(GU.dom1, false, mat4Mul(M_ribo_mount, mRibo1));
         gl.uniformMatrix4fv(GU.dom2, false, mat4Mul(M_ribo_mount, mRibo2));
         gl.uniformMatrix4fv(GU.dom3, false, mat4Mul(M_ribo_mount, mRibo3));
-        gl.bindVertexArray(riboShellMesh.vao);
-        gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, riboShellMesh.count);
-        renderedCount += riboShellMesh.count;
+        gl.bindVertexArray(activeRiboMesh.vao);
+        gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, activeRiboMesh.count);
+        renderedCount += activeRiboMesh.count;
 
         if (riboCausalCount > 0) {
           gl.uniform1i(GU.isLigand, 2);
@@ -5966,6 +6458,28 @@ async function boot() {
           gl.bindVertexArray(riboCausalMesh.vao);
           gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, riboCausalCount);
           renderedCount += riboCausalCount;
+        }
+      }
+
+      // LIVE-MOUNT THE PHASE 4 WHOLE-CELL BRIDGE (2NZT HK2 + 1T5A PKM2 + 3JAV IP3R1 + 1SU4 SERCA + 1JFF + 3KIN) INTO THE EXACT SAME G-BUFFER!
+      if (isWC) {
+        gl.uniform1i(GU.sceneKind, 4);
+        gl.uniform1i(GU.domMask, state.domainMask & 0x0F);
+        gl.uniform1i(GU.isLigand, 0);
+        gl.uniformMatrix4fv(GU.dom0, false, mWC0);
+        gl.uniformMatrix4fv(GU.dom1, false, mWC1);
+        gl.uniformMatrix4fv(GU.dom2, false, mWC2);
+        gl.uniformMatrix4fv(GU.dom3, false, mWC3);
+        gl.bindVertexArray(wcMesh.vao);
+        gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, wcMesh.count);
+        renderedCount += wcMesh.count;
+
+        if (state.showLigands && lastWCOut && lastWCOut.count > 0) {
+          gl.uniform1i(GU.isLigand, 2);
+          gl.uniformMatrix4fv(GU.dom0, false, I4);
+          gl.bindVertexArray(wcDynMesh.vao);
+          gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, lastWCOut.count);
+          renderedCount += lastWCOut.count;
         }
       }
     } else if (isSt) {
@@ -6042,8 +6556,8 @@ async function boot() {
     placeTag(lm1, l1Pt); placeTag(lm2, l2Pt); placeTag(lm3, l3Pt); placeTag(lm4, l4Pt);
     updateScaleBar(proj, window.innerHeight);
 
-    // Interactive 3D Hover Inspector: rich biophysical helper text for BOTH 70S Ribosome AND Mitochondrial Crista!
-    if (mouseHover.active && !dragMode && isMito && lastMitoOut) {
+    // Interactive 3D Hover Inspector: rich biophysical helper text across ALL 22 PDBs!
+    if (mouseHover.active && !dragMode && (isMito || isWC) && lastMitoOut) {
       const vw = window.innerWidth, vh = window.innerHeight;
       const lm = mitoMeta.landmarks;
       const mo = lastMitoOut;
@@ -6054,6 +6568,46 @@ async function boot() {
         const d = Math.hypot(pr[0] - mouseHover.x, pr[1] - mouseHover.y);
         if (d < Math.min(bestPx, maxR)) { bestPx = d; bestHit = infoFn(); }
       };
+      if (isWC && lastWCOut) {
+        const wLm = wcMeta.landmarks;
+        const wo = lastWCOut;
+        testM(wLm.hk2_site, 44, () => ({
+          title: "Human Hexokinase 2 · HK2 (PDB 2NZT · 2.45 Å X-Ray)",
+          attach: "Cytosolic Glycolysis entry enzyme docked directly above OMM VDAC1-Left",
+          live: `Live: ${wo.presetKey === "2dg" ? "BLOCKED by 2-Deoxyglucose!" : `Phosphorylating Glucose -> G6P/PEP (${wo.glycPyrBuilt} Pyr built)`}`,
+          fact: "Traps cytosolic Glucose as G6P at the mitochondrion's doorstep! Blocking HK2 with 2-DG starves downstream Pyruvate, collapsing OXPHOS, 70S translation, SERCA, and Kinesin-1!",
+        }));
+        testM(wLm.pkm2_site, 46, () => ({
+          title: "Human Pyruvate Kinase M2 · PKM2 Tetramer (PDB 1T5A · 2.8 Å X-Ray)",
+          attach: "Cytosolic Glycolysis exit enzyme directly above OMM VDAC1-Left",
+          live: `Live: Synthesized ${wo.glycPyrBuilt} Pyruvate molecules (${wholeCellBridge.pyrCredits} queued for VDAC1-Left)`,
+          fact: "Catalyzes the final step of Glycolysis (PEP + ADP -> Pyruvate + ATP), handing fresh Pyruvate straight down into OMM VDAC1 -> IMM MPC -> Matrix PDH!",
+        }));
+        testM(wLm.ip3r_cyto, 50, () => ({
+          title: "Mammalian IP3R1 Tetrameric Ca²⁺ Release Channel (PDB 3JAV · 4.7 Å Cryo-EM)",
+          attach: "ER-Mitochondria Contact Site (MAM) aligned directly above VDAC1-Mid & 6C5W MCU",
+          live: `Live: ER Lumen Ca²⁺=${wo.erCaCount}/20 · Total released=${wo.ip3Released} · MAM burst=${wholeCellBridge.mamCaBurst > 0.5 ? "ACTIVE!" : "Basal"}`,
+          fact: "Fires localized Ca²⁺ microdomains straight across the ~25 nm ER-OMM gap into VDAC1-Mid -> MCU, coupling ER signaling directly to Mitochondrial metabolism & mPTP!",
+        }));
+        testM(wLm.serca_cyto, 44, () => ({
+          title: "SERCA1a · ER Ca²⁺-ATPase Pump (PDB 1SU4 · 2.6 Å X-Ray)",
+          attach: "ER transmembrane pump burning Cytosolic ATP exported from VDAC1-Right",
+          live: `Live: ${wo.presetKey === "thapsigargin" ? "LOCKED by Thapsigargin!" : `Pumped ${wo.sercaPumped} Ca²⁺ back into ER (Cytosol ATP credits=${wholeCellBridge.cytoAtpCredits})`}`,
+          fact: "Actively pumps cytosolic Ca²⁺ uphill back into the ER lumen by hydrolyzing real Cytosolic ATP from 5ARA F0F1 -> ANT -> VDAC1!",
+        }));
+        testM([wo.kinesinX, (wLm.mt_y || 248) + 44, 0], 48, () => ({
+          title: "Kinesin-1 Molecular Motor Dimer (PDB 3KIN · 3.1 Å X-Ray)",
+          attach: "Walking hand-over-hand (+8 nm = 80 Å per ATP) along real 1JFF α/β-Tubulin",
+          live: `Live: ${wo.kinesinSteps} steps (${wo.kinesinSteps * 8} nm walked) · Cytosol ATP credits=${wholeCellBridge.cytoAtpCredits}`,
+          fact: "Powered 100% strictly by real Cytosolic ATP exported out of 5ARA F0F1 -> 1OKC ANT -> 2JK4 VDAC1! Block Oligomycin, 2-DG, or VDAC1 and Kinesin-1 freezes right on the microtubule!",
+        }));
+        testM([405, wLm.mt_y || 248, 0], 46, () => ({
+          title: "α/β-Tubulin Microtubule Protofilament (4× PDB 1JFF · 3.5 Å Cryo-EM)",
+          attach: "Cytoskeletal highway (exact 80 Å = 8 nm dimer repeat) above OMM VDAC1-Right",
+          live: `Live: Carrying walking 3KIN Kinesin-1 at x=${Math.round(wo.kinesinX)} Å`,
+          fact: "Four coaxially tiled experimental α/β-tubulin heterodimers forming a 32 nm microtubule rail directly over the mitochondrial ATP export zone!",
+        }));
+      }
       // Complexes & Membrane Landmarks
       testM(lm.c1_origin, 42, () => ({
         title: "Complex I · NADH:Ubiquinone Oxidoreductase (PDB 4HEA)",
@@ -6502,7 +7056,26 @@ async function boot() {
     if (fpsAccum >= 0.2) {
       document.getElementById("hud-fps").textContent = Math.round(fpsFrames / fpsAccum);
       document.getElementById("hud-spheres").textContent = renderedCount.toLocaleString();
-      if (isMito && lastMitoOut) {
+      if (isWC && lastWCOut && lastMitoOut) {
+        const wo = lastWCOut, mo = lastMitoOut;
+        const regEl = document.getElementById("wc-regime");
+        regEl.textContent = wo.badge;
+        const isFault = wo.presetKey !== "wt";
+        regEl.style.background = isFault ? "rgba(244,63,94,0.28)" : "rgba(45,212,191,0.22)";
+        regEl.style.color = isFault ? "#fda4af" : "#5eead4";
+        regEl.style.borderColor = isFault ? "rgba(244,63,94,0.65)" : "rgba(45,212,191,0.45)";
+        document.getElementById("wc-pyr").textContent = `${wo.glycPyrBuilt}`;
+        document.getElementById("wc-erca").textContent = `${wo.erCaCount}`;
+        document.getElementById("wc-serca").textContent = `${wo.sercaPumped}`;
+        document.getElementById("wc-kin").textContent = `${wo.kinesinSteps}`;
+        document.getElementById("wc-pmf").textContent = Math.round(mo.pmf);
+        document.getElementById("wc-rpm").textContent = (mo.rotorOmega >= 0 ? "+" : "") + mo.rotorOmega.toFixed(1);
+        document.getElementById("wc-pep").textContent = `${mo.mitoPepBuilt} aa`;
+        document.getElementById("wc-stage").textContent = wo.stageNote;
+        document.getElementById("val-wc-kin").textContent = `${wo.kinesinSteps}×8nm · ${wo.sercaPumped} SERCA`;
+        document.getElementById("hud-stat1").innerHTML = `Kinesin-1 <b class="hi">${wo.kinesinSteps * 8} nm</b> · SERCA <b>${wo.sercaPumped}</b>`;
+        document.getElementById("hud-stat2").innerHTML = `PMF <b class="hi">${Math.round(mo.pmf)} mV · 70S ${mo.mitoPepBuilt} aa</b>`;
+      } else if (isMito && lastMitoOut) {
         const mo = lastMitoOut;
         const regEl = document.getElementById("mt-regime");
         regEl.textContent = mo.badge;
