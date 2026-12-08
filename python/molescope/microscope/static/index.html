@@ -1401,26 +1401,12 @@ async function boot() {
   }
   const tunnelTotalArc = tunnelArc[tunnelArc.length - 1] || tunnelLen;
 
-  // Unified dynamic buffer for ALL 100% causal translation machinery:
-  // solid L-shaped P/A/E tRNAs + sliding mRNA + EF-Tu + EF-G + Pi + physical folding polypeptide
-  const MAX_CAUSAL_SPHERES = 3200;
+  // Unified dynamic buffer for ALL persistent physics-driven molecular actors:
+  // 10 persistent tRNAs + 6 persistent EF-Tu + 4 persistent EF-G + sliding mRNA + physical folding polypeptide + Pi
+  const MAX_CAUSAL_SPHERES = 4800;
   const causalFloat = new Float32Array(MAX_CAUSAL_SPHERES * 6);
   const riboCausalMesh = makeAtomVAO(causalFloat, true);
   let riboCausalCount = 0;
-
-  // Ambient cytoplasm pool (compact L-shaped ternary complexes & EF-G gently diffusing at r = 170..235 A)
-  const ambientPool = [];
-  for (let i = 0; i < 8; i++) {
-    const th = (i / 8) * 6.28318 + 0.5;
-    const ph = 0.65 + (i % 3) * 0.55;
-    const r = 175 + (i % 3) * 20;
-    ambientPool.push({
-      kind: i < 5 ? "tc" : "efg",
-      pos: [r * Math.sin(ph) * Math.cos(th), r * Math.cos(ph), r * Math.sin(ph) * Math.sin(th)],
-      vel: [(Math.random() - 0.5) * 4, (Math.random() - 0.5) * 4, (Math.random() - 0.5) * 4],
-      aa: "MVKLAGTSFDERYIQN"[i % 16],
-    });
-  }
   const postVAO = gl.createVertexArray();
 
   // Deferred G-Buffer FBO
@@ -1933,127 +1919,237 @@ async function boot() {
     return { pt: bestPt, dist: Math.sqrt(bestD2), s, clr, tan };
   }
 
-  /* ===================== Zero-Glitch C1-Continuous Causal Stage Choreographer ===================== */
-  // Converts the exact Rodnina 37 C KMC trajectory into a clean ordered sequence of physical
-  // molecular stages so EVERY tRNA arrival, decoding rejection, EF-Tu release, 72 A swing,
-  // proofreading rejection, PTC hand-off, EF-G translocation, and E-tRNA exit animates with
-  // 100% continuous C1 smoothstep motion — ZERO strobing, ZERO sub-frame snaps, ZERO overlap!
-  const causal = {
-    episodes: [],         // Ordered list of physical causal stages compiled directly from Rodnina KMC
-    epIdx: 0,
-    epU: 0.0,             // Continuous progress [0..1] inside current stage
-    chain: [],            // Physical 3D polypeptide particles (0 = C-terminus on active peptidyl-tRNA)
-    releasedProteins: [], // Completed folded proteins drifting smoothly out the 50S exit port
-    piSparks: [],         // Gentle diffusing Pi spheres popped at GTP hydrolysis
-    stageNote: "Initiation complex · fMet-tRNA in P-site",
+  /* ===================== Persistent 3D Viscous Langevin Molecular World ===================== */
+  // ZERO keyframe rails, ZERO molecules spawning out of thin air or vanishing!
+  // Every tRNA (10 persistent), EF-Tu (6 persistent), EF-G (4 persistent), Pi, mRNA, and amino acid
+  // obeys continuous 3D viscous Langevin dynamics + thermal Brownian tumbling + real potential wells
+  // switched causally by the verified Rodnina 37 C KMC event sequence.
+
+  // Local 38-nt canonical L-shaped tRNA geometry centered on its CoM for free 3D tumbling!
+  const TRNA_COM_A = [0, 0, 0];
+  const TRNA_COM_AT = [0, 0, 0];
+  const TRNA_COM_P = [0, 0, 0];
+  const TRNA_COM_E = [0, 0, 0];
+  const TRNA_LOCAL_AT = [];
+  const TRNA_LOCAL_A = [];
+  if (mach) {
+    const nT = mach.trna_a.length;
+    for (let i = 0; i < nT; i++) {
+      for (let c = 0; c < 3; c++) {
+        TRNA_COM_A[c] += mach.trna_a[i][c] / nT;
+        TRNA_COM_AT[c] += mach.trna_at[i][c] / nT;
+        TRNA_COM_P[c] += mach.trna_p[i][c] / nT;
+        TRNA_COM_E[c] += mach.trna_e[i][c] / nT;
+      }
+    }
+    for (let i = 0; i < nT; i++) {
+      TRNA_LOCAL_AT.push([mach.trna_at[i][0]-TRNA_COM_AT[0], mach.trna_at[i][1]-TRNA_COM_AT[1], mach.trna_at[i][2]-TRNA_COM_AT[2]]);
+      TRNA_LOCAL_A.push([mach.trna_a[i][0]-TRNA_COM_A[0], mach.trna_a[i][1]-TRNA_COM_A[1], mach.trna_a[i][2]-TRNA_COM_A[2]]);
+    }
+  }
+
+  function rotVecByEuler(p, rx, ry, rz) {
+    const cx = Math.cos(rx), sx = Math.sin(rx);
+    const cy = Math.cos(ry), sy = Math.sin(ry);
+    const cz = Math.cos(rz), sz = Math.sin(rz);
+    const y1 = p[1]*cx - p[2]*sx, z1 = p[1]*sx + p[2]*cx;
+    const x2 = p[0]*cy + z1*sy,   z2 = -p[0]*sy + z1*cy;
+    return [x2*cz - y1*sz, x2*sz + y1*cz, z2];
+  }
+
+  function wrapAngle(a) {
+    while (a > Math.PI) a -= 6.2831853;
+    while (a < -Math.PI) a += 6.2831853;
+    return a;
+  }
+
+  const world = {
+    // Ordered Rodnina chemical reaction queue (compiled directly from real Rodnina KMC frames)
+    queue: [],
+    qIdx: 0,
+    phase: "IDLE",        // "IDLE" | "FUNNEL_TC" | "DECODE_DWELL" | "SWING_PTC" | "PTC_BOND" | "FUNNEL_EFG" | "TRANSLOCATE" | "STALL_CHLORAM" | "STALL_FUSIDIC"
+    dwellTimer: 0.0,
+    // Persistent conserved molecules (NEVER created/destroyed during animation!)
+    trnas: [],            // 10 persistent L-shaped tRNAs
+    eftus: [],            // 6 persistent EF-Tu factors
+    efgs: [],             // 4 persistent EF-G translocases
+    piSparks: [],         // Diffusing inorganic phosphate Pi
+    // Active slot bindings (indices into persistent arrays)
+    pTrnaId: 0,
+    aTrnaId: -1,
+    eTrnaId: -1,
+    activeEftuId: -1,
+    activeEfgId: -1,
+    chainOnA: false,
+    // Continuous physical degrees of freedom (2nd-order Langevin springs — zero keyframe rails!)
+    mrnaCodonPos: 0.0,
+    mrnaCodonVel: 0.0,
+    mrnaCodonTarget: 0.0,
+    ratchetTarget: 0.0,
+    headTarget: 0.0,
+    // Physical PBD + Langevin nascent polypeptide chain
+    chain: [],
+    releasedProteins: [],
+    stageNote: "Initiation · fMet-tRNA in P-site",
     curFrame: null,
   };
 
-  function smooth01(x) {
-    const t = Math.max(0.0, Math.min(1.0, x));
-    return t * t * (3.0 - 2.0 * t);
-  }
+  // Alias so stepPhysicalPeptideChain & HUD keep working seamlessly
+  const causal = world;
 
   function buildCausalEpisodes(traj) {
     const frs = (traj && traj.frames) ? traj.frames : [];
     const drug = traj ? traj.drug : "none";
-    const eps = [];
-    let rejShownThisCodon = 0;
-    let lastCodon = -1;
-
+    const q = [];
+    let rejThisCodon = 0, lastCod = -1;
     for (let i = 1; i < frs.length; i++) {
       const fr = frs[i];
       const ev = fr.last_event || "";
-      if (fr.codon_idx !== lastCodon) { lastCodon = fr.codon_idx; rejShownThisCodon = 0; }
-
+      if (fr.codon_idx !== lastCod) { lastCod = fr.codon_idx; rejThisCodon = 0; }
       if (ev === "TC_REJECT_DECODING") {
-        // Show at most 1 clean decoding rejection per codon so rapid near-cognate noise doesn't strobe
-        if (rejShownThisCodon < 1) {
-          rejShownThisCodon++;
-          eps.push({ kind: "decode_reject", dur: 0.95, fr, aa: fr.bound_aa || "A", isCog: false });
+        if (rejThisCodon < 1) {
+          rejThisCodon++;
+          q.push({ outcome: "decode_reject", fr, aa: fr.bound_aa || "A", isCog: false, isErr: false });
         }
       } else if (ev === "PROOFREAD_REJECT") {
-        eps.push({ kind: "proofread_reject", dur: 1.25, fr, aa: fr.bound_aa || "A", isCog: false });
-      } else if (ev === "ACCOMMODATE") {
-        // Complete smooth cognate (or Streptomycin near-cognate!) arrival -> EF-Tu GTPase -> 72 A swing!
-        eps.push({ kind: "arrive_decode", dur: 0.65, fr, aa: fr.bound_aa || "A", isCog: !!fr.bound_is_cognate });
-        eps.push({ kind: "gtpase_swing", dur: 0.85, fr, aa: fr.bound_aa || "A", isCog: !!fr.bound_is_cognate });
+        q.push({ outcome: "proofread_reject", fr, aa: fr.bound_aa || "A", isCog: false, isErr: false });
       } else if (ev === "PEPTIDE_BOND_OK" || ev === "PEPTIDE_BOND_ERROR") {
-        eps.push({
-          kind: "peptide_transfer",
-          dur: 0.55,
+        // Pair this peptide bond with the subsequent translocation frame
+        const nextTr = frs.slice(i + 1, i + 5).find(f => f.last_event === "GTP_HYDROLYZE_EFG_TRANSLOCATE") || fr;
+        q.push({
+          outcome: "incorporate",
           fr,
+          trFr: nextTr,
           aa: fr.bound_aa || "A",
           isCog: ev === "PEPTIDE_BOND_OK",
           isErr: ev === "PEPTIDE_BOND_ERROR",
-          bonded: false,
+          codonAfter: nextTr.codon_idx,
         });
-      } else if (ev === "GTP_HYDROLYZE_EFG_TRANSLOCATE") {
-        eps.push({
-          kind: "translocate",
-          dur: 0.95,
-          fr,
-          codonFrom: Math.max(0, fr.codon_idx - 1),
-          codonTo: fr.codon_idx,
-          piSpawned: false,
-        });
-      } else if (ev === "EFG_GDP_RELEASE") {
-        eps.push({ kind: "release_factors", dur: 0.55, fr, codonAt: fr.codon_idx });
       }
     }
-
-    // Handle drug-trapped terminal states cleanly so Fusidic Acid / Chloramphenicol / Low GTP
-    // visibly hold the ribosome in the exact biochemically stalled state!
     const lastFr = frs[frs.length - 1];
     if (lastFr) {
       if (drug === "chloramphenicol" && lastFr.state_name === "PEPTIDYL_TRANSFER") {
-        eps.push({ kind: "arrive_decode", dur: 0.65, fr: lastFr, aa: lastFr.bound_aa || "S", isCog: true });
-        eps.push({ kind: "gtpase_swing", dur: 0.85, fr: lastFr, aa: lastFr.bound_aa || "S", isCog: true });
-        eps.push({ kind: "stall_chloram", dur: 9999.0, fr: lastFr, aa: lastFr.bound_aa || "S", isCog: true });
+        q.push({ outcome: "stall_chloram", fr: lastFr, aa: lastFr.bound_aa || "S", isCog: true, isErr: false });
       } else if (drug === "fusidic" && lastFr.state_name === "POST_TRANSLOCATION") {
-        eps.push({ kind: "stall_fusidic", dur: 9999.0, fr: lastFr, codonAt: lastFr.codon_idx });
+        q.push({ outcome: "stall_fusidic", fr: lastFr, aa: "A", isCog: true, isErr: false, codonAfter: lastFr.codon_idx });
       } else if (drug === "low_gtp") {
-        eps.push({ kind: "stall_low_gtp", dur: 2.2, fr: lastFr, codonAt: lastFr.codon_idx });
+        q.push({ outcome: "stall_low_gtp", fr: lastFr, aa: "A", isCog: true, isErr: false });
       }
     }
-
-    causal.episodes = eps;
-    causal.epIdx = 0;
-    causal.epU = 0.0;
-    causal.curFrame = frs[0] || null;
+    world.queue = q;
+    world.qIdx = 0;
+    world.curFrame = frs[0] || null;
   }
 
   function resetCausalMachinery(releaseOldChain = false) {
-    if (releaseOldChain && causal.chain.length > 3) {
-      causal.releasedProteins.push({
+    if (releaseOldChain && world.chain.length > 3) {
+      world.releasedProteins.push({
         age: 0.0,
-        residues: causal.chain.map(r => ({
+        residues: world.chain.map(r => ({
           pos: [...r.pos],
-          vel: [exitOutDir[0] * 14, exitOutDir[1] * 14, exitOutDir[2] * 14],
+          vel: [exitOutDir[0] * 12, exitOutDir[1] * 12, exitOutDir[2] * 12],
           aa: r.aa,
           isErr: r.isErr,
         })),
       });
-      if (causal.releasedProteins.length > 2) causal.releasedProteins.shift();
+      if (world.releasedProteins.length > 2) world.releasedProteins.shift();
     }
-    // Start cleanly at Initiation: 1 real initiator fMet (M) on P-site tRNA 3'-CCA (zero blipping!)
+
     const pCca = mach ? mach.trna_p[mach.trna_p.length - 1] : ptc;
-    causal.chain = [{ pos: [...pCca], vel: [0, 0, 0], aa: "M", isErr: false, flash: 0.0, emerged: false, tunnelS: 0.0 }];
-    causal.piSparks = [];
-    causal.epIdx = 0;
-    causal.epU = 0.0;
-    for (const ep of causal.episodes) { ep.bonded = false; ep.piSpawned = false; }
-    causal.stageNote = "Initiation · fMet-tRNA in P-site";
+    world.chain = [{ pos: [...pCca], vel: [0, 0, 0], aa: "M", isErr: false, flash: 0.0, emerged: false, tunnelS: 0.0 }];
+    world.piSparks = [];
+    world.qIdx = 0;
+    world.phase = "IDLE";
+    world.dwellTimer = 0.15;
+    world.pTrnaId = 0;
+    world.aTrnaId = -1;
+    world.eTrnaId = -1;
+    world.activeEftuId = -1;
+    world.activeEfgId = -1;
+    world.chainOnA = false;
+    world.mrnaCodonPos = 0.0;
+    world.mrnaCodonVel = 0.0;
+    world.mrnaCodonTarget = 0.0;
+    world.ratchetTarget = 0.0;
+    world.headTarget = 0.0;
+
+    // Initialize 10 persistent tRNAs, 6 persistent EF-Tu, and 4 persistent EF-G (conserved pool!)
+    const entryDir = mach ? v3.norm(v3.sub(mach.eftu_entry, mach.eftu_dock)) : [1, 0, 0];
+    world.trnas = [];
+    for (let i = 0; i < 10; i++) {
+      if (i === 0) {
+        world.trnas.push({
+          id: 0, mode: "p_site",
+          pos: [...TRNA_COM_P], vel: [0,0,0],
+          rot: [0,0,0], angVel: [0,0,0],
+          poseBlend: 0.0, // 0=A/T, 1=A, 2=P, 3=E (elastic continuous coordinate!)
+          poseVel: 0.0,
+          aa: null, isCog: true, isErr: false,
+          pts: mach ? mach.trna_p.map(p => [...p]) : [],
+          eftuId: -1,
+        });
+      } else {
+        // Place free charged tRNAs organically around the +X cytoplasm & outer shell
+        const ang = ((i - 1) / 9) * 6.28318 + 0.2;
+        const elev = (i % 3 - 1) * 0.55;
+        const rad = (i <= 4) ? (125 + (i % 2) * 18) : (155 + (i % 3) * 20);
+        const px = (i <= 4) ? (mach.eftu_dock[0] + entryDir[0] * 48 + (Math.random()-0.5)*42) : rad * Math.cos(elev) * Math.cos(ang);
+        const py = (i <= 4) ? (mach.eftu_dock[1] + (Math.random()-0.5)*56) : rad * Math.sin(elev);
+        const pz = (i <= 4) ? (mach.eftu_dock[2] + entryDir[2] * 48 + (Math.random()-0.5)*46) : rad * Math.cos(elev) * Math.sin(ang);
+        world.trnas.push({
+          id: i, mode: "free",
+          pos: [px, py, pz], vel: [(Math.random()-0.5)*8, (Math.random()-0.5)*8, (Math.random()-0.5)*8],
+          rot: [(Math.random()-0.5)*2.0, (Math.random()-0.5)*2.0, (Math.random()-0.5)*2.0],
+          angVel: [(Math.random()-0.5)*0.8, (Math.random()-0.5)*0.8, (Math.random()-0.5)*0.8],
+          poseBlend: 0.0, poseVel: 0.0,
+          aa: "MVKLAGTSFDERYIQN"[i % 16], isCog: true, isErr: false,
+          pts: [],
+          eftuId: -1,
+        });
+      }
+    }
+
+    world.eftus = [];
+    for (let i = 0; i < 6; i++) {
+      // Pair each free EF-Tu with a free charged tRNA as a real diffusing ternary complex!
+      const tid = i + 1;
+      const t = world.trnas[tid];
+      t.eftuId = i;
+      world.eftus.push({
+        id: i, mode: "paired",
+        pos: [t.pos[0] + 10, t.pos[1] - 8, t.pos[2] + 6],
+        vel: [...t.vel],
+        hasGTP: state.riboDrug !== "low_gtp",
+        trnaId: tid,
+        cooldown: 0.0,
+      });
+    }
+
+    world.efgs = [];
+    for (let i = 0; i < 4; i++) {
+      const px = mach.efg_dock[0] + entryDir[0] * (52 + i * 16) + (Math.random()-0.5)*36;
+      const py = mach.efg_dock[1] - 18 + (i - 1.5) * 28;
+      const pz = mach.efg_dock[2] + entryDir[2] * (46 + i * 14) + (Math.random()-0.5)*36;
+      world.efgs.push({
+        id: i, mode: "free",
+        pos: [px, py, pz],
+        vel: [(Math.random()-0.5)*8, (Math.random()-0.5)*8, (Math.random()-0.5)*8],
+        hasGTP: state.riboDrug !== "low_gtp",
+        cooldown: 0.0,
+      });
+    }
+    world.stageNote = "Initiation · fMet-tRNA in P-site";
   }
 
   function spawnPi(originPos) {
     const th = Math.random() * 6.28318, ph = Math.acos(2 * Math.random() - 1);
-    causal.piSparks.push({
-      age: 0.0, maxAge: 1.6,
+    world.piSparks.push({
+      age: 0.0, maxAge: 1.8,
       pos: [...originPos],
-      vel: [Math.sin(ph) * Math.cos(th) * 14, Math.cos(ph) * 14, Math.sin(ph) * Math.sin(th) * 14],
+      vel: [Math.sin(ph) * Math.cos(th) * 16, Math.cos(ph) * 16, Math.sin(ph) * Math.sin(th) * 16],
     });
-    if (causal.piSparks.length > 8) causal.piSparks.shift();
+    if (world.piSparks.length > 8) world.piSparks.shift();
   }
 
   // Sample exact 3D point + clearance + tangent at arc distance `s` along the real 7K00 50S exit tunnel
@@ -2208,193 +2304,397 @@ async function boot() {
   }
 
   function stepCausalEpisodes(dt) {
-    if (!causal.episodes.length) return { targetRatchet: 0.0, targetHead: 0.0 };
-    const ep = causal.episodes[causal.epIdx];
-    if (state.ratchet) {
-      causal.epU += (dt * state.speed) / Math.max(0.08, ep.dur);
-      if (causal.epU >= 1.0) {
-        causal.epU = 0.0;
-        causal.epIdx++;
-        if (causal.epIdx >= causal.episodes.length) {
-          // Physically release the finished folded protein out the exit port & start next initiation!
-          resetCausalMachinery(true);
+    if (!mach || !world.queue.length || !world.trnas.length) return { targetRatchet: 0.0, targetHead: 0.0 };
+    const simDt = Math.min(0.04, dt) * (state.ratchet ? Math.max(0.2, state.speed) : 0.0);
+    const entryDir = v3.norm(v3.sub(mach.eftu_entry, mach.eftu_dock));
+    const efgCleftDock = [mach.efg_dock[0] - 8.0, mach.efg_dock[1] + 10.0, mach.efg_dock[2] - 4.0];
+
+    // Helper: push free swimming molecules smoothly outside the 70S outer steric shell (r ~ 116 A)
+    // and gently keep them in the local cytoplasmic neighborhood (r < 215 A) so they organically swim back!
+    const applyCytoplasmForces = (pos, vel, h, allowEntryCone = false) => {
+      const r = Math.hypot(pos[0], pos[1], pos[2]) + 1e-6;
+      const nx = pos[0] / r, ny = pos[1] / r, nz = pos[2] / r;
+      let fx = (Math.random() - 0.5) * 42.0;
+      let fy = (Math.random() - 0.5) * 42.0;
+      let fz = (Math.random() - 0.5) * 42.0;
+      // Soft steric repulsion off the 70S ribosome exterior
+      const inEntry = allowEntryCone && (nx * entryDir[0] + ny * entryDir[1] + nz * entryDir[2] > 0.45);
+      if (!inEntry && r < 118.0) {
+        const push = (118.0 - r) * 14.0;
+        fx += nx * push; fy += ny * push; fz += nz * push;
+      }
+      // Soft outer cytoplasmic boundary gently curves straying molecules back around
+      if (r > 205.0) {
+        const pull = (r - 205.0) * 3.5;
+        fx -= nx * pull; fy -= ny * pull; fz -= nz * pull;
+      }
+      // Subtle thermal swirl around the ribosome so cytoplasmic factors circulate naturally
+      fx += -nz * 3.5; fz += nx * 3.5;
+      const damp = Math.exp(-h * 3.2);
+      vel[0] = vel[0] * damp + fx * h;
+      vel[1] = vel[1] * damp + fy * h;
+      vel[2] = vel[2] * damp + fz * h;
+      pos[0] += vel[0] * h; pos[1] += vel[1] * h; pos[2] += vel[2] * h;
+    };
+
+    // Helper: damped 2nd-order Langevin attraction of a molecule into a 3D potential energy well + 310 K noise
+    const pullToWell = (pos, vel, target, kSpring, gamma, noiseAmp, h) => {
+      const fx = (target[0] - pos[0]) * kSpring + (Math.random() - 0.5) * noiseAmp;
+      const fy = (target[1] - pos[1]) * kSpring + (Math.random() - 0.5) * noiseAmp;
+      const fz = (target[2] - pos[2]) * kSpring + (Math.random() - 0.5) * noiseAmp;
+      const d = Math.exp(-h * gamma);
+      vel[0] = vel[0] * d + fx * h;
+      vel[1] = vel[1] * d + fy * h;
+      vel[2] = vel[2] * d + fz * h;
+      pos[0] += vel[0] * h; pos[1] += vel[1] * h; pos[2] += vel[2] * h;
+      return Math.hypot(target[0] - pos[0], target[1] - pos[1], target[2] - pos[2]);
+    };
+
+    // Advance Rodnina chemical reaction state machine ONLY upon physical molecular arrival or thermal dwell!
+    const item = world.queue[world.qIdx];
+    if (item) {
+      world.curFrame = item.fr;
+      state.riboCurFrame = item.fr;
+      state.riboBioT = item.fr ? item.fr.t_bio_s : 0.0;
+    }
+
+    if (simDt > 0.0 && item) {
+      world.dwellTimer = Math.max(0.0, world.dwellTimer - simDt);
+
+      if (world.phase === "IDLE" && world.dwellTimer <= 0.0) {
+        if (item.outcome === "stall_low_gtp") {
+          world.stageNote = "LOW GTP / HIGH GDP · Waiting for GTP-charged ternary complex";
+          world.dwellTimer = 1.0;
+        } else {
+          // Pick the NEAREST free charged persistent ternary complex swimming in the cytoplasm (zero spawning!)
+          let bestT = -1, bestD = 1e18;
+          for (const t of world.trnas) {
+            if (t.mode === "free" && t.eftuId >= 0) {
+              const d = Math.hypot(t.pos[0] - TRNA_COM_AT[0], t.pos[1] - TRNA_COM_AT[1], t.pos[2] - TRNA_COM_AT[2]);
+              if (d < bestD) { bestD = d; bestT = t.id; }
+            }
+          }
+          if (bestT < 0) {
+            // Re-pair a free tRNA + free EF-Tu if all are briefly cooling down
+            const freeT = world.trnas.find(t => t.mode === "free");
+            const freeE = world.eftus.find(e => e.mode === "free");
+            if (freeT && freeE) {
+              freeT.eftuId = freeE.id; freeE.trnaId = freeT.id; freeE.mode = "paired"; freeE.hasGTP = true;
+              bestT = freeT.id;
+            }
+          }
+          if (bestT >= 0) {
+            const t = world.trnas[bestT];
+            const ef = world.eftus[t.eftuId];
+            t.mode = "docking_at";
+            t.aa = item.aa;
+            t.isCog = item.isCog;
+            t.isErr = item.isErr;
+            t.poseBlend = 0.0; t.poseVel = 0.0;
+            ef.mode = "docking"; ef.hasGTP = true;
+            world.aTrnaId = t.id;
+            world.activeEftuId = ef.id;
+            world.phase = "FUNNEL_TC";
+            world.stageNote = `${item.isCog ? "Cognate" : "Near-cognate"} ${item.aa}-tRNA·EF-Tu·GTP funneling into A-site`;
+          }
+        }
+      } else if (world.phase === "FUNNEL_TC") {
+        const t = world.trnas[world.aTrnaId];
+        const d = Math.hypot(t.pos[0] - TRNA_COM_AT[0], t.pos[1] - TRNA_COM_AT[1], t.pos[2] - TRNA_COM_AT[2]);
+        const rErr = Math.hypot(wrapAngle(t.rot[0]), wrapAngle(t.rot[1]), wrapAngle(t.rot[2]));
+        if (d < 8.0 && rErr < 0.45) {
+          world.phase = "DECODE_DWELL";
+          world.dwellTimer = item.outcome === "decode_reject" ? 0.35 : 0.25;
+          world.stageNote = `30S A-site decoding ${item.fr.codon} vs ${t.aa}-tRNA anticodon`;
+        }
+      } else if (world.phase === "DECODE_DWELL" && world.dwellTimer <= 0.0) {
+        const t = world.trnas[world.aTrnaId];
+        const ef = world.eftus[world.activeEftuId];
+        if (item.outcome === "decode_reject") {
+          // Shallow near-cognate well releases -> steric/thermal kick sends this exact ternary complex tumbling back out!
+          t.mode = "free";
+          t.vel[0] += entryDir[0] * 26 + (Math.random()-0.5)*16;
+          t.vel[1] += entryDir[1] * 26 + (Math.random()-0.5)*16;
+          t.vel[2] += entryDir[2] * 26 + (Math.random()-0.5)*16;
+          t.angVel[0] += (Math.random()-0.5)*1.8; t.angVel[1] += (Math.random()-0.5)*1.8;
+          ef.mode = "paired";
+          world.aTrnaId = -1; world.activeEftuId = -1;
+          world.qIdx = (world.qIdx + 1) % world.queue.length;
+          world.phase = "IDLE";
+          world.dwellTimer = 0.20;
+          world.stageNote = `Near-cognate ${t.aa}-tRNA thermally unbound from A-site`;
+        } else {
+          // GTP hydrolysis! Pi pops off, EF-Tu.GDP spring releases & recoils into cytoplasm, A-tRNA flexes 72 A toward PTC!
+          spawnPi(ef.pos);
+          ef.hasGTP = false;
+          ef.mode = "free";
+          ef.trnaId = -1;
+          ef.cooldown = 1.6;
+          ef.vel[0] += entryDir[0] * 30 + (Math.random()-0.5)*18;
+          ef.vel[1] += entryDir[1] * 30 - 10 + (Math.random()-0.5)*18;
+          ef.vel[2] += entryDir[2] * 30 + (Math.random()-0.5)*18;
+          t.eftuId = -1;
+          t.mode = "accommodating";
+          world.activeEftuId = -1;
+          world.phase = "SWING_PTC";
+          world.ratchetTarget = 0.14;
+          world.headTarget = 0.16;
+          world.stageNote = `EF-Tu·GDP + Pi recoil -> ${t.aa}-tRNA elastically swinging 72 A to PTC`;
+        }
+      } else if (world.phase === "SWING_PTC") {
+        const t = world.trnas[world.aTrnaId];
+        if (item.outcome === "proofread_reject" && t.poseBlend >= 0.52) {
+          // Hopfield-Ninio proofreading rejection mid-swing! Weak PTC well releases & tRNA tumbles back out!
+          t.mode = "free";
+          t.vel[0] += entryDir[0] * 28 + (Math.random()-0.5)*16;
+          t.vel[1] += entryDir[1] * 28 + (Math.random()-0.5)*16;
+          t.vel[2] += entryDir[2] * 28 + (Math.random()-0.5)*16;
+          t.angVel[0] += (Math.random()-0.5)*2.0; t.angVel[2] += (Math.random()-0.5)*2.0;
+          world.aTrnaId = -1;
+          world.ratchetTarget = 0.0; world.headTarget = 0.0;
+          world.qIdx = (world.qIdx + 1) % world.queue.length;
+          world.phase = "IDLE";
+          world.dwellTimer = 0.25;
+          world.stageNote = `Proofreading rejected ${t.aa}-tRNA (1 GTP spent)`;
+        } else if (t.poseBlend >= 0.94) {
+          t.mode = "a_site";
+          world.ratchetTarget = 0.30; world.headTarget = 0.12;
+          if (item.outcome === "stall_chloram") {
+            world.phase = "STALL_CHLORAM";
+            world.stageNote = "CHLORAMPHENICOL BLOCKS 23S PTC · Peptide bond stalled";
+          } else {
+            world.phase = "PTC_BOND";
+            world.dwellTimer = 0.22;
+            world.stageNote = `23S PTC catalytic alignment (${t.aa}) between P & A tRNAs`;
+          }
+        }
+      } else if (world.phase === "PTC_BOND" && world.dwellTimer <= 0.0) {
+        const t = world.trnas[world.aTrnaId];
+        // CAUSAL HAND-OFF: promote the EXACT amino acid at A-tRNA 3'-CCA tip into chain[0] (0.0 A jump!)
+        const aCca = t.pts.length ? t.pts[t.pts.length - 1] : mach.trna_a[mach.trna_a.length - 1];
+        world.chain.unshift({
+          pos: [...aCca],
+          vel: [0, 0, 0],
+          aa: t.aa || "A",
+          isErr: !!t.isErr,
+          flash: 1.0,
+          emerged: false,
+          tunnelS: 0.0,
+        });
+        t.aa = null; // Now covalently part of the nascent chain!
+        world.chainOnA = true;
+        world.ratchetTarget = 0.85;
+        world.headTarget = 0.30;
+        // Draw the NEAREST free persistent EF-G.GTP swimming in the cytoplasm into the factor cleft!
+        let bestG = 0, bestD = 1e18;
+        for (const g of world.efgs) {
+          if (g.mode === "free") {
+            const d = Math.hypot(g.pos[0] - efgCleftDock[0], g.pos[1] - efgCleftDock[1], g.pos[2] - efgCleftDock[2]);
+            if (d < bestD) { bestD = d; bestG = g.id; }
+          }
+        }
+        const g = world.efgs[bestG];
+        g.mode = "docking"; g.hasGTP = true;
+        world.activeEfgId = g.id;
+        world.phase = "FUNNEL_EFG";
+        world.stageNote = t.isErr
+          ? `PTC MISSENSE BOND (${world.chain[0].aa}) -> EF-G·GTP funneling in`
+          : `PTC peptide bond (${world.chain[0].aa}) -> EF-G·GTP funneling in`;
+      } else if (world.phase === "FUNNEL_EFG") {
+        const g = world.efgs[world.activeEfgId];
+        const d = Math.hypot(g.pos[0] - efgCleftDock[0], g.pos[1] - efgCleftDock[1], g.pos[2] - efgCleftDock[2]);
+        if (d < 9.0) {
+          // EF-G hydrolyzes GTP -> Pi releases -> translocation potential wells switch A->P, P->E, mRNA +3 nt!
+          spawnPi(g.pos);
+          g.hasGTP = false;
+          g.mode = "pushing";
+          const tA = world.trnas[world.aTrnaId];
+          const tP = world.trnas[world.pTrnaId];
+          tA.mode = "translocating_ap"; tA.poseBlend = 1.0; tA.poseVel = 0.0;
+          tP.mode = "translocating_pe"; tP.poseBlend = 2.0; tP.poseVel = 0.0;
+          world.mrnaCodonTarget = item.codonAfter ?? (world.mrnaCodonTarget + 1);
+          world.ratchetTarget = 1.0;
+          world.headTarget = 1.0;
+          world.phase = "TRANSLOCATE";
+          world.stageNote = "EF-G·GTP drives translocation (A->P->E, mRNA +3 nt)";
+        }
+      } else if (world.phase === "TRANSLOCATE") {
+        const tA = world.trnas[world.aTrnaId];
+        const tP = world.trnas[world.pTrnaId];
+        if (tA.poseBlend >= 1.94 && tP.poseBlend >= 2.92) {
+          // Seamless physical handoff: translocated A-tRNA IS NOW P-tRNA (0.0 A jump!)
+          tA.mode = "p_site"; tA.poseBlend = 2.0;
+          world.pTrnaId = tA.id;
+          world.aTrnaId = -1;
+          world.chainOnA = false;
+          // Old P-tRNA unbinds organically out the E-site past L1 stalk into the persistent cytoplasmic pool!
+          tP.mode = "free";
+          tP.pos = [...TRNA_COM_E];
+          tP.rot = [0, 0, 0];
+          tP.vel = [mach.e_exit_dir[0]*28 + (Math.random()-0.5)*12, mach.e_exit_dir[1]*28 + (Math.random()-0.5)*12, mach.e_exit_dir[2]*28 + (Math.random()-0.5)*12];
+          tP.angVel = [(Math.random()-0.5)*1.4, (Math.random()-0.5)*1.4, (Math.random()-0.5)*1.4];
+
+          const g = world.efgs[world.activeEfgId];
+          if (item.outcome === "stall_fusidic" || (state.riboDrug === "fusidic" && world.qIdx >= world.queue.length - 1)) {
+            g.mode = "fusidic_locked";
+            world.ratchetTarget = 0.45; world.headTarget = 1.0;
+            world.phase = "STALL_FUSIDIC";
+            world.stageNote = "FUSIDIC ACID LOCKS EF-G·GDP · Post-translocation stall";
+          } else {
+            // EF-G.GDP unbinds and tumbles organically back into the persistent cytoplasmic pool!
+            g.mode = "free";
+            g.cooldown = 1.5;
+            g.vel = [entryDir[0]*28 + (Math.random()-0.5)*16, entryDir[1]*28 + (Math.random()-0.5)*16, entryDir[2]*28 + (Math.random()-0.5)*16];
+            world.activeEfgId = -1;
+            world.ratchetTarget = 0.0;
+            world.headTarget = 0.0;
+            world.qIdx++;
+            if (world.qIdx >= world.queue.length) {
+              // Completed full protein -> physically detach & release out 50S exit port!
+              resetCausalMachinery(true);
+            } else {
+              world.phase = "IDLE";
+              world.dwellTimer = 0.16;
+              world.stageNote = "EF-G·GDP & E-tRNA diffused away · A-site open";
+            }
+          }
         }
       }
     }
-    const cur = causal.episodes[causal.epIdx];
-    causal.curFrame = cur.fr;
-    state.riboCurFrame = cur.fr;
-    state.riboBioT = cur.fr ? cur.fr.t_bio_s : 0.0;
 
-    // Continuous smooth mechano-chemical coupling of 30S ratchet & 30S head swivel to the exact stage!
-    const u = causal.epU;
-    if (cur.kind === "translocate") {
-      return { targetRatchet: smooth01(u * 1.4), targetHead: smooth01((u - 0.35) / 0.65) };
-    } else if (cur.kind === "release_factors") {
-      return { targetRatchet: 1.0 - smooth01(u), targetHead: 1.0 - smooth01(u) };
-    } else if (cur.kind === "stall_fusidic") {
-      return { targetRatchet: 0.45, targetHead: 1.0 };
-    } else if (cur.kind === "peptide_transfer" || cur.kind === "stall_chloram") {
-      return { targetRatchet: 0.32, targetHead: 0.14 };
-    } else if (cur.kind === "gtpase_swing") {
-      return { targetRatchet: 0.14 * smooth01(u), targetHead: 0.18 * smooth01(u) };
+    // ============ INTEGRATE CONTINUOUS 3D LANGEVIN PHYSICS FOR ALL PERSISTENT ACTORS ============
+    const h = Math.min(0.035, simDt || (dt * 0.15)); // Gentle 310 K thermal life even when paused!
+    // 1. mRNA 2nd-order damped Langevin slide
+    const mAcc = (world.mrnaCodonTarget - world.mrnaCodonPos) * 28.0 + (Math.random() - 0.5) * 0.4;
+    world.mrnaCodonVel = world.mrnaCodonVel * Math.exp(-h * 9.5) + mAcc * h;
+    world.mrnaCodonPos += world.mrnaCodonVel * h;
+
+    // 2. All 10 persistent tRNAs
+    for (const t of world.trnas) {
+      if (t.mode === "free") {
+        applyCytoplasmForces(t.pos, t.vel, h, false);
+        const rDamp = Math.exp(-h * 2.5);
+        for (let c = 0; c < 3; c++) {
+          t.angVel[c] = t.angVel[c] * rDamp + (Math.random() - 0.5) * 2.2 * h;
+          t.rot[c] = wrapAngle(t.rot[c] + t.angVel[c] * h);
+        }
+        // Re-charge deacylated tRNAs by synthetase once they diffuse into outer cytoplasm (r > 145 A)
+        if (!t.aa && Math.hypot(t.pos[0], t.pos[1], t.pos[2]) > 145.0) {
+          t.aa = "MVKLAGTSFDERYIQN"[t.id % 16];
+        }
+        // Build rotated 38-nt 3D coordinates around t.pos
+        t.pts = TRNA_LOCAL_AT.map(lp => {
+          const rp = rotVecByEuler(lp, t.rot[0], t.rot[1], t.rot[2]);
+          return [t.pos[0] + rp[0], t.pos[1] + rp[1], t.pos[2] + rp[2]];
+        });
+      } else if (t.mode === "docking_at") {
+        // Funnel potential pulls CoM smoothly into TRNA_COM_AT & aligns Euler angles to [0,0,0] with 310 K thermal rocking!
+        pullToWell(t.pos, t.vel, TRNA_COM_AT, 26.0, 6.2, 22.0, h);
+        const rDamp = Math.exp(-h * 7.5);
+        for (let c = 0; c < 3; c++) {
+          const torq = -wrapAngle(t.rot[c]) * 28.0 + (Math.random() - 0.5) * 1.4;
+          t.angVel[c] = t.angVel[c] * rDamp + torq * h;
+          t.rot[c] = wrapAngle(t.rot[c] + t.angVel[c] * h);
+        }
+        t.pts = TRNA_LOCAL_AT.map(lp => {
+          const rp = rotVecByEuler(lp, t.rot[0], t.rot[1], t.rot[2]);
+          return [t.pos[0] + rp[0], t.pos[1] + rp[1], t.pos[2] + rp[2]];
+        });
+      } else if (t.mode === "accommodating") {
+        // Real 2nd-order damped elastic relaxation + 310 K fluctuations across the 72 A swing (poseBlend 0 -> 1)!
+        const acc = (1.0 - t.poseBlend) * 19.0 + (Math.random() - 0.5) * 0.9;
+        t.poseVel = t.poseVel * Math.exp(-h * 6.5) + acc * h;
+        t.poseBlend = Math.max(0.0, Math.min(1.0, t.poseBlend + t.poseVel * h));
+        const base = lerpPose(mach.trna_at, mach.trna_a, t.poseBlend);
+        // Subtle 310 K thermal rocking
+        const jx = Math.sin(performance.now() * 0.004 + t.id) * 0.45;
+        const jy = Math.cos(performance.now() * 0.0033 + t.id) * 0.45;
+        t.pts = shiftPose(base, [jx, jy, 0]);
+        t.pos = v3.lerp(TRNA_COM_AT, TRNA_COM_A, t.poseBlend);
+      } else if (t.mode === "a_site") {
+        t.poseBlend = 1.0;
+        const jx = Math.sin(performance.now() * 0.0038 + t.id) * 0.42;
+        const jy = Math.cos(performance.now() * 0.0031 + t.id) * 0.42;
+        t.pts = shiftPose(mach.trna_a, [jx, jy, 0]);
+        t.pos = [...TRNA_COM_A];
+      } else if (t.mode === "translocating_ap") {
+        const acc = (2.0 - t.poseBlend) * 20.0 + (Math.random() - 0.5) * 0.8;
+        t.poseVel = t.poseVel * Math.exp(-h * 6.8) + acc * h;
+        t.poseBlend = Math.max(1.0, Math.min(2.0, t.poseBlend + t.poseVel * h));
+        t.pts = lerpPose(mach.trna_a, mach.trna_p, t.poseBlend - 1.0);
+        t.pos = v3.lerp(TRNA_COM_A, TRNA_COM_P, t.poseBlend - 1.0);
+      } else if (t.mode === "p_site") {
+        t.poseBlend = 2.0;
+        const jx = Math.sin(performance.now() * 0.0029 + t.id) * 0.35;
+        const jy = Math.cos(performance.now() * 0.0025 + t.id) * 0.35;
+        t.pts = shiftPose(mach.trna_p, [jx, jy, 0]);
+        t.pos = [...TRNA_COM_P];
+      } else if (t.mode === "translocating_pe") {
+        const acc = (3.0 - t.poseBlend) * 20.0 + (Math.random() - 0.5) * 0.8;
+        t.poseVel = t.poseVel * Math.exp(-h * 6.8) + acc * h;
+        t.poseBlend = Math.max(2.0, Math.min(3.0, t.poseBlend + t.poseVel * h));
+        t.pts = lerpPose(mach.trna_p, mach.trna_e, t.poseBlend - 2.0);
+        t.pos = v3.lerp(TRNA_COM_P, TRNA_COM_E, t.poseBlend - 2.0);
+      }
     }
-    return { targetRatchet: 0.0, targetHead: 0.0 };
+
+    // 3. All 6 persistent EF-Tu proteins
+    const lowGtp = state.riboDrug === "low_gtp";
+    for (const ef of world.eftus) {
+      ef.cooldown = Math.max(0.0, ef.cooldown - h);
+      if (ef.mode === "docking") {
+        const t = world.trnas[ef.trnaId];
+        const tgt = t && t.pts.length ? [t.pts[t.pts.length-1][0] + 10, t.pts[t.pts.length-1][1] - 4, t.pts[t.pts.length-1][2] + 6] : mach.eftu_dock;
+        pullToWell(ef.pos, ef.vel, tgt, 30.0, 6.5, 18.0, h);
+      } else if (ef.mode === "paired") {
+        // Physically coupled by soft binding spring to its partner free aa-tRNA's 3'-CCA elbow!
+        const t = world.trnas[ef.trnaId];
+        if (t && t.mode === "free" && t.pts.length) {
+          const cca = t.pts[t.pts.length - 1];
+          pullToWell(ef.pos, ef.vel, [cca[0] + 6, cca[1] - 4, cca[2] + 4], 24.0, 6.0, 14.0, h);
+        } else {
+          ef.mode = "free"; ef.trnaId = -1;
+        }
+      } else {
+        applyCytoplasmForces(ef.pos, ef.vel, h, false);
+        // EF-Ts GDP->GTP nucleotide exchange in cytoplasm & re-association with a free charged tRNA
+        if (ef.cooldown <= 0.0) {
+          ef.hasGTP = !lowGtp;
+          if (!lowGtp) {
+            const partner = world.trnas.find(t => t.mode === "free" && t.eftuId < 0 && t.aa);
+            if (partner) {
+              partner.eftuId = ef.id; ef.trnaId = partner.id; ef.mode = "paired";
+            }
+          }
+        }
+      }
+    }
+
+    // 4. All 4 persistent EF-G translocases
+    for (const g of world.efgs) {
+      g.cooldown = Math.max(0.0, g.cooldown - h);
+      if (g.mode === "docking" || g.mode === "pushing" || g.mode === "fusidic_locked") {
+        pullToWell(g.pos, g.vel, efgCleftDock, 26.0, 6.4, 18.0, h);
+      } else {
+        applyCytoplasmForces(g.pos, g.vel, h, false);
+        if (g.cooldown <= 0.0) g.hasGTP = !lowGtp;
+      }
+    }
+
+    return { targetRatchet: world.ratchetTarget, targetHead: world.headTarget };
   }
 
   function updateCausalTranslationMachinery(delta50, bodyDelta, dt, tSec) {
-    if (!mach || !causal.episodes.length) return;
-    const ep = causal.episodes[causal.epIdx];
-    const u = causal.epU;
-    const entryDir = v3.norm(v3.sub(mach.eftu_entry, mach.eftu_dock));
-    const nearEntry = v3.add(mach.eftu_dock, v3.scale(entryDir, 36.0));
-    const entryVec = v3.scale(entryDir, 36.0);
-
-    // Compact rounded EF-G dock tucked cleanly inside the factor-binding cleft
-    const efgCleftDock = [mach.efg_dock[0] - 8.0, mach.efg_dock[1] + 10.0, mach.efg_dock[2] - 4.0];
-    const efgEntry = v3.add(efgCleftDock, v3.scale(entryDir, 36.0));
-
+    if (!mach || !world.trnas.length) return;
     const mulM = (M, p) => [
       M[0]*p[0] + M[4]*p[1] + M[8]*p[2] + M[12],
       M[1]*p[0] + M[5]*p[1] + M[9]*p[2] + M[13],
       M[2]*p[0] + M[6]*p[1] + M[10]*p[2] + M[14],
     ];
 
-    // Compute 100% continuous poses of P-tRNA, A-tRNA, E-tRNA, EF-Tu, EF-G, mRNA, and chain anchor!
-    let pPose = mach.trna_p;
-    let aPose = null;
-    let aColor = 3; // 3 = cyan cognate, 1 = pink near-cognate
-    let aCargoAA = null;
-    let aCargoErr = false;
-    let ePose = null;
-    let eftuPos = null, eftuGTP = false;
-    let efgPos = null, efgGTP = false, fusWedge = false;
-    let mrnaCodon = ep.fr ? ep.fr.codon_idx : 0;
-    let anchor50 = mach.trna_p[mach.trna_p.length - 1];
-
-    if (ep.kind === "decode_reject") {
-      // Smoothly approach (0..0.42), dwell testing codon (0.42..0.58), smoothly back out (0.58..1.0)!
-      const app = u < 0.42 ? smooth01(u / 0.42) : (u < 0.58 ? 1.0 : 1.0 - smooth01((u - 0.58) / 0.42));
-      aPose = shiftPose(mach.trna_at, v3.scale(entryVec, 1.0 - app));
-      aColor = 1;
-      aCargoAA = ep.aa; aCargoErr = true;
-      eftuPos = v3.lerp(nearEntry, mach.eftu_dock, app);
-      eftuGTP = true;
-      causal.stageNote = u < 0.58
-        ? `Decoding ${ep.fr.codon} vs near-cognate ${ep.aa}-tRNA`
-        : `Near-cognate ${ep.aa}-tRNA unbinding`;
-    } else if (ep.kind === "proofread_reject") {
-      // Approach (0..0.28), EF-Tu hydrolyzes GTP & leaves (0.28..0.55) while tRNA swings halfway, then recoils out (0.55..1.0)!
-      if (u < 0.28) {
-        const app = smooth01(u / 0.28);
-        aPose = shiftPose(mach.trna_at, v3.scale(entryVec, 1.0 - app));
-        eftuPos = v3.lerp(nearEntry, mach.eftu_dock, app);
-        eftuGTP = true;
-      } else if (u < 0.58) {
-        if (!ep.piSpawned) { ep.piSpawned = true; spawnPi(mach.eftu_dock); }
-        const sw = smooth01((u - 0.28) / 0.30);
-        aPose = lerpPose(mach.trna_at, mach.trna_a, sw * 0.55);
-        eftuPos = v3.lerp(mach.eftu_dock, nearEntry, sw);
-        eftuGTP = false;
-      } else {
-        const back = smooth01((u - 0.58) / 0.42);
-        const mid = lerpPose(mach.trna_at, mach.trna_a, 0.55 * (1.0 - back));
-        aPose = shiftPose(mid, v3.scale(entryVec, back));
-      }
-      aColor = 1; aCargoAA = ep.aa; aCargoErr = true;
-      causal.stageNote = `Hopfield-Ninio proofreading rejects ${ep.aa}-tRNA (1 GTP spent)`;
-    } else if (ep.kind === "arrive_decode") {
-      const app = smooth01(u);
-      aPose = shiftPose(mach.trna_at, v3.scale(entryVec, 1.0 - app));
-      aColor = ep.isCog ? 3 : 1;
-      aCargoAA = ep.aa; aCargoErr = !ep.isCog;
-      eftuPos = v3.lerp(nearEntry, mach.eftu_dock, app);
-      eftuGTP = true;
-      causal.stageNote = `${ep.isCog ? "Cognate" : "Missense"} ${ep.aa}-tRNA·EF-Tu·GTP docking at A-site`;
-    } else if (ep.kind === "gtpase_swing") {
-      // Pi pops at u=0, EF-Tu.GDP smoothly leaves (0..0.65), while A-tRNA swings all 72 A into 23S PTC (0..1.0)!
-      if (!ep.piSpawned) { ep.piSpawned = true; spawnPi(mach.eftu_dock); }
-      const sw = smooth01(u);
-      aPose = lerpPose(mach.trna_at, mach.trna_a, sw);
-      aColor = ep.isCog ? 3 : 1;
-      aCargoAA = ep.aa; aCargoErr = !ep.isCog;
-      if (u < 0.72) {
-        eftuPos = v3.lerp(mach.eftu_dock, nearEntry, smooth01(u / 0.72));
-        eftuGTP = false;
-      }
-      causal.stageNote = `EF-Tu·GDP leaves -> ${ep.aa}-tRNA swinging 72 A into PTC`;
-    } else if (ep.kind === "peptide_transfer" || ep.kind === "stall_chloram") {
-      // Both real 7K00 P-tRNA and A-tRNA meet side-by-side at 23S PTC!
-      aPose = mach.trna_a;
-      aColor = ep.isCog ? 3 : 1;
-      const aCca = mach.trna_a[mach.trna_a.length - 1];
-      if (ep.kind === "stall_chloram") {
-        aCargoAA = ep.aa; aCargoErr = false;
-        causal.stageNote = "CHLORAMPHENICOL BLOCKS 23S PTC · Peptide transfer stalled";
-      } else {
-        if (!ep.bonded && u >= 0.35) {
-          ep.bonded = true;
-          // ZERO BLIPPING: promote the EXACT amino acid sitting on A-tRNA 3'-CCA into chain[0]!
-          causal.chain.unshift({
-            pos: [...aCca],
-            vel: [0, 0, 0],
-            aa: ep.aa,
-            isErr: !!ep.isErr,
-            flash: 1.0,
-            emerged: false,
-            tunnelS: 0.0,
-          });
-        }
-        if (!ep.bonded) {
-          aCargoAA = ep.aa; aCargoErr = !!ep.isErr;
-        } else {
-          // Nascent chain is now covalently attached to A-tRNA's 3'-CCA tip!
-          anchor50 = aCca;
-        }
-        causal.stageNote = ep.isErr
-          ? `23S PTC MISSENSE BOND (${ep.aa}) formed`
-          : `23S PTC peptide bond (${ep.aa}) transferred P -> A tRNA`;
-      }
-    } else if (ep.kind === "translocate") {
-      // EF-G.GTP glides in (0..0.28), hydrolyzes GTP (Pi!), then pushes A->P, P->E, mRNA +3 nt (0.25..1.0)!
-      const efgIn = smooth01(u / 0.28);
-      efgPos = v3.lerp(efgEntry, efgCleftDock, efgIn);
-      efgGTP = u < 0.30;
-      if (u >= 0.30 && !ep.piSpawned) { ep.piSpawned = true; spawnPi(efgCleftDock); }
-      const tr = smooth01((u - 0.22) / 0.78);
-      // Old P-tRNA glides smoothly into E-site, A-tRNA (holding chain!) glides smoothly into P-site!
-      pPose = lerpPose(mach.trna_p, mach.trna_e, tr);
-      aPose = lerpPose(mach.trna_a, mach.trna_p, tr);
-      aColor = 0; // Now the peptidyl-tRNA becoming P-site tRNA!
-      anchor50 = aPose[aPose.length - 1];
-      mrnaCodon = ep.codonFrom + (ep.codonTo - ep.codonFrom) * tr;
-      causal.stageNote = "EF-G·GTP translocates A->P->E & slides mRNA +3 nt";
-    } else if (ep.kind === "release_factors") {
-      // Seamless handoff: new P-tRNA sits stationary at mach.trna_p (0.0 A jump!), while old E-tRNA & EF-G.GDP glide away!
-      const out = smooth01(u);
-      pPose = mach.trna_p;
-      anchor50 = mach.trna_p[mach.trna_p.length - 1];
-      ePose = shiftPose(mach.trna_e, v3.scale(mach.e_exit_dir, out * 38.0));
-      efgPos = v3.lerp(efgCleftDock, efgEntry, out);
-      efgGTP = false;
-      mrnaCodon = ep.codonAt;
-      causal.stageNote = "EF-G·GDP & spent E-tRNA leave -> A-site open";
-    } else if (ep.kind === "stall_fusidic") {
-      // Fusidic Acid traps EF-G.GDP cleanly in the cleft!
-      pPose = mach.trna_p;
-      anchor50 = mach.trna_p[mach.trna_p.length - 1];
-      efgPos = efgCleftDock;
-      efgGTP = false; fusWedge = true;
-      mrnaCodon = ep.codonAt;
-      causal.stageNote = "FUSIDIC ACID LOCKS EF-G·GDP · A-site blocked";
-    } else if (ep.kind === "stall_low_gtp") {
-      pPose = mach.trna_p;
-      anchor50 = mach.trna_p[mach.trna_p.length - 1];
-      mrnaCodon = ep.codonAt;
-      causal.stageNote = "LOW GTP / HIGH GDP · Waiting for GTP-charged ternary complex";
-    }
-
-    // Advance physical PBD + Langevin polypeptide chain anchored to exact live 3'-CCA tip!
+    // Anchor C-terminus of physical polypeptide directly to whichever persistent tRNA holds the ester bond!
+    const holder = world.chainOnA && world.aTrnaId >= 0 ? world.trnas[world.aTrnaId] : world.trnas[world.pTrnaId];
+    const anchor50 = (holder && holder.pts.length) ? holder.pts[holder.pts.length - 1] : mach.trna_p[mach.trna_p.length - 1];
     stepPhysicalPeptideChain(anchor50, dt);
 
     let k = 0;
@@ -2410,15 +2710,16 @@ async function boot() {
       k++;
     };
 
-    const drawTrna = (pts, backboneEl, transformM, isHigh = false) => {
-      for (let i = 0; i < pts.length; i++) {
+    const drawTrna = (pts, backboneEl, transformM, isHigh = false, dense = true) => {
+      const step = dense ? 1 : 2;
+      for (let i = 0; i < pts.length; i += step) {
         const isAc = Math.abs(i - mach.anticodon_idx) <= 2;
         const isCca = i >= pts.length - 3;
         const el = isAc ? 2 : (isCca ? 6 : backboneEl);
-        const rad = isAc ? 2.55 : (isCca ? 2.55 : 2.30);
+        const rad = isAc ? 2.5 : (isCca ? 2.5 : (dense ? 2.25 : 2.35));
         const wp = transformM ? mulM(transformM, pts[i]) : pts[i];
         push(wp, rad, el, isHigh && isCca ? 1 : 0);
-        if (i + 1 < pts.length) {
+        if (dense && i + 1 < pts.length) {
           const wp2 = transformM ? mulM(transformM, pts[i + 1]) : pts[i + 1];
           push([(wp[0]+wp2[0])*0.5, (wp[1]+wp2[1])*0.5, (wp[2]+wp2[2])*0.5], rad * 0.88, el, 0);
         }
@@ -2436,7 +2737,6 @@ async function boot() {
         for (const o of offs) push([centerW[0]+o[0], centerW[1]+o[1], centerW[2]+o[2]], o[3], 5, 0);
         if (hasGTP) push([centerW[0]-1.5, centerW[1]+4.8, centerW[2]+3.6], 2.4, 6, 1);
       } else {
-        // Compact globular 5-domain EF-G silhouette (tight ~18 A cluster, zero pointy broomstick!)
         const offs = [
           [0,0,0,4.0], [3.8,2.0,1.2,3.6], [-3.6,2.2,-1.4,3.6], [1.8,-3.6,1.6,3.5],
           [-2.6,-3.2,2.0,3.4], [5.8,4.6,-0.8,3.4], [7.6,7.4,-1.6,3.1], [8.8,10.2,-2.0,2.7],
@@ -2447,10 +2747,10 @@ async function boot() {
       }
     };
 
-    // 1. REAL SLIDING mRNA RIBBON (Chain X)
+    // 1. REAL SLIDING mRNA RIBBON (Chain X, driven by damped Langevin world.mrnaCodonPos!)
     const mrnaStr = (state.riboTraj && state.riboTraj.mrna) ? state.riboTraj.mrna : "AUGUCUAAAGAAAAGUUUGAACGUACAAAACCGCACGUUAACGUUGGU";
     const mPath = mach.mrna_path;
-    const ntShift = mrnaCodon * 3.0;
+    const ntShift = Math.max(0.0, world.mrnaCodonPos * 3.0);
     const ntInt = Math.floor(ntShift);
     const ntFrac = ntShift - ntInt;
     let prevMrnaW = null;
@@ -2470,27 +2770,38 @@ async function boot() {
       prevMrnaW = wp;
     }
 
-    // 2. REAL P-SITE, A-SITE, AND E-SITE L-SHAPED tRNAs (zero overlapping strobe copies!)
-    drawTrna(pPose, 0, delta50, false);
-    if (aPose) {
-      drawTrna(aPose, aColor, delta50, !!aCargoAA);
-      if (aCargoAA) {
-        const tipW = mulM(delta50, aPose[aPose.length - 1]);
-        push(tipW, 3.1, aCargoErr ? 1 : aaColorCode(aCargoAA), aCargoErr ? 2 : 1);
+    // 2. ALL 10 PERSISTENT L-SHAPED tRNAs (active bound tRNAs rendered full-density; free cytoplasm tRNAs when ambient toggle ON)
+    for (const t of world.trnas) {
+      if (!t.pts.length) continue;
+      const isBound = t.mode !== "free";
+      if (!isBound && !state.showLigands) continue;
+      let col = 3;
+      if (t.mode === "p_site" || t.mode === "translocating_ap" || t.mode === "translocating_pe") col = 0;
+      else if (isBound && !t.isCog) col = 1;
+      drawTrna(t.pts, col, delta50, isBound && !!t.aa, true);
+      if (t.aa) {
+        const tipW = mulM(delta50, t.pts[t.pts.length - 1]);
+        const errFl = (isBound && (!t.isCog || t.isErr)) ? 2 : (isBound ? 1 : 0);
+        push(tipW, isBound ? 3.1 : 2.5, (isBound && (!t.isCog || t.isErr)) ? 1 : aaColorCode(t.aa), errFl);
       }
     }
-    if (ePose) drawTrna(ePose, 0, delta50, false);
 
-    // 3. REAL EF-Tu / EF-G FACTORS
-    if (eftuPos) drawFactor(mulM(delta50, eftuPos), "eftu", eftuGTP);
-    if (efgPos) {
-      const ew = mulM(delta50, efgPos);
-      drawFactor(ew, "efg", efgGTP);
-      if (fusWedge) push([ew[0] - 4.0, ew[1] + 2.0, ew[2] + 5.0], 3.2, 1, 2);
+    // 3. ALL 6 PERSISTENT EF-Tu & 4 PERSISTENT EF-G FACTORS
+    for (const ef of world.eftus) {
+      const isBound = ef.mode === "docking";
+      if (!isBound && !state.showLigands) continue;
+      drawFactor(mulM(delta50, ef.pos), "eftu", ef.hasGTP);
+    }
+    for (const g of world.efgs) {
+      const isBound = g.mode !== "free";
+      if (!isBound && !state.showLigands) continue;
+      const gw = mulM(delta50, g.pos);
+      drawFactor(gw, "efg", g.hasGTP);
+      if (g.mode === "fusidic_locked") push([gw[0] - 4.0, gw[1] + 2.0, gw[2] + 5.0], 3.2, 1, 2);
     }
 
     // 4. REAL PHYSICAL NASCENT POLYPEPTIDE CHAIN (PTC -> 50S exit tunnel -> 3D self-folding!)
-    const ch = causal.chain;
+    const ch = world.chain;
     for (let i = 0; i < ch.length; i++) {
       const r = ch[i];
       const wp = mulM(delta50, r.pos);
@@ -2507,10 +2818,10 @@ async function boot() {
     }
 
     // 5. RELEASED COMPLETED PROTEINS DRIFTING OUT OF THE 50S EXIT PORT
-    for (let rp = causal.releasedProteins.length - 1; rp >= 0; rp--) {
-      const prot = causal.releasedProteins[rp];
+    for (let rp = world.releasedProteins.length - 1; rp >= 0; rp--) {
+      const prot = world.releasedProteins[rp];
       prot.age += dt;
-      if (prot.age > 10.0) { causal.releasedProteins.splice(rp, 1); continue; }
+      if (prot.age > 10.0) { world.releasedProteins.splice(rp, 1); continue; }
       for (let i = 0; i < prot.residues.length; i++) {
         const r = prot.residues[i];
         r.pos[0] += r.vel[0] * dt; r.pos[1] += r.vel[1] * dt; r.pos[2] += r.vel[2] * dt;
@@ -2519,44 +2830,16 @@ async function boot() {
     }
 
     // 6. GENTLE DIFFUSING INORGANIC PHOSPHATE (Pi) SPARKS FROM GTP HYDROLYSIS
-    const piDamp = Math.exp(-dt * 2.5);
-    for (let i = causal.piSparks.length - 1; i >= 0; i--) {
-      const sp = causal.piSparks[i];
+    const piDamp = Math.exp(-dt * 2.4);
+    for (let i = world.piSparks.length - 1; i >= 0; i--) {
+      const sp = world.piSparks[i];
       sp.age += dt;
-      if (sp.age > sp.maxAge) { causal.piSparks.splice(i, 1); continue; }
-      sp.vel[0] *= piDamp; sp.vel[1] *= piDamp; sp.vel[2] *= piDamp;
+      if (sp.age > sp.maxAge) { world.piSparks.splice(i, 1); continue; }
+      sp.vel[0] = sp.vel[0] * piDamp + (Math.random()-0.5)*5*Math.sqrt(dt);
+      sp.vel[1] = sp.vel[1] * piDamp + (Math.random()-0.5)*5*Math.sqrt(dt);
+      sp.vel[2] = sp.vel[2] * piDamp + (Math.random()-0.5)*5*Math.sqrt(dt);
       sp.pos[0] += sp.vel[0] * dt; sp.pos[1] += sp.vel[1] * dt; sp.pos[2] += sp.vel[2] * dt;
       push(mulM(delta50, sp.pos), 2.1, 6, 1);
-    }
-
-    // 7. AMBIENT CYTOPLASM POOL (quiet outer periphery r = 175..240 A)
-    if (state.showLigands) {
-      const lowGtp = state.riboDrug === "low_gtp";
-      for (const amb of ambientPool) {
-        amb.vel[0] = amb.vel[0] * 0.96 + (Math.random() - 0.5) * 1.5;
-        amb.vel[1] = amb.vel[1] * 0.96 + (Math.random() - 0.5) * 1.5;
-        amb.vel[2] = amb.vel[2] * 0.96 + (Math.random() - 0.5) * 1.5;
-        amb.pos[0] += amb.vel[0] * dt; amb.pos[1] += amb.vel[1] * dt; amb.pos[2] += amb.vel[2] * dt;
-        const r0 = Math.hypot(amb.pos[0], amb.pos[1], amb.pos[2]) + 1e-6;
-        if (r0 < 175.0) { const s = 175.0 / r0; amb.pos[0]*=s; amb.pos[1]*=s; amb.pos[2]*=s; }
-        if (r0 > 245.0) { const s = 245.0 / r0; amb.pos[0]*=s; amb.pos[1]*=s; amb.pos[2]*=s; }
-        const p = amb.pos;
-        if (amb.kind === "tc") {
-          push(p, 3.4, 5, 0);
-          push([p[0]+3.0, p[1]-1.5, p[2]+1.5], 3.0, 5, 0);
-          push([p[0]-2.8, p[1]-2.0, p[2]-1.0], 2.9, 5, 0);
-          for (let s = 0; s < 5; s++) push([p[0]+2.5+s*2.6, p[1]+2.0+s*2.2, p[2]-s*0.6], 2.0, s === 4 ? 2 : 3, 0);
-          push([p[0]-3.2, p[1]+2.8, p[2]+1.5], 2.3, aaColorCode(amb.aa), 0);
-          if (!lowGtp) push([p[0]-1.0, p[1]-3.6, p[2]+2.4], 1.9, 6, 1);
-        } else {
-          push(p, 3.4, 3, 0);
-          push([p[0]+3.0, p[1]-1.5, p[2]+1.2], 3.1, 3, 0);
-          push([p[0]-2.8, p[1]-1.8, p[2]-1.0], 3.0, 3, 0);
-          push([p[0]+4.5, p[1]+2.2, p[2]-0.8], 2.7, 3, 0);
-          push([p[0]+5.8, p[1]+5.2, p[2]-1.4], 2.3, 3, 0);
-          if (!lowGtp) push([p[0]-2.0, p[1]+2.8, p[2]+1.5], 1.9, 6, 1);
-        }
-      }
     }
 
     riboCausalCount = k;
