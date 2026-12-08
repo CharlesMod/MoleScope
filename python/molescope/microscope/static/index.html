@@ -216,24 +216,30 @@
   }
   .bench-btn:hover { background: linear-gradient(135deg, rgba(45,212,191,0.36), rgba(56,189,248,0.36)); }
 
-  /* 3D Projected Landmark Labels */
+  /* 3D Projected Landmark Labels (compact, semi-transparent, offset clear of active sites) */
   #labels { position: fixed; inset: 0; pointer-events: none; z-index: 6; overflow: hidden; }
   .lm-tag {
-    position: absolute; transform: translate(-50%, -100%);
-    background: rgba(6, 11, 22, 0.84); border: 1px solid rgba(56, 189, 248, 0.55);
-    color: #e0f2fe; font-family: var(--mono); font-size: 10.5px;
-    padding: 3px 8px; border-radius: 6px; white-space: nowrap;
-    box-shadow: 0 4px 16px rgba(0,0,0,0.5);
+    position: absolute; transform: translate(-50%, calc(-100% - 14px));
+    background: rgba(6, 11, 22, 0.58); border: 1px solid rgba(56, 189, 248, 0.42);
+    color: rgba(224, 242, 254, 0.90); font-family: var(--mono); font-size: 9.5px;
+    padding: 1.5px 6px; border-radius: 5px; white-space: nowrap;
+    box-shadow: 0 2px 10px rgba(0,0,0,0.35);
   }
   .lm-tag::after {
-    content: ""; position: absolute; left: 50%; bottom: -5px; margin-left: -3px;
-    width: 6px; height: 6px; border-radius: 50%; background: #38bdf8;
-    box-shadow: 0 0 8px #38bdf8;
+    content: ""; position: absolute; left: 50%; bottom: -14px; margin-left: -2.5px;
+    width: 5px; height: 5px; border-radius: 50%; background: rgba(56, 189, 248, 0.85);
+    box-shadow: 0 0 6px #38bdf8;
   }
-  .lm-tag.gold { border-color: rgba(251, 191, 36, 0.65); color: #fef3c7; }
-  .lm-tag.gold::after { background: #fbbf24; box-shadow: 0 0 8px #fbbf24; }
-  .lm-tag.mint { border-color: rgba(52, 211, 153, 0.65); color: #d1fae5; }
-  .lm-tag.mint::after { background: #34d399; box-shadow: 0 0 8px #34d399; }
+  .lm-tag::before {
+    content: ""; position: absolute; left: 50%; bottom: -10px; width: 1px; height: 10px;
+    background: rgba(56, 189, 248, 0.45);
+  }
+  .lm-tag.gold { border-color: rgba(251, 191, 36, 0.50); color: rgba(254, 243, 199, 0.92); }
+  .lm-tag.gold::before { background: rgba(251, 191, 36, 0.45); }
+  .lm-tag.gold::after { background: rgba(251, 191, 36, 0.85); box-shadow: 0 0 6px #fbbf24; }
+  .lm-tag.mint { border-color: rgba(52, 211, 153, 0.50); color: rgba(209, 250, 229, 0.92); }
+  .lm-tag.mint::before { background: rgba(52, 211, 153, 0.45); }
+  .lm-tag.mint::after { background: rgba(52, 211, 153, 0.85); box-shadow: 0 0 6px #34d399; }
 
   /* Benchmark Modal */
   .modal-bg {
@@ -303,7 +309,7 @@
 </div>
 
 <!-- Live Rodnina 37 C Translation Telemetry Bar (Ribosome mode) -->
-<div class="agtc-bar" id="ribo-bar" style="gap:11px;display:none;">
+<div class="agtc-bar" id="ribo-bar" style="gap:10px;display:none;flex-wrap:wrap;max-width:calc(100vw - 340px);">
   <span id="rb-state" style="background:rgba(56,189,248,0.22);color:#7dd3fc;border:1px solid rgba(56,189,248,0.45);padding:2px 8px;border-radius:6px;font-weight:700;">IDLE_EMPTY_A</span>
   <span>Codon <b id="rb-codon" style="color:#fbbf24;">AUG</b></span>
   <span>Peptide <span id="rb-pep" style="letter-spacing:0.06em;color:#e2e8f0;">-</span></span>
@@ -313,6 +319,8 @@
   <span>Rej <b id="rb-rej" style="color:#fbbf24;">0</b></span>
   <span>Err <b id="rb-err" style="color:#fb7185;">0</b></span>
   <span style="color:#94a3b8;"><b id="rb-tbio" style="color:#cbd5e1;">0</b> ms</span>
+  <span style="color:#64748b;">|</span>
+  <span id="rb-stage" style="color:#93c5fd;">Initiation</span>
 </div>
 
 <!-- Self-Stitch Live Thermodynamic Funnel Bar (Stitch mode) -->
@@ -3171,9 +3179,11 @@ async function boot() {
 
       const mulPt = (M, p) => [M[0]*p[0]+M[4]*p[1]+M[8]*p[2]+M[12], M[1]*p[0]+M[5]*p[1]+M[9]*p[2]+M[13], M[2]*p[0]+M[6]*p[1]+M[10]*p[2]+M[14]];
       l1Pt = mulPt(bodyDelta, aSite); l2Pt = mulPt(delta50, ptc); l3Pt = mulPt(delta50, exitPort);
-      lm1.textContent = `A-Site · ${causal.stageNote}`;
-      lm2.textContent = "PTC (23S A2451 · Peptide Transfer)";
-      lm3.textContent = "50S Exit Port (uL23/uL24)";
+      lm1.textContent = "A-Site";
+      lm2.textContent = "PTC";
+      lm3.textContent = "Exit Port";
+      const rbStEl = document.getElementById("rb-stage");
+      if (rbStEl) rbStEl.textContent = causal.stageNote;
 
       if (state.copies === 1) {
         updateCausalTranslationMachinery(delta50, bodyDelta, dt, tSec);
