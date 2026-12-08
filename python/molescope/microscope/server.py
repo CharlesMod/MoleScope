@@ -7,6 +7,7 @@ buffers, domain origins, active-site landmarks, and measured RTX 5080 RT-Core be
 from __future__ import annotations
 
 import argparse
+import heapq
 import json
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -58,6 +59,7 @@ class MicroscopeAssets:
         self.shell_bytes, shell_count, domain_meta = self._pack_domains(ribo)
         self.full_bytes, full_count = self._pack_full(ribo)
         kinematics = self._compute_clash_free_kinematics(ribo)
+        exit_tunnel = self._extract_exit_tunnel(ribo)
 
         bench_path = DOCS_DIR / "scaling_cliff_rtx5080.json"
         bench_data = json.loads(bench_path.read_text()) if bench_path.exists() else None
@@ -77,7 +79,9 @@ class MicroscopeAssets:
                     "a_site": ribo.a_site_center.tolist(),
                     "ptc": ribo.ptc_center.tolist(),
                     "exit_tunnel_axis": ribo.exit_tunnel_axis.tolist(),
+                    "exit_port": exit_tunnel["exit_port"],
                 },
+                "exit_tunnel": exit_tunnel,
                 "kinematics": kinematics,
                 "domains": domain_meta,
                 "benchmark": bench_data,
@@ -181,6 +185,116 @@ class MicroscopeAssets:
             "pivot_neck": pivot_neck.astype(float).tolist(),
             "axis_neck": ax_neck.astype(float).tolist(),
             "head_swivel_rad": float(np.radians(5.0)),  # 0 -> +5 deg swivel as child of 30S_body
+        }
+
+    @staticmethod
+    def _extract_exit_tunnel(ribo: Any) -> dict[str, Any]:
+        """Trace the true hollow 3D 50S polypeptide exit tunnel inside 1.98 A cryo-EM 7K00.
+
+        Uses a clearance-weighted 3D interior shortest-widest path through the real 50S
+        heavy atoms from 23S PTC (A2451/U2585) to the back solvent exit port (uL23/uL24/uL29),
+        followed by Gaussian centerline smoothing and uniform arc-length resampling.
+        """
+        cache_npz = Path(__file__).resolve().parents[3] / "data" / "structures" / "7K00_parsed.npz"
+        data = np.load(cache_npz, allow_pickle=False)
+        xyz50 = data["xyz"][data["domain_ids"] == 0]
+        tree50 = cKDTree(xyz50)
+
+        ptc = ribo.ptc_center.astype(np.float64)
+        axis = ribo.exit_tunnel_axis.astype(np.float64)
+        e0 = axis / (np.linalg.norm(axis) + 1e-12)
+        tmp = np.array([1.0, 0.0, 0.0]) if abs(e0[0]) < 0.8 else np.array([0.0, 1.0, 0.0])
+        e1 = np.cross(e0, tmp)
+        e1 /= np.linalg.norm(e1) + 1e-12
+        e2 = np.cross(e0, e1)
+
+        step = 2.0
+        ni, nj, nk = 62, 35, 35
+        ii = (np.arange(ni) - 2) * step
+        jj = (np.arange(nj) - nj // 2) * step
+        kk = (np.arange(nk) - nk // 2) * step
+        GI, GJ, GK = np.meshgrid(ii, jj, kk, indexing="ij")
+        pts = ptc + GI[..., None] * e0 + GJ[..., None] * e1 + GK[..., None] * e2
+        clr = tree50.query(pts.reshape(-1, 3))[0].reshape(ni, nj, nk)
+
+        seed_mask = (GI >= -2) & (GI <= 8) & (GJ * GJ + GK * GK <= 64)
+        si, sj, sk = np.unravel_index(int(np.argmax(np.where(seed_mask, clr, -1.0))), clr.shape)
+
+        inf = 1e18
+        dist = np.full((ni, nj, nk), inf)
+        parent = np.full((ni, nj, nk, 3), -1, dtype=np.int16)
+        dist[si, sj, sk] = 0.0
+        pq: list[tuple[float, int, int, int]] = [(0.0, int(si), int(sj), int(sk))]
+        nbrs = [
+            (di, dj, dk, float(np.sqrt(di * di + dj * dj + dk * dk) * step))
+            for di in (0, 1)
+            for dj in (-1, 0, 1)
+            for dk in (-1, 0, 1)
+            if not (di == 0 and dj == 0 and dk == 0)
+        ]
+
+        goal = (int(si), int(sj), int(sk))
+        while pq:
+            d_cur, i, j, k = heapq.heappop(pq)
+            if d_cur > dist[i, j, k]:
+                continue
+            if i >= 46 and clr[i, j, k] >= 9.0:
+                goal = (i, j, k)
+                break
+            for di, dj, dk, elen in nbrs:
+                ni_, nj_, nk_ = i + di, j + dj, k + dk
+                if 0 <= ni_ < ni and 0 <= nj_ < nj and 0 <= nk_ < nk:
+                    c = float(clr[ni_, nj_, nk_])
+                    if c < 2.6:
+                        continue
+                    ext_pen = 8.0 if (ni_ < 42 and c > 11.5) else 0.0
+                    wall_pen = (5.0 / max(c - 1.5, 0.25)) ** 3.5
+                    nd = d_cur + elen * (1.0 + wall_pen + ext_pen)
+                    if nd < dist[ni_, nj_, nk_]:
+                        dist[ni_, nj_, nk_] = nd
+                        parent[ni_, nj_, nk_] = (i, j, k)
+                        heapq.heappush(pq, (nd, ni_, nj_, nk_))
+
+        raw_pts = []
+        cur: tuple[int, int, int] | None = goal
+        while cur is not None and cur[0] >= 0:
+            raw_pts.append(pts[cur])
+            p = parent[cur]
+            cur = (int(p[0]), int(p[1]), int(p[2])) if p[0] >= 0 else None
+        raw_pts.reverse()
+        P = np.asarray(raw_pts, dtype=np.float64)
+
+        # Gentle Laplacian smoothing (5 passes, keeping endpoints fixed) to remove voxel staircase
+        S = P.copy()
+        for _ in range(5):
+            S[1:-1] = 0.25 * S[:-2] + 0.50 * S[1:-1] + 0.25 * S[2:]
+
+        # Resample to 48 uniform arc-length waypoints
+        seg = np.linalg.norm(np.diff(S, axis=0), axis=1)
+        arc = np.concatenate([[0.0], np.cumsum(seg)])
+        total_len = float(arc[-1])
+        u_grid = np.linspace(0.0, total_len, 48)
+        resampled = np.column_stack([np.interp(u_grid, arc, S[:, c]) for c in range(3)])
+        clearances = tree50.query(resampled)[0]
+
+        exit_port = resampled[-1]
+        exit_dir = resampled[-1] - resampled[-5]
+        exit_dir /= np.linalg.norm(exit_dir) + 1e-12
+
+        # Compute optimal cutaway normal perpendicular to the tunnel's best-fit plane (via SVD)
+        centered = resampled - resampled.mean(axis=0)
+        _, _, vt = np.linalg.svd(centered, full_matrices=False)
+        cut_normal = vt[2]  # smallest variance axis -> cutting plane contains the full curved tunnel!
+        cut_normal /= np.linalg.norm(cut_normal) + 1e-12
+
+        path_4 = np.column_stack([resampled, clearances])
+        return {
+            "path": path_4.round(3).tolist(),  # [[x, y, z, clearance_a], ...] in 50S world frame
+            "exit_port": exit_port.round(3).tolist(),
+            "exit_normal": exit_dir.round(4).tolist(),
+            "cut_normal": cut_normal.round(4).tolist(),
+            "length_a": round(total_len, 2),
+            "min_clearance_a": round(float(clearances.min()), 2),
         }
 
     @staticmethod

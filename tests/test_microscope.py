@@ -22,6 +22,10 @@ def test_microscope_assets_pack_and_meta():
     assert meta["provenance"]["shell_atom_count"] > 20_000
     assert meta["provenance"]["full_atom_count"] > 130_000
     assert len(meta["domains"]) == 4
+    et = meta["exit_tunnel"]
+    assert len(et["path"]) == 48
+    assert et["length_a"] >= 80.0
+    assert et["min_clearance_a"] >= 3.5, f"Exit tunnel clips 50S wall: min_clearance={et['min_clearance_a']} A"
 
     # Verify exact 24-byte/atom (6 float32) packed binary layout
     shell_arr = np.frombuffer(assets.shell_bytes, dtype=np.float32).reshape(-1, 6)

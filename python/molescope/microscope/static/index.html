@@ -1384,8 +1384,37 @@ async function boot() {
   const ligTimer = new Float32Array(N_LIG);
   const aSite = riboMeta.landmarks.a_site;
   const ptc = riboMeta.landmarks.ptc;
+  const exitTunnel = riboMeta.exit_tunnel;
+  const tunnelPath = exitTunnel ? exitTunnel.path : [[ptc[0], ptc[1], ptc[2], 5.0]];
+  const tunnelLen = exitTunnel ? exitTunnel.length_a : 100.0;
+  const exitPort = exitTunnel ? exitTunnel.exit_port : v3.add(ptc, v3.scale(v3.norm(riboMeta.landmarks.exit_tunnel_axis), 100.0));
   const tunnelAxis = v3.norm(riboMeta.landmarks.exit_tunnel_axis);
-  const tunnelCutN = v3.norm(v3.cross(v3.sub(aSite, ptc), tunnelAxis));
+  const exitOutDir = v3.norm(v3.add(
+    v3.scale(v3.norm(v3.sub(exitPort, ptc)), 0.70),
+    v3.scale(exitTunnel ? exitTunnel.exit_normal : tunnelAxis, 0.30)
+  ));
+  const tunnelCutN = exitTunnel ? v3.norm(exitTunnel.cut_normal) : v3.norm(v3.cross(v3.sub(aSite, ptc), tunnelAxis));
+  const tunnelMid = tunnelPath[Math.floor(tunnelPath.length * 0.5)].slice(0, 3);
+
+  // Orthonormal frame (exitU, exitV) around exitOutDir for co-translational folding outside exit port
+  const _exTmp = Math.abs(exitOutDir[0]) < 0.8 ? [1, 0, 0] : [0, 1, 0];
+  const exitU = v3.norm(v3.cross(exitOutDir, _exTmp));
+  const exitV = v3.cross(exitOutDir, exitU);
+
+  // Pre-build cumulative arc-length table for fast smooth sampling along the real 7K00 50S exit tunnel
+  const tunnelArc = new Float32Array(tunnelPath.length);
+  for (let i = 1; i < tunnelPath.length; i++) {
+    const a = tunnelPath[i - 1], b = tunnelPath[i];
+    tunnelArc[i] = tunnelArc[i - 1] + Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+  }
+  const tunnelTotalArc = tunnelArc[tunnelArc.length - 1] || tunnelLen;
+
+  // Dynamic nascent polypeptide buffer (up to 100 residues x 4 spheres/aa = 400 spheres)
+  const PEP_STARTER = "MSKEKFERTKPHVNVGTIGHVDHGKTTL"; // 28 N-terminal residues already in 50S tunnel
+  const MAX_PEP_SPHERES = 480;
+  const pepFloat = new Float32Array(MAX_PEP_SPHERES * 6);
+  const riboPepMesh = makeAtomVAO(pepFloat, true);
+  let riboPepCount = 0;
 
   for (let i = 0; i < N_LIG; i++) {
     const th = Math.random() * 6.28318, ph = Math.acos(2 * Math.random() - 1);
@@ -1466,6 +1495,8 @@ async function boot() {
     riboVelRatchet: 0.0,
     riboCurHead: 0.0,
     riboVelHead: 0.0,
+    riboSmoothAA: 0.0,
+    riboVelAA: 0.0,
     riboCurFrame: null,
     colorMode: 0,
     useFull: false,
@@ -1509,7 +1540,16 @@ async function boot() {
       { id: "overview", label: "70S Overview", fn: () => { cam.tTarget = [0, 0, 0]; cam.tDist = 375; cam.tYaw = 0.55; cam.tPitch = 0.22; setCut(false, 0); setCopies(1); } },
       { id: "asite", label: "A-Site Decoding", fn: () => { cam.tTarget = [...aSite]; cam.tDist = 115; cam.tYaw = 0.92; cam.tPitch = 0.15; setCut(false, 0); setCopies(1); setColorMode(1); } },
       { id: "ptc", label: "PTC Active Site", fn: () => { cam.tTarget = [...ptc]; cam.tDist = 120; cam.tYaw = -0.75; cam.tPitch = 0.18; setCut(true, Math.round(v3.dot(ptc, tunnelCutN) + 8)); setCopies(1); setColorMode(1); } },
-      { id: "tunnel", label: "Exit Tunnel Slice", fn: () => { const mid = v3.add(ptc, v3.scale(tunnelAxis, 30)); cam.tTarget = mid; cam.tDist = 235; cam.tYaw = 1.95; cam.tPitch = 0.12; state.cutAxis = "tunnel"; syncCutAxisUI(); setCut(true, Math.round(v3.dot(mid, tunnelCutN) + 2)); setCopies(1); setColorMode(0); } },
+      { id: "tunnel", label: "Exit Tunnel Slice", fn: () => {
+        // Align camera directly perpendicular to the real curved 7K00 exit-tunnel cutaway plane!
+        const cn = tunnelCutN;
+        const yaw = Math.atan2(cn[0], cn[2]);
+        const pitch = Math.asin(Math.max(-0.92, Math.min(0.92, cn[1])));
+        cam.tTarget = [...tunnelMid]; cam.tDist = 230; cam.tYaw = yaw; cam.tPitch = pitch;
+        state.cutAxis = "tunnel"; syncCutAxisUI();
+        setCut(true, Math.round(v3.dot(tunnelMid, tunnelCutN) + 2));
+        setCopies(1); setColorMode(0);
+      } },
       { id: "array", label: "Instanced Array", fn: () => { cam.tTarget = [0, 0, 0]; cam.tDist = 920; cam.tYaw = 0.65; cam.tPitch = 0.36; setCut(false, 0); setCopies(27); setColorMode(0); } },
     ],
   };
@@ -1663,6 +1703,8 @@ async function boot() {
       const data = await resp.json();
       state.riboTraj = data;
       state.riboBioT = 0.0;
+      state.riboSmoothAA = 0.0;
+      state.riboVelAA = 0.0;
       state.riboCurFrame = data.frames[0] || null;
       document.getElementById("rb-drug-desc").textContent = data.description;
     } catch (err) {
@@ -1858,6 +1900,140 @@ async function boot() {
     gl.bufferSubData(gl.ARRAY_BUFFER, 0, ligFloat);
   }
 
+  function aaColorCode(aa) {
+    // Maps amino acid chemistry to paletteNucleotide(el):
+    // 2=amber-gold (hydrophobic), 0=emerald (polar), 3=cyan (basic), 5=periwinkle (acidic)
+    if ("AVILMFWP".includes(aa)) return 2;
+    if ("KRH".includes(aa)) return 3;
+    if ("DE".includes(aa)) return 5;
+    return 0;
+  }
+
+  function sampleTunnelPos(s, tSec) {
+    // s = arc distance (A) from 23S PTC down the real 7K00 50S exit tunnel into cytoplasm
+    if (s <= tunnelTotalArc) {
+      let idx = 0;
+      while (idx < tunnelArc.length - 2 && tunnelArc[idx + 1] < s) idx++;
+      const a0 = tunnelArc[idx], a1 = tunnelArc[idx + 1];
+      const frac = Math.max(0, Math.min(1, (s - a0) / Math.max(1e-4, a1 - a0)));
+      const p0 = tunnelPath[idx], p1 = tunnelPath[idx + 1];
+      const x = p0[0] + (p1[0] - p0[0]) * frac;
+      const y = p0[1] + (p1[1] - p0[1]) * frac;
+      const z = p0[2] + (p1[2] - p0[2]) * frac;
+      const clr = p0[3] + (p1[3] - p0[3]) * frac;
+      // Tangent + gentle constrained helical/thermal wiggle strictly inside the real hollow tunnel
+      const tan = v3.norm([p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]]);
+      const tmp = Math.abs(tan[0]) < 0.8 ? [1, 0, 0] : [0, 1, 0];
+      const n1 = v3.norm(v3.cross(tan, tmp));
+      const n2 = v3.cross(tan, n1);
+      const wiggleR = Math.min(1.45, Math.max(0.25, (clr - 3.0) * 0.45));
+      const ph = s * 0.34 - tSec * 1.15;
+      const wx = (n1[0] * Math.cos(ph) + n2[0] * Math.sin(ph)) * wiggleR;
+      const wy = (n1[1] * Math.cos(ph) + n2[1] * Math.sin(ph)) * wiggleR;
+      const wz = (n1[2] * Math.cos(ph) + n2[2] * Math.sin(ph)) * wiggleR;
+      return { pos: [x + wx, y + wy, z + wz], tan, n1, n2, outside: false };
+    }
+    // Outside 50S exit port: co-translational alpha-helical / molten-globule folding in open cytoplasm!
+    const extra = s - tunnelTotalArc;
+    const sway = Math.sin(tSec * 1.25 - extra * 0.05) * (0.14 * Math.min(extra, 45.0));
+    const sway2 = Math.cos(tSec * 0.95 - extra * 0.04) * (0.12 * Math.min(extra, 45.0));
+    // Compacting helical pitch (~1.6 A axial rise per 3.4 A chain arc) forms a real emerging globule
+    const axial = extra * 0.52;
+    const coilR = Math.min(9.5, 2.2 + extra * 0.14);
+    const coilAng = extra * 0.44 + Math.sin(tSec * 0.8 + extra * 0.03) * 0.22;
+    const cx = exitPort[0] + exitOutDir[0] * axial + exitU[0] * (Math.cos(coilAng) * coilR + sway) + exitV[0] * (Math.sin(coilAng) * coilR + sway2);
+    const cy = exitPort[1] + exitOutDir[1] * axial + exitU[1] * (Math.cos(coilAng) * coilR + sway) + exitV[1] * (Math.sin(coilAng) * coilR + sway2);
+    const cz = exitPort[2] + exitOutDir[2] * axial + exitU[2] * (Math.cos(coilAng) * coilR + sway) + exitV[2] * (Math.sin(coilAng) * coilR + sway2);
+    const rOut = v3.norm([
+      exitU[0] * Math.cos(coilAng) + exitV[0] * Math.sin(coilAng),
+      exitU[1] * Math.cos(coilAng) + exitV[1] * Math.sin(coilAng),
+      exitU[2] * Math.cos(coilAng) + exitV[2] * Math.sin(coilAng),
+    ]);
+    return { pos: [cx, cy, cz], tan: exitOutDir, n1: rOut, n2: exitOutDir, outside: true };
+  }
+
+  function updateNascentPeptide(delta50, tSec) {
+    const traj = state.riboTraj;
+    const cf = state.riboCurFrame;
+    const synPep = (traj && traj.summary && traj.summary.peptide) ? traj.summary.peptide : "";
+    const errSet = new Set((traj && traj.summary && traj.summary.error_positions) ? traj.summary.error_positions : []);
+    const aaSmooth = Math.max(0.0, state.riboSmoothAA);
+    const aaLiveInt = Math.min(synPep.length, Math.floor(aaSmooth));
+    const fracStep = aaSmooth - Math.floor(aaSmooth);
+
+    // Full chain = 28 starter residues already inside the upper tunnel + newly synthesized residues
+    const totalN = Math.min(92, PEP_STARTER.length + aaLiveInt);
+    const mul50 = (p) => [
+      delta50[0]*p[0] + delta50[4]*p[1] + delta50[8]*p[2] + delta50[12],
+      delta50[1]*p[0] + delta50[5]*p[1] + delta50[9]*p[2] + delta50[13],
+      delta50[2]*p[0] + delta50[6]*p[1] + delta50[10]*p[2] + delta50[14],
+    ];
+
+    let k = 0;
+    const pushSphere = (wp, rad, el, flags) => {
+      if (k >= MAX_PEP_SPHERES) return;
+      const b = k * 6;
+      pepFloat[b + 0] = wp[0];
+      pepFloat[b + 1] = wp[1];
+      pepFloat[b + 2] = wp[2];
+      pepFloat[b + 3] = rad;
+      pepFloat[b + 4] = 0.0;
+      pepFloat[b + 5] = ((flags & 7) << 3) | ((el & 15) << 6);
+      k++;
+    };
+
+    const pitch = 3.55; // Extended polypeptide rise per residue inside 50S exit tunnel (A)
+    const isPtcCatalysis = cf && cf.state_name === "PEPTIDYL_TRANSFER";
+
+    // Iterate from C-terminus at PTC (idx = 0) outward to N-terminus emerging from 50S exit port
+    for (let idx = 0; idx < totalN; idx++) {
+      // Position along the full sequence (0 = N-terminus, totalN-1 = newest C-terminus at PTC)
+      const seqPos = totalN - 1 - idx;
+      let aa = "A";
+      let isErr = false;
+      if (seqPos < PEP_STARTER.length) {
+        aa = PEP_STARTER[seqPos];
+      } else {
+        const synIdx = seqPos - PEP_STARTER.length;
+        aa = synPep[synIdx] || "A";
+        isErr = errSet.has(synIdx);
+      }
+
+      // Smoothly extrude entire chain by fracStep * pitch as each new peptide bond forms
+      const s = (idx + fracStep) * pitch;
+      const sp = sampleTunnelPos(s, tSec);
+      const caW = mul50(sp.pos);
+      const el = aaColorCode(aa);
+      const isNewest = (idx === 0) && (fracStep < 0.45 || isPtcCatalysis);
+      const flags = isErr ? 2 : (isNewest ? 1 : 0);
+
+      // 1. Backbone C-alpha bead (bright pearl/silver, or red if missense error, or gold at PTC)
+      pushSphere(caW, isErr ? 2.45 : 2.15, isErr ? 1 : 4, flags);
+
+      // 2. Peptide-bond linker bead halfway to next residue -> continuous physical polypeptide chain!
+      if (idx + 1 < totalN) {
+        const spMid = sampleTunnelPos(s + pitch * 0.5, tSec);
+        pushSphere(mul50(spMid.pos), 1.65, isErr ? 1 : 4, isErr ? 2 : 0);
+      }
+
+      // 3. Chemically colored R-sidechain protruding gently perpendicular to backbone
+      const scAng = seqPos * 2.15;
+      const scOff = 2.05;
+      const scLocal = [
+        sp.pos[0] + (sp.n1[0] * Math.cos(scAng) + sp.n2[0] * Math.sin(scAng)) * scOff,
+        sp.pos[1] + (sp.n1[1] * Math.cos(scAng) + sp.n2[1] * Math.sin(scAng)) * scOff,
+        sp.pos[2] + (sp.n1[2] * Math.cos(scAng) + sp.n2[2] * Math.sin(scAng)) * scOff,
+      ];
+      pushSphere(mul50(scLocal), isErr ? 2.55 : 2.05, isErr ? 1 : el, flags);
+    }
+
+    riboPepCount = k;
+    if (k > 0) {
+      gl.bindBuffer(gl.ARRAY_BUFFER, riboPepMesh.vbo);
+      gl.bufferSubData(gl.ARRAY_BUFFER, 0, pepFloat.subarray(0, k * 6));
+    }
+  }
+
   function updateScaleBar(proj, h) {
     const pxPerA = (proj[5] * 0.5 * h) / cam.dist;
     const candidates = [5, 10, 20, 50, 100, 200, 500, 1000];
@@ -2026,7 +2202,11 @@ async function boot() {
           const isStallPreset = (state.riboDrug === "fusidic" || state.riboDrug === "chloramphenicol" || state.riboDrug === "low_gtp");
           const bioScale = isStallPreset ? 0.14 : 0.06;
           state.riboBioT += dt * bioScale * state.speed;
-          if (state.riboBioT > maxBioT + 0.20) state.riboBioT = 0.0;
+          if (state.riboBioT > maxBioT + 0.20) {
+            state.riboBioT = 0.0;
+            state.riboSmoothAA = 0.0;
+            state.riboVelAA = 0.0;
+          }
         }
         // Binary search latest KMC frame at t_bio_s <= state.riboBioT & smoothstep-blend to next
         let lo = 0, hi = frs.length - 1;
@@ -2043,6 +2223,8 @@ async function boot() {
         const sT = rawT * rawT * (3.0 - 2.0 * rawT);
         targetU = state.ratchet ? (f0.ratchet_u + (f1.ratchet_u - f0.ratchet_u) * sT) : 0.0;
         targetH = state.ratchet ? (f0.head_u + (f1.head_u - f0.head_u) * sT) : 0.0;
+        const targetAA = f0.aa_count + (f1.aa_count - f0.aa_count) * rawT;
+        [state.riboSmoothAA, state.riboVelAA] = stepSpring(state.riboSmoothAA, state.riboVelAA, targetAA, 4.5, dt);
       }
 
       // Critically damped viscous glide (omega = 4.2 rad/s) + gentle 310 K slow breathing
@@ -2071,12 +2253,16 @@ async function boot() {
       m3 = mat4Mul(trnaDelta, mat4Translate(doms[3].origin));
 
       const mulPt = (M, p) => [M[0]*p[0]+M[4]*p[1]+M[8]*p[2]+M[12], M[1]*p[0]+M[5]*p[1]+M[9]*p[2]+M[13], M[2]*p[0]+M[6]*p[1]+M[10]*p[2]+M[14]];
-      l1Pt = mulPt(bodyDelta, aSite); l2Pt = mulPt(delta50, ptc); l3Pt = null;
+      l1Pt = mulPt(bodyDelta, aSite); l2Pt = mulPt(delta50, ptc); l3Pt = mulPt(delta50, exitPort);
       const stLabel = state.riboCurFrame ? state.riboCurFrame.state_name : "IDLE_EMPTY_A";
       lm1.textContent = `A-Site Decoding (16S A1492) · ${stLabel}`;
       lm2.textContent = "PTC (23S A2451)";
+      lm3.textContent = "50S Exit Port (Nascent Peptide)";
 
-      if (state.showLigands && state.copies === 1) stepRiboLigands(dt);
+      if (state.copies === 1) {
+        updateNascentPeptide(delta50, tSec);
+        if (state.showLigands) stepRiboLigands(dt);
+      }
     }
 
     // Cutaway plane in world & view space
@@ -2154,6 +2340,14 @@ async function boot() {
         gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, activeMesh.count);
       }
       renderedCount += activeMesh.count * copies.length;
+
+      if (state.copies === 1 && riboPepCount > 0) {
+        gl.uniform1i(GU.isLigand, 2);
+        gl.uniform3f(GU.copyOff, 0, 0, 0); gl.uniform1f(GU.copyYaw, 0);
+        gl.bindVertexArray(riboPepMesh.vao);
+        gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, riboPepCount);
+        renderedCount += riboPepCount;
+      }
 
       if (state.showLigands && state.copies === 1) {
         gl.uniform1i(GU.isLigand, 1);
