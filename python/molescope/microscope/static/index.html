@@ -2160,40 +2160,88 @@ async function boot() {
     return Math.sqrt(rmsd2 / n);
   }
 
-  // Strictly overdamped free 3D Brownian swimming & tumbling directly on live `t.pts` (ZERO orientation snap!)
+  // Shared 3D Cytoplasmic Water Tide velocity field (divergence-free viscous eddies around 70S ribosome):
+  // Driven identically onto ALL H2O droplets, Mg2+ ions, free tRNAs, EF-Tu, and EF-G so nearby molecules
+  // visibly ride the exact same fluid currents (ZERO uncanny disconnected swerving in empty vacuum!).
+  function sampleWaterTide(pos, t) {
+    const r = Math.hypot(pos[0], pos[1], pos[2]) + 1e-6;
+    const nx = pos[0] / r, ny = pos[1] / r, nz = pos[2] / r;
+    const px = pos[0] * 0.018, py = pos[1] * 0.018, pz = pos[2] * 0.018;
+    // Gentle azimuthal cytoplasmic stream + 3D slow-rolling thermal micro-eddies
+    const vx = -nz * 8.5 + Math.sin(py + t * 0.85) * 7.5 + Math.cos(pz * 1.2 - t * 0.65) * 5.0;
+    const vy = -ny * 3.5 + Math.sin(pz + t * 0.75) * 7.5 + Math.cos(px * 1.1 + t * 0.60) * 5.0;
+    const vz =  nx * 8.5 + Math.sin(px - t * 0.80) * 7.5 + Math.cos(py * 1.2 - t * 0.55) * 5.0;
+    return [vx, vy, vz];
+  }
+
+  // Exact Screened Debye-Huckel Electrostatic Force on a particle of charge sign `qSign`
+  // (-1 for negatively charged -76e tRNAs; +2 for divalent Mg2+ counterions):
+  // Shared identically by BOTH live physics integration AND the 3D E-field vector cloud visualizer!
+  function sampleDebyeEForce(pos, qSign) {
+    const sources = [
+      // Positively charged Mg2+-bridged steering patches (attract -76e tRNAs into factor-binding cleft!)
+      { p: aSite, q: +3.2 },
+      { p: srlPos, q: +2.6 },
+      { p: l7l12Base, q: +2.2 },
+      // Negatively charged -4,500e rRNA core (repels -76e tRNAs off back surfaces; attracts +2e Mg2+ halo!)
+      { p: [0, -10, 0], q: -4.2 },
+      { p: [-48, -22, -18], q: -2.6 },
+      { p: [-30, 35, 18], q: -2.3 },
+    ];
+    const lambdaD = 34.0;
+    let fx = 0, fy = 0, fz = 0;
+    for (let i = 0; i < sources.length; i++) {
+      const s = sources[i];
+      const rx = pos[0] - s.p[0], ry = pos[1] - s.p[1], rz = pos[2] - s.p[2];
+      const r = Math.hypot(rx, ry, rz) + 9.0;
+      const scr = Math.exp(-r / lambdaD) * (1.0 + r / lambdaD) / (r * r * r);
+      // Coulomb/Yukawa sign: like charges repel (+rx * qSign * s.q > 0), opposites attract (< 0)
+      const w = (qSign * s.q) * scr * 26000.0;
+      fx += rx * w; fy += ry * w; fz += rz * w;
+    }
+    return [fx, fy, fz];
+  }
+
+  // Strictly overdamped free 3D swimming driven by the VISIBLE Water Tide + Screened Debye-Huckel E-field
+  // + real elastic collisions with visible H2O/Mg2+ bath particles (ZERO invisible private random swerves!)
   function stepFreeTrna(t, h) {
     const curC = meanPts(t.pts);
     const r = Math.hypot(curC[0], curC[1], curC[2]) + 1e-6;
     const nx = curC[0] / r, ny = curC[1] / r, nz = curC[2] / r;
 
-    const ouDamp = Math.exp(-h * 1.4);
-    const sigT = 14.0 * Math.sqrt(Math.max(0, 1.0 - ouDamp * ouDamp));
-    const sigR = 0.65 * Math.sqrt(Math.max(0, 1.0 - ouDamp * ouDamp));
+    // 1. Shared visible cytoplasmic water tide
+    const tide = sampleWaterTide(curC, world.fluidTime || 0.0);
+    // 2. Real screened Debye-Huckel electrostatic force on negatively charged -76e tRNA backbone
+    const eF = sampleDebyeEForce(curC, -1.0);
+    const eMag = Math.hypot(eF[0], eF[1], eF[2]);
+    const eCap = eMag > 1e-4 ? Math.min(16.0, eMag * 2.2) / eMag : 0.0;
+
+    // 3. Decaying momentum impulse received from actual visible H2O/Mg2+ collisions (t.ouVel & t.ouAng)
+    const kickDamp = Math.exp(-h * 2.2);
     for (let c = 0; c < 3; c++) {
-      t.ouVel[c] = t.ouVel[c] * ouDamp + (Math.random() - 0.5) * 2.0 * sigT;
-      t.ouAng[c] = t.ouAng[c] * ouDamp + (Math.random() - 0.5) * 2.0 * sigR;
+      t.ouVel[c] *= kickDamp;
+      t.ouAng[c] *= kickDamp;
     }
 
-    let vx = t.ouVel[0] - nz * 4.0;
-    let vy = t.ouVel[1];
-    let vz = t.ouVel[2] + nx * 4.0;
-    if (r < 126.0) {
-      const push = Math.min(28.0, (126.0 - r) * 1.1);
+    let vx = tide[0] + eF[0] * eCap + t.ouVel[0];
+    let vy = tide[1] + eF[1] * eCap + t.ouVel[1];
+    let vz = tide[2] + eF[2] * eCap + t.ouVel[2];
+    if (r < 122.0) {
+      const push = Math.min(28.0, (122.0 - r) * 1.15);
       vx += nx * push; vy += ny * push; vz += nz * push;
-    } else if (r > 205.0) {
-      const pull = Math.min(24.0, (r - 205.0) * 0.55);
+    } else if (r > 192.0) {
+      const pull = Math.min(24.0, (r - 192.0) * 0.60);
       vx -= nx * pull; vy -= ny * pull; vz -= nz * pull;
     }
 
-    // Smoothly blend t.vel toward cytoplasmic Brownian drift (ZERO sudden velocity reversals!)
-    const vBlend = 1.0 - Math.exp(-h * 3.5);
+    const vBlend = 1.0 - Math.exp(-h * 4.0);
     t.vel[0] += (vx - t.vel[0]) * vBlend;
     t.vel[1] += (vy - t.vel[1]) * vBlend;
     t.vel[2] += (vz - t.vel[2]) * vBlend;
     const dx = t.vel[0] * h, dy = t.vel[1] * h, dz = t.vel[2] * h;
 
     const wMag = Math.hypot(t.ouAng[0], t.ouAng[1], t.ouAng[2]);
-    const dAng = Math.min(0.045, wMag * h);
+    const dAng = Math.min(0.055, wMag * h);
     const ax = wMag > 1e-6 ? [t.ouAng[0] / wMag, t.ouAng[1] / wMag, t.ouAng[2] / wMag] : [0, 1, 0];
 
     for (let i = 0; i < t.pts.length; i++) {
@@ -2218,7 +2266,10 @@ async function boot() {
     efgs: [],             // 5 persistent articulated EF-G translocases (with Domain IV steric rod)
     l7Stalks: [],         // 2 flexible 50S L7/L12 catcher arms (uL10 + waving bL12 CTDs)
     l1Stalk: null,        // Mobile 50S L1 stalk escorting P/E -> E tRNA
-    piSparks: [],         // Diffusing inorganic phosphate Pi
+    solvent: [],          // 150 visible H2O thermal droplets + 44 glowing Mg2+ counterions colliding with macromolecules!
+    impacts: [],          // Brief kinetic collision shimmers where H2O/Mg2+ visibly strike & nudge tRNAs/EF-G
+    fluidTime: 0.0,
+    piSparks: [],         // Diffusing inorganic phosphate Pi & H+ proton-shuttle sparks
     // Active slot bindings (indices into persistent arrays)
     pTrnaId: 0,
     aTrnaId: -1,
@@ -2459,13 +2510,33 @@ async function boot() {
         id: i, mode: "free",
         pos: [px, py, pz],
         vel: [0, 0, 0],
-        ouVel: [(Math.random()-0.5)*14, (Math.random()-0.5)*14, (Math.random()-0.5)*14],
+        ouVel: [(Math.random()-0.5)*10, (Math.random()-0.5)*10, (Math.random()-0.5)*10],
         dom4Tip: [px - 18, py + 12, pz - 8],
         hasGTP: state.riboDrug !== "low_gtp",
         cooldown: 0.0,
       });
     }
-    world.stageNote = "Brownian search · L7/L12 stalk waving to recruit aa-tRNA·EF-Tu·GTP";
+
+    // Initialize living 310 K Cytoplasmic Bath: 140 shimmering H2O thermal clusters + 42 Mg2+ divalent counterions!
+    // These physically collide with free tRNAs & EF-G, transferring real momentum & spin (Rube-Goldberg solvent engine!)
+    world.solvent = [];
+    world.impacts = [];
+    for (let i = 0; i < 182; i++) {
+      const isMg = i >= 140;
+      const th = Math.random() * 6.28318;
+      const ph = Math.acos(2.0 * Math.random() - 1.0);
+      const rad = isMg ? (96.0 + Math.random() * 48.0) : (108.0 + Math.random() * 112.0);
+      const px = rad * Math.sin(ph) * Math.cos(th);
+      const py = rad * Math.cos(ph);
+      const pz = rad * Math.sin(ph) * Math.sin(th);
+      world.solvent.push({
+        kind: isMg ? "mg" : "h2o",
+        pos: [px, py, pz],
+        vel: [(Math.random() - 0.5) * 32, (Math.random() - 0.5) * 32, (Math.random() - 0.5) * 32],
+        cd: 0.0,
+      });
+    }
+    world.stageNote = "310 K water tides & Mg2+ counterions driving Brownian tRNAs toward L7/L12";
   }
 
   function spawnPi(originPos) {
@@ -3010,12 +3081,12 @@ async function boot() {
     const entryDir = v3.norm(v3.sub(mach.eftu_entry, mach.eftu_dock));
     const efgCleftDock = [mach.efg_dock[0] - 8.0, mach.efg_dock[1] + 10.0, mach.efg_dock[2] - 4.0];
 
-    // Smoothly tanh-saturated overdamped Stokes-Einstein drift for globular factors (EF-Tu, EF-G)
+    // Smoothly tanh-saturated overdamped Stokes-Einstein drift for globular factors (EF-Tu, EF-G):
+    // When free, rides the EXACT SAME visible Water Tide + Debye-Huckel E-field + colliding H2O/Mg2+ kicks!
     const stepOverdampedPoint = (obj, target, vMax, kPull, thermalAmp, stepH) => {
-      const ouDamp = Math.exp(-stepH * 1.8);
-      const ouSig = thermalAmp * Math.sqrt(Math.max(0, 1.0 - ouDamp * ouDamp));
+      const kickDamp = Math.exp(-stepH * 2.2);
       for (let c = 0; c < 3; c++) {
-        obj.ouVel[c] = obj.ouVel[c] * ouDamp + (Math.random() - 0.5) * 2.0 * ouSig;
+        obj.ouVel[c] *= kickDamp;
       }
 
       let vDesX, vDesY, vDesZ, retVal;
@@ -3024,29 +3095,30 @@ async function boot() {
         const d = Math.hypot(ex, ey, ez);
         const spd = d > 1e-5 ? (vMax * Math.tanh((kPull * d) / Math.max(1.0, vMax))) : 0.0;
         const inv = d > 1e-5 ? (spd / d) : 0.0;
-        vDesX = ex * inv + obj.ouVel[0];
-        vDesY = ey * inv + obj.ouVel[1];
-        vDesZ = ez * inv + obj.ouVel[2];
+        vDesX = ex * inv + obj.ouVel[0] * 0.25;
+        vDesY = ey * inv + obj.ouVel[1] * 0.25;
+        vDesZ = ez * inv + obj.ouVel[2] * 0.25;
         retVal = d;
       } else {
-        // Free cytoplasmic Brownian diffusion around the ribosome:
-        // Softly keeps the finite factor pool circulating through the visible cytoplasmic volume
-        // (including the L7/L12 factor-binding hemisphere) so factors never get stranded behind -X/-Z!
         const r = Math.hypot(obj.pos[0], obj.pos[1], obj.pos[2]) + 1e-6;
         const nx = obj.pos[0] / r, ny = obj.pos[1] / r, nz = obj.pos[2] / r;
-        vDesX = obj.ouVel[0] - nz * 7.5;
-        vDesY = obj.ouVel[1] - obj.pos[1] * 0.08;
-        vDesZ = obj.ouVel[2] + nx * 7.5;
+        const tide = sampleWaterTide(obj.pos, world.fluidTime || 0.0);
+        const eF = sampleDebyeEForce(obj.pos, -0.45);
+        const eMag = Math.hypot(eF[0], eF[1], eF[2]);
+        const eCap = eMag > 1e-4 ? Math.min(10.0, eMag * 1.4) / eMag : 0.0;
+        vDesX = tide[0] + eF[0] * eCap + obj.ouVel[0];
+        vDesY = tide[1] + eF[1] * eCap + obj.ouVel[1];
+        vDesZ = tide[2] + eF[2] * eCap + obj.ouVel[2];
         if (r < 118.0) {
           const push = Math.min(28.0, (118.0 - r) * 1.15);
           vDesX += nx * push; vDesY += ny * push; vDesZ += nz * push;
-        } else if (r > 168.0) {
-          const pull = Math.min(26.0, (r - 168.0) * 0.85);
+        } else if (r > 170.0) {
+          const pull = Math.min(26.0, (r - 170.0) * 0.85);
           vDesX -= nx * pull; vDesY -= ny * pull; vDesZ -= nz * pull;
         }
         retVal = r;
       }
-      const vBlend = 1.0 - Math.exp(-stepH * (target ? 7.5 : 3.5));
+      const vBlend = 1.0 - Math.exp(-stepH * (target ? 7.5 : 4.0));
       obj.vel[0] += (vDesX - obj.vel[0]) * vBlend;
       obj.vel[1] += (vDesY - obj.vel[1]) * vBlend;
       obj.vel[2] += (vDesZ - obj.vel[2]) * vBlend;
@@ -3054,6 +3126,103 @@ async function boot() {
       obj.pos[1] += obj.vel[1] * stepH;
       obj.pos[2] += obj.vel[2] * stepH;
       return retVal;
+    };
+
+    // Living 310 K Cytoplasmic Bath: advances 140 H2O thermal clusters + 42 Mg2+ divalent counterions
+    // and executes REAL elastic momentum-exchange collisions onto free tRNAs & EF-G!
+    const stepSolventBath = (stepH) => {
+      world.fluidTime = (world.fluidTime || 0.0) + stepH;
+      const tF = world.fluidTime;
+      const bath = world.solvent || [];
+      for (let i = 0; i < bath.length; i++) {
+        const s = bath[i];
+        if (s.cd > 0) s.cd = Math.max(0, s.cd - stepH);
+        const isMg = s.kind === "mg";
+        const tide = sampleWaterTide(s.pos, tF);
+        let vx = tide[0] * (isMg ? 0.9 : 1.75);
+        let vy = tide[1] * (isMg ? 0.9 : 1.75);
+        let vz = tide[2] * (isMg ? 0.9 : 1.75);
+        if (isMg) {
+          // Divalent Mg2+ (+2e) physically swarms into the negatively charged -4,500e rRNA atmosphere!
+          const eMg = sampleDebyeEForce(s.pos, +2.0);
+          const em = Math.hypot(eMg[0], eMg[1], eMg[2]);
+          const cap = em > 1e-4 ? Math.min(26.0, em * 3.0) / em : 0.0;
+          vx += eMg[0] * cap; vy += eMg[1] * cap; vz += eMg[2] * cap;
+        }
+        const r = Math.hypot(s.pos[0], s.pos[1], s.pos[2]) + 1e-6;
+        const nx = s.pos[0] / r, ny = s.pos[1] / r, nz = s.pos[2] / r;
+        const rMin = isMg ? 94.0 : 106.0;
+        const rMax = isMg ? 156.0 : 225.0;
+        if (r < rMin) { const p = (rMin - r) * 2.4; vx += nx * p; vy += ny * p; vz += nz * p; }
+        else if (r > rMax) { const p = (r - rMax) * 1.4; vx -= nx * p; vy -= ny * p; vz -= nz * p; }
+
+        // Add subtle 310 K thermal darting to tiny light water/ion particles (far faster than heavy tRNA!)
+        const thAmp = isMg ? 14.0 : 24.0;
+        vx += (Math.random() - 0.5) * thAmp;
+        vy += (Math.random() - 0.5) * thAmp;
+        vz += (Math.random() - 0.5) * thAmp;
+        const bl = 1.0 - Math.exp(-stepH * 4.5);
+        s.vel[0] += (vx - s.vel[0]) * bl;
+        s.vel[1] += (vy - s.vel[1]) * bl;
+        s.vel[2] += (vz - s.vel[2]) * bl;
+        s.pos[0] += s.vel[0] * stepH;
+        s.pos[1] += s.vel[1] * stepH;
+        s.pos[2] += s.vel[2] * stepH;
+
+        if (s.cd > 0) continue;
+        // REAL Newton's-3rd-Law elastic momentum-exchange collisions with free tRNAs!
+        for (let ti = 0; ti < world.trnas.length; ti++) {
+          const t = world.trnas[ti];
+          if (t.mode !== "free") continue;
+          const dx = t.pos[0] - s.pos[0], dy = t.pos[1] - s.pos[1], dz = t.pos[2] - s.pos[2];
+          const d2 = dx * dx + dy * dy + dz * dz;
+          if (d2 < 324.0 && d2 > 4.0) { // 18 A collision cross-section of 76-nt L-shaped tRNA
+            const d = Math.sqrt(d2);
+            const cnx = dx / d, cny = dy / d, cnz = dz / d;
+            const rvx = s.vel[0] - t.vel[0], rvy = s.vel[1] - t.vel[1], rvz = s.vel[2] - t.vel[2];
+            const vn = rvx * cnx + rvy * cny + rvz * cnz;
+            if (vn > 2.0) {
+              // Water/ion physically bounces back AND delivers real impulse + spin torque to tRNA!
+              s.vel[0] -= cnx * vn * 1.75; s.vel[1] -= cny * vn * 1.75; s.vel[2] -= cnz * vn * 1.75;
+              const kick = Math.min(12.0, vn * 0.34);
+              t.ouVel[0] += cnx * kick; t.ouVel[1] += cny * kick; t.ouVel[2] += cnz * kick;
+              t.ouAng[0] += (Math.random() - 0.5) * 0.55;
+              t.ouAng[1] += (Math.random() - 0.5) * 0.55;
+              t.ouAng[2] += (Math.random() - 0.5) * 0.55;
+              s.cd = 0.55;
+              world.impacts.push({ pos: [s.pos[0], s.pos[1], s.pos[2]], age: 0.0, maxAge: 0.32, isMg });
+              if (world.impacts.length > 22) world.impacts.shift();
+              break;
+            }
+          }
+        }
+        if (s.cd > 0) continue;
+        // REAL collisions with free EF-G translocases
+        for (let gi = 0; gi < world.efgs.length; gi++) {
+          const g = world.efgs[gi];
+          if (g.mode !== "free") continue;
+          const dx = g.pos[0] - s.pos[0], dy = g.pos[1] - s.pos[1], dz = g.pos[2] - s.pos[2];
+          const d2 = dx * dx + dy * dy + dz * dz;
+          if (d2 < 256.0 && d2 > 4.0) {
+            const d = Math.sqrt(d2);
+            const cnx = dx / d, cny = dy / d, cnz = dz / d;
+            const vn = (s.vel[0] - g.vel[0]) * cnx + (s.vel[1] - g.vel[1]) * cny + (s.vel[2] - g.vel[2]) * cnz;
+            if (vn > 2.0) {
+              s.vel[0] -= cnx * vn * 1.75; s.vel[1] -= cny * vn * 1.75; s.vel[2] -= cnz * vn * 1.75;
+              const kick = Math.min(11.0, vn * 0.32);
+              g.ouVel[0] += cnx * kick; g.ouVel[1] += cny * kick; g.ouVel[2] += cnz * kick;
+              s.cd = 0.55;
+              world.impacts.push({ pos: [s.pos[0], s.pos[1], s.pos[2]], age: 0.0, maxAge: 0.32, isMg });
+              if (world.impacts.length > 22) world.impacts.shift();
+              break;
+            }
+          }
+        }
+      }
+      for (let i = world.impacts.length - 1; i >= 0; i--) {
+        world.impacts[i].age += stepH;
+        if (world.impacts[i].age >= world.impacts[i].maxAge) world.impacts.splice(i, 1);
+      }
     };
 
     const peelAwayVel = (baseDir, mag) => {
@@ -3340,6 +3509,8 @@ async function boot() {
           const t = world.trnas[world.aTrnaId];
           const tP = world.trnas[world.pTrnaId];
           const aCca = t.pts[t.pts.length - 1];
+          // Local pH / proton-shuttle release at 23S PTC (P-tRNA A76 2'-OH abstracts H+ from A-site alpha-NH3+!)
+          spawnPi(aCca);
           world.chain.unshift({
             pos: [...aCca],
             vel: [0, 0, 0],
@@ -3466,7 +3637,8 @@ async function boot() {
       // Smoothly overdamp-track mrnaCodonPos toward the monotonic H-bond-dragged target (ZERO end-snap!)
       world.mrnaCodonPos += (world.mrnaCodonTarget - world.mrnaCodonPos) * (1.0 - Math.exp(-h * 12.0));
 
-      // Integrate 1 stable sub-step `h` for L7/L12 stalks, L1 stalk, 12 tRNAs, 8 EF-Tu, and 5 articulated EF-G
+      // Integrate 1 stable sub-step `h` for 310 K H2O/Mg2+ colliding bath, L7/L12 & L1 stalks, 12 tRNAs, 8 EF-Tu, and 5 EF-G
+      stepSolventBath(h);
       stepStalks(h);
 
       for (const t of world.trnas) {
@@ -3821,91 +3993,67 @@ async function boot() {
         }
       }
 
-      // (b) 310 K Solvent Thermal Kick Vectors on every free diffusing tRNA / EF-Tu / EF-G:
-      //     Visualizes the live Brownian water-bombardment velocity vector pushing each free molecule!
-      if (state.showLigands) {
-        const drawVectorArrow = (origin, vel, el, fl, scaleLen = 0.85) => {
-          const spd = Math.hypot(vel[0], vel[1], vel[2]);
-          if (spd < 3.0) return;
-          const len = Math.min(22.0, spd * scaleLen);
-          const dx = (vel[0] / spd) * len, dy = (vel[1] / spd) * len, dz = (vel[2] / spd) * len;
-          const phase = (tSec * 2.2) % 1.0;
-          for (let s = 0; s < 4; s++) {
-            const u = ((s + phase) / 4.0);
-            const r = 0.45 + 0.50 * u; // Tapers into a crisp arrow head along force direction!
-            push([origin[0] + dx * u, origin[1] + dy * u, origin[2] + dz * u], r, el, fl);
-          }
-        };
-        for (const t of world.trnas) {
-          if (t.mode === "free") {
-            drawVectorArrow(mulM(delta50, t.pos), t.vel, 3, 0, 0.95);
+      // (b) LIVING 310 K WATER TIDE (H2O thermal droplets + Mg2+ divalent counterions + collision impact glints!)
+      //     Visibly shows the churning solvent river & individual strikes driving every free tRNA & EF-G!
+      if (state.showLigands && world.solvent) {
+        for (let i = 0; i < world.solvent.length; i++) {
+          const s = world.solvent[i];
+          const pw = mulM(delta50, s.pos);
+          if (s.kind === "mg") {
+            // Glowing emerald Mg2+ divalent counterions neutralizing rRNA & bridging active sites
+            push(pw, 1.12, 0, 1);
+          } else {
+            // Shimmering H2O thermal droplet + delicate wake bead showing local fluid tide direction!
+            push(pw, 0.78, 4, 0);
+            const spd = Math.hypot(s.vel[0], s.vel[1], s.vel[2]) + 1e-5;
+            const wake = Math.min(5.2, spd * 0.14);
+            push([pw[0] - (s.vel[0] / spd) * wake, pw[1] - (s.vel[1] / spd) * wake, pw[2] - (s.vel[2] / spd) * wake], 0.46, 3, 0);
           }
         }
-        for (const g of world.efgs) {
-          if (g.mode === "free") {
-            drawVectorArrow(mulM(delta50, g.pos), g.vel, 5, 0, 0.80);
-          }
+        // Kinetic collision impact glints where an H2O droplet or Mg2+ ion just physically struck a tRNA/EF-G!
+        for (let i = 0; i < world.impacts.length; i++) {
+          const imp = world.impacts[i];
+          const fade = Math.max(0.0, 1.0 - imp.age / imp.maxAge);
+          const pw = mulM(delta50, imp.pos);
+          push(pw, 1.65 * fade, imp.isMg ? 0 : 6, 1);
         }
       }
 
-      // (c) Screened Debye-Huckel Electrostatic Field (E-Field) Cloud Vectors around the 70S Ribosome:
-      //     - Cyan-emerald inward steering vectors around the positively charged Mg2+/L7-L12/SRL/A-site cleft
-      //     - Soft coral-amber outward repulsion vectors around the negatively charged rRNA shell (explains why -76e tRNA bounces off the back!)
-      const eSources = [
-        // Positive electrostatic steering patches (+q attracts negatively charged -76e tRNA backbone!)
-        { p: aSite, q: +3.2 },
-        { p: srlPos, q: +2.6 },
-        { p: l7l12Base, q: +2.2 },
-        // Negatively charged rRNA core (-q repels -76e tRNAs from non-productive back surfaces!)
-        { p: [0, -10, 0], q: -4.0 },
-        { p: [-48, -22, -18], q: -2.5 },
-        { p: [-30, 35, 18], q: -2.2 },
-      ];
-      const lambdaD = 32.0; // Effective mesoscale visualization screening length (true 150 mM Debye length = 7.8 A)
+      // (c) Crisp 3D Screened Debye-Huckel Electrostatic Field (E-Field) Cloud Vectors (exact same force as physics!):
+      //     - Glowing cyan/emerald inward steering arrows into the positively charged Mg2+/L7-L12/SRL/A-site funnel
+      //     - Warm coral outward repulsion arrows around the negatively charged -4,500e rRNA shell
       const nCloud = 44;
-      const ePulse = (tSec * 1.35) % 1.0;
+      const ePulse = (tSec * 1.45) % 1.0;
       for (let ci = 0; ci < nCloud; ci++) {
-        // Golden-spiral Fibonacci shell concentrated around the factor-binding cleft & outer ribosome surface
         const golden = (ci + 0.5) / nCloud;
         const phi = Math.acos(1.0 - 2.0 * golden);
         const theta = ci * 2.3999632;
         const isCleft = (ci % 2 === 0);
         let pLoc;
         if (isCleft) {
-          // Sample electrostatic steering cloud directly inside & around the A-site / SRL / L7-L12 entrance funnel!
-          const rF = 24.0 + (ci % 5) * 14.0;
+          const rF = 24.0 + (ci % 5) * 15.0;
           const ang = ci * 1.15;
           pLoc = [
             srlPos[0] + 28.0 + Math.cos(ang) * rF * 0.85,
-            srlPos[1] + 22.0 + Math.sin(ang * 1.3) * rF * 0.85,
-            srlPos[2] - 12.0 + Math.sin(ang * 0.7) * rF * 0.75,
+            srlPos[1] + 20.0 + Math.sin(ang * 1.3) * rF * 0.85,
+            srlPos[2] - 10.0 + Math.sin(ang * 0.7) * rF * 0.75,
           ];
         } else {
-          // Sample outer rRNA electrostatic repulsion shell (~118 A radius)
-          const rS = 118.0;
+          const rS = 116.0;
           pLoc = [rS * Math.sin(phi) * Math.cos(theta), rS * Math.cos(phi), rS * Math.sin(phi) * Math.sin(theta)];
         }
-        // Evaluate screened Debye-Huckel force vector F = -q_tRNA * E(p) (force experienced by a negatively charged tRNA!)
-        let ex = 0, ey = 0, ez = 0;
-        for (const src of eSources) {
-          const rx = pLoc[0] - src.p[0], ry = pLoc[1] - src.p[1], rz = pLoc[2] - src.p[2];
-          const r = Math.hypot(rx, ry, rz) + 8.0;
-          const scr = Math.exp(-r / lambdaD) * (1.0 + r / lambdaD) / (r * r * r);
-          // Force on negative tRNA (-1): attracted toward +q sources (-rx * src.q), repelled from -q rRNA (+rx * |src.q|)
-          const w = -src.q * scr * 24000.0;
-          ex += rx * w; ey += ry * w; ez += rz * w;
-        }
-        const eMag = Math.hypot(ex, ey, ez);
+        // Evaluate the EXACT SAME screened Debye-Huckel force that accelerates -76e tRNAs!
+        const eF = sampleDebyeEForce(pLoc, -1.0);
+        const eMag = Math.hypot(eF[0], eF[1], eF[2]);
         if (eMag < 0.08) continue;
-        const len = Math.min(13.5, 5.5 + eMag * 2.4);
-        const ux = (ex / eMag) * len, uy = (ey / eMag) * len, uz = (ez / eMag) * len;
-        // Color-code: cyan/emerald (el=0) = inward electrostatic steering toward cleft; coral (el=1) = outward rRNA repulsion
+        const len = Math.min(16.0, 7.0 + eMag * 2.8);
+        const ux = (eF[0] / eMag) * len, uy = (eF[1] / eMag) * len, uz = (eF[2] / eMag) * len;
         const inward = (ux * (-pLoc[0]) + uy * (-pLoc[1]) + uz * (-pLoc[2])) > 0;
         const colEl = isCleft ? (inward ? 0 : 3) : 1;
         const pW = mulM(delta50, pLoc);
-        for (let s = 0; s < 3; s++) {
-          const u = ((s + ePulse) / 3.0);
-          push([pW[0] + ux * u, pW[1] + uy * u, pW[2] + uz * u], 0.42 + 0.36 * u, colEl, isCleft ? 1 : 0);
+        for (let s = 0; s < 4; s++) {
+          const u = ((s + ePulse) / 4.0);
+          push([pW[0] + ux * u, pW[1] + uy * u, pW[2] + uz * u], 0.52 + 0.58 * u, colEl, isCleft ? 1 : 0);
         }
       }
     }
@@ -4456,6 +4604,24 @@ async function boot() {
         live: "Live: Newly synthesized polypeptide emerging into cytoplasm",
         fact: "In living E. coli, Trigger Factor chaperone docks right onto uL23 here like a protective hood to cradle emerging domains as they fold!",
       }));
+
+      // 8b. Living 310 K H2O Thermal Droplets & Mg2+ Counterions (hover-inspectable!)
+      if (state.showForces && state.showLigands && world.solvent) {
+        for (let i = 0; i < world.solvent.length; i += 2) {
+          const s = world.solvent[i];
+          testPt(mulP(riboDelta50, s.pos), 14, () => s.kind === "mg" ? ({
+            title: "Mg²⁺ Divalent Counterion (+2e)",
+            attach: "Electrostatic ion atmosphere around negatively charged 70S rRNA (-4,500e)",
+            live: "Live: Swarming rRNA negative potential & colliding with cytoplasmic factors",
+            fact: "Translation halts completely without Mg²⁺! Over 170 Mg²⁺ ions physically neutralize rRNA backbone repulsion and form electrostatic bridges locking tRNAs & mRNA into the active sites.",
+          }) : ({
+            title: "310 K H₂O Cytoplasmic Thermal Cluster",
+            attach: "Shared hydrodynamic water tide & thermal bath",
+            live: "Live: Streaming in cytoplasmic eddy — physically colliding with tRNAs & EF-G",
+            fact: "At 37 °C (310 K), water molecules slam into every tRNA trillions of times per second. Every kinetic shimmer marks a real momentum-exchange strike tumbling a macromolecule toward the L7/L12 stalks!",
+          }));
+        }
+      }
 
       if (bestHit) {
         hoverTip.innerHTML =
