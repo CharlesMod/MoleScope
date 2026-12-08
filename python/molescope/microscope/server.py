@@ -24,6 +24,11 @@ from molescope.kinetics import (
     RibosomeTranslationSim,
     run_ensemble_kinetics,
 )
+from molescope.mitochondria import (
+    MITO_PERTURBATIONS,
+    load_mitochondrial_crista,
+    simulate_mitochondria_steady_state,
+)
 from molescope.replisome import load_t7_replisome
 from molescope.stitch import load_multisubunit_complex
 from molescope.structure import (
@@ -121,6 +126,26 @@ class MicroscopeAssets:
                     "helicase_center": rep.helicase_center.tolist(),
                 },
                 "domains": rep_dom_meta,
+            }
+        ).encode("utf-8")
+
+        # Load real Cryo-EM Mitochondrial Crista OXPHOS Super-Assembly (4HEA CI + 1NTZ CIII + 1OCC CIV + 5ARA F0F1 + IMM)
+        mito = load_mitochondrial_crista()
+        self.mito = mito
+        self.mito_bytes, mito_count, mito_dom_meta = self._pack_species_list(mito.domains)
+        self.mito_meta_json = json.dumps(
+            {
+                "provenance": {
+                    "source_id": mito.provenance.source_id,
+                    "method": mito.provenance.method,
+                    "resolution_a": mito.provenance.resolution_a,
+                    "title": mito.provenance.title,
+                    "full_atom_count": mito.total_source_atoms,
+                    "shell_atom_count": mito_count,
+                },
+                "landmarks": mito.landmarks,
+                "domains": mito_dom_meta,
+                "presets": {k: simulate_mitochondria_steady_state(k) for k in MITO_PERTURBATIONS},
             }
         ).encode("utf-8")
 
@@ -753,6 +778,10 @@ def make_handler(assets: MicroscopeAssets):
                 self._send(HTTPStatus.OK, "application/json", assets.replisome_meta_json)
             elif path == "/api/replisome/atoms.bin":
                 self._send(HTTPStatus.OK, "application/octet-stream", assets.replisome_bytes)
+            elif path == "/api/mito/meta":
+                self._send(HTTPStatus.OK, "application/json", assets.mito_meta_json)
+            elif path == "/api/mito/atoms.bin":
+                self._send(HTTPStatus.OK, "application/octet-stream", assets.mito_bytes)
             elif path.startswith("/api/stitch/meta/"):
                 pdb = path.rsplit("/", 1)[-1].upper()
                 if pdb in assets.stitch_meta:

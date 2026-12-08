@@ -318,6 +318,7 @@
   </div>
   <div class="scene-switch">
     <button class="sc-btn active" data-scene="ribosome">70S Ribosome (Phase 2)</button>
+    <button class="sc-btn" data-scene="mito">Mitochondrion (Crista)</button>
     <button class="sc-btn" data-scene="stitch">Self-Stitch (RT-Core)</button>
     <button class="sc-btn" data-scene="replisome">DNA Replisome</button>
   </div>
@@ -337,6 +338,21 @@
   <span style="color:#94a3b8;"><b id="rb-tbio" style="color:#cbd5e1;">0</b> ms</span>
   <span style="color:#64748b;">|</span>
   <span id="rb-stage" style="color:#93c5fd;">Initiation</span>
+</div>
+
+<!-- Live Mitochondrial Crista Chemiosmotic Telemetry Bar (pinned to very bottom edge) -->
+<div class="agtc-bar" id="mito-bar" style="gap:10px;display:none;">
+  <span id="mt-regime" style="background:rgba(45,212,191,0.22);color:#5eead4;border:1px solid rgba(45,212,191,0.45);padding:2px 8px;border-radius:6px;font-weight:700;">STATE 3 OXPHOS</span>
+  <span>PMF <b id="mt-pmf" style="color:#fbbf24;">192</b> mV</span>
+  <span>&Delta;&psi; <b id="mt-psi" style="color:#38bdf8;">155</b> mV</span>
+  <span>&Delta;pH <b id="mt-dph" style="color:#4ade80;">0.60</b></span>
+  <span style="color:#64748b;">|</span>
+  <span>QH<sub>2</sub> <b id="mt-qh2" style="color:#4ade80;">40%</b></span>
+  <span>Cyt c<sup>2+</sup> <b id="mt-cytc" style="color:#fb7185;">26%</b></span>
+  <span>ATP <b id="mt-atp" style="color:#fde047;">65%</b></span>
+  <span>F<sub>0</sub>F<sub>1</sub> <b id="mt-rpm" style="color:#2dd4bf;">+0.0</b> rad/s</span>
+  <span style="color:#64748b;">|</span>
+  <span id="mt-stage" style="color:#93c5fd;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;flex:1;">Causal chemiosmotic coupling active</span>
 </div>
 
 <!-- Self-Stitch Live Thermodynamic Funnel Bar (Stitch mode) -->
@@ -394,6 +410,22 @@
       <div class="slider-head"><span>Timeline Scrub</span><span class="slider-val" id="val-st-phase">Stitching</span></div>
       <input type="range" id="sl-st-frame" min="0" max="259" step="1" value="0" />
     </div>
+    <div class="divider"></div>
+  </div>
+
+  <div class="section" id="sec-mito-ctrl" style="display:none;">
+    <div class="sec-title"><span>Mitochondrial Perturbations</span><span class="slider-val" id="val-mt-atp">0 ATP</span></div>
+    <div class="pill-grid">
+      <button class="chip active" data-mito="normal" style="grid-column: span 2;">State 3 Active (WT)</button>
+      <button class="chip" data-mito="state4">State 4 (Low ADP)</button>
+      <button class="chip" data-mito="cyanide">+ Cyanide (CIV)</button>
+      <button class="chip" data-mito="rotenone">+ Rotenone (CI)</button>
+      <button class="chip" data-mito="oligomycin">+ Oligomycin (F0)</button>
+      <button class="chip" data-mito="fccp">+ FCCP Uncoupler</button>
+      <button class="chip" data-mito="anoxia">Anoxia (0% O2)</button>
+    </div>
+    <div style="font-size:10.5px;color:#94a3b8;line-height:1.35;" id="mt-desc">Physiological oxidative phosphorylation: NADH + O2 + ADP/Pi -> PMF &amp; F0F1 ATP synthesis</div>
+    <button class="chip" id="btn-mt-reset">Reset Crista Pools</button>
     <div class="divider"></div>
   </div>
 
@@ -634,7 +666,17 @@ vec3 paletteSubunit(int dom, int flags) {
   bool isPocket = (flags & 1) != 0;
   bool isReact = (flags & 2) != 0;
   vec3 base;
-  if (u_scene_kind == 2) {
+  if (u_scene_kind == 3) {
+    // Mitochondrial Crista OXPHOS palette:
+    // 0=CI cobalt-teal, 1=CIII royal violet, 2=CIV crimson-coral, 3=F0F1 stator gold, 4=F0F1 rotor emerald, 5=IMM bilayer slate
+    base = vec3(0.18, 0.58, 0.84);
+    if (dom == 1) base = vec3(0.56, 0.42, 0.88);
+    else if (dom == 2) base = vec3(0.88, 0.40, 0.36);
+    else if (dom == 3) base = vec3(0.86, 0.68, 0.28);
+    else if (dom == 4) base = vec3(0.22, 0.88, 0.62);
+    else if (dom == 5) base = vec3(0.30, 0.36, 0.48);
+    return base;
+  } else if (u_scene_kind == 2) {
     // 6-subunit distinct jewel palette for hexameric self-assembly
     base = vec3(0.20, 0.72, 0.78);      // A teal
     if (dom == 1) base = vec3(0.92, 0.46, 0.38); // B coral
@@ -728,7 +770,16 @@ void main() {
     if (u_breathe > 0.001) {
       float r_core = length(local_p);
       float dom_phase = float(dom) * 1.37;
-      if (u_scene_kind == 2) {
+      if (u_scene_kind == 3) {
+        // Gentle hydrated thermal membrane undulation on IMM bilayer (dom 5) & subtle protein breathing on ETC/ATPase
+        float amp = (dom == 5) ? (u_breathe * 0.55) : (u_breathe * (0.22 + 0.004 * r_core));
+        vec3 phase = local_p * 0.035;
+        p_flex.y += sin(u_time * 1.45 + phase.x + phase.z * 0.8) * amp;
+        if (dom != 5) {
+          p_flex.x += cos(u_time * 1.60 + dom_phase + phase.y) * amp * 0.6;
+          p_flex.z += sin(u_time * 1.50 - dom_phase + phase.x) * amp * 0.6;
+        }
+      } else if (u_scene_kind == 2) {
         // Spongy, organic low-frequency elastic normal modes (radial breathing + gentle lobe bend/twist)
         // Gives living hydrated flexibility while preserving covalent bond integrity!
         float radial_breath = 1.0 + u_breathe * 0.026 * sin(u_time * 1.35 + dom_phase);
@@ -1311,6 +1362,523 @@ function createReplisomeSim() {
   return { step, maxSpheres: MAX_SPHERES };
 }
 
+/* ===================== Phase 3: 100% Causal Mitochondrial Crista Engine ===================== */
+// ZERO fake timers or scripted animations:
+// - 14 Matrix NADH/NAD+ -> Complex I Fe-S wire -> 16 2D-bilayer Q/QH2 -> Complex III -> 14 IMS Cyt c -> Complex IV + 14 O2
+// - 140 conserved H+ protons physically pumped Matrix -> IMS by CI/CIII/CIV -> live emergent dPsi, dpH & PMF!
+// - Real Mitchell back-pressure throttles CI/CIII/CIV when PMF hyperpolarizes (State 4 / Oligomycin!)
+// - IMS H+ physically enters F0 half-channel, rides the spinning 5ARA c8-ring, delivers real mechanical torque +dw
+//   to the 3D F0F1 Rotor (or REVERSES as an ATPase if PMF collapses!), and every 120 deg squeezes ADP + Pi -> ATP!
+function createMitoCristaSim(mitoMeta) {
+  const lm = mitoMeta.landmarks;
+  const MAX_SPHERES = 2200;
+  const buf = new Float32Array(MAX_SPHERES * 6);
+
+  const PRESETS = {
+    normal:     { badge: "STATE 3 OXPHOS", c1Block: 0.0, c4Block: 0.0, f0Block: 0.0, fccp: 0.0, o2: 1.0, demand: 1.0, desc: "Physiological oxidative phosphorylation: NADH + O2 + ADP/Pi -> steady PMF & F0F1 ATP synthesis" },
+    state4:     { badge: "STATE 4 RESTING", c1Block: 0.0, c4Block: 0.0, f0Block: 0.0, fccp: 0.0, o2: 1.0, demand: 0.06, desc: "Low cellular ATP demand -> ADP depletes -> F0F1 slows -> PMF hyperpolarizes -> back-pressure throttles ETC!" },
+    cyanide:    { badge: "KCN BLOCKS CIV", c1Block: 0.0, c4Block: 1.0, f0Block: 0.0, fccp: 0.0, o2: 1.0, demand: 1.0, desc: "Cyanide locks heme a3-CuB in Complex IV -> Cyt c & QH2 jam 100% reduced -> H+ pumping dies -> PMF collapses!" },
+    rotenone:   { badge: "ROTENONE BLOCKS CI", c1Block: 1.0, c4Block: 0.0, f0Block: 0.0, fccp: 0.0, o2: 1.0, demand: 1.0, desc: "Rotenone plugs Complex I Q-cavity -> NADH cannot reduce Q -> QH2 drains 0% -> PMF & ATP crash!" },
+    oligomycin: { badge: "OLIGOMYCIN JAMS F0", c1Block: 0.0, c4Block: 0.0, f0Block: 1.0, fccp: 0.0, o2: 1.0, demand: 1.0, desc: "Oligomycin mechanically locks F0 c8-ring -> H+ cannot return -> PMF spikes (>220 mV) -> stalls ETC via back-pressure!" },
+    fccp:       { badge: "FCCP UNCOUPLER", c1Block: 0.0, c4Block: 0.0, f0Block: 0.0, fccp: 1.0, o2: 1.0, demand: 1.0, desc: "Protonophore punches H+ leak holes straight across IMM -> PMF collapses -> ETC races wildly (heat), 0 ATP/s!" },
+    anoxia:     { badge: "ANOXIA (0% O2)", c1Block: 0.0, c4Block: 0.0, f0Block: 0.0, fccp: 0.0, o2: 0.0, demand: 1.0, desc: "Zero terminal O2 -> Complex IV jams -> Cyt c & QH2 saturate 100% -> PMF drops & F0F1 reverses as an ATPase!" },
+  };
+
+  let presetKey = "normal";
+  let cfg = PRESETS.normal;
+  let simT = 0.0;
+
+  // Complex internal electron buffers & earned proton-pump credits (100% stoichiometric!)
+  const c1 = { eBuf: 0, pumpCredit: 0, flash: 0 };
+  const c3 = { eBuf: 0, pumpCredit: 0, flash: 0 };
+  const c4 = { eBuf: 0, pumpCredit: 0, flash: 0 };
+
+  // F0F1 ATP Synthase mechanical rotor state (physical torque -> angular velocity -> 120 deg synthesis steps!)
+  let rotorAngle = 0.0;
+  let rotorOmega = 0.0;      // rad/s (+ = ATP synthesis, - = ATPase reversal!)
+  let synthAccum = 0.0;      // accumulates forward angle; every 2*pi/3 triggers 1 ADP+Pi -> ATP!
+  let revAccum = 0.0;        // accumulates reverse angle for ATPase reversal
+  let atpSynthesized = 0;
+  let hPumpedTotal = 0;
+  let pmf = 190.0, deltaPsi = 154.0, deltaPh = 0.58;
+  let stageNote = "Causal OXPHOS coupling: NADH -> CI -> QH2 -> CIII -> Cyt c -> CIV -> PMF -> F0F1 ATP!";
+
+  // Persistent conserved pools
+  let nadhs = [], qs = [], cytcs = [], protons = [], o2s = [], nucs = [], pis = [], sparks = [];
+
+  function reset(newPreset = null) {
+    if (newPreset && PRESETS[newPreset]) { presetKey = newPreset; cfg = PRESETS[newPreset]; }
+    c1.eBuf = 2; c1.pumpCredit = 2; c1.flash = 0.6;
+    c3.eBuf = 2; c3.pumpCredit = 2; c3.flash = 0.6;
+    c4.eBuf = 2; c4.pumpCredit = 0; c4.flash = 0.6;
+    rotorAngle = 0.0; rotorOmega = 2.4; synthAccum = 0.0; revAccum = 0.0;
+    atpSynthesized = 0; hPumpedTotal = 0; sparks = [];
+
+    // 14 Matrix NADH / NAD+ carriers (y in [-165, -34])
+    nadhs = Array.from({ length: 14 }, (_, i) => ({
+      pos: [-220 + Math.random() * 190, -55 - Math.random() * 105, (Math.random() - 0.5) * 90],
+      vel: [(Math.random() - 0.5) * 20, (Math.random() - 0.5) * 20, (Math.random() - 0.5) * 20],
+      reduced: i < 10, // true = NADH (cyan-emerald), false = NAD+ (slate)
+      cd: 0.0,
+    }));
+
+    // 16 Lipid-Bilayer Ubiquinone (Q) / Ubiquinol (QH2) carriers (confined STRICTLY to IMM core y in [-7, +7]!)
+    qs = Array.from({ length: 16 }, (_, i) => ({
+      pos: [-165 + (i / 15) * 195 + (Math.random() - 0.5) * 18, (Math.random() - 0.5) * 10, (Math.random() - 0.5) * 68],
+      vel: [(Math.random() - 0.5) * 26, 0, (Math.random() - 0.5) * 26],
+      reduced: i % 3 === 0, // false = Q (amber), true = QH2 (bright emerald)
+      cd: 0.0,
+    }));
+
+    // 14 IMS Cytochrome c (Fe3+ oxidized / Fe2+ reduced) shuttle proteins (confined STRICTLY to IMS y in [+28, +98]!)
+    cytcs = Array.from({ length: 14 }, (_, i) => ({
+      pos: [-25 + (i / 13) * 165, 34 + Math.random() * 54, (Math.random() - 0.5) * 76],
+      vel: [(Math.random() - 0.5) * 24, (Math.random() - 0.5) * 18, (Math.random() - 0.5) * 24],
+      reduced: i % 4 === 0, // false = Cyt c3+ (sky cyan), true = Cyt c2+ (glowing coral-orange)
+      cd: 0.0,
+    }));
+
+    // 140 CONSERVED H+ PROTONS: start polarized (~98 in IMS, ~42 in Matrix -> physiological ~190 mV PMF!)
+    protons = Array.from({ length: 140 }, (_, i) => {
+      const inIms = i < 98;
+      return {
+        mode: inIms ? "ims" : "matrix", // "ims" | "matrix" | "pump_c1" | "pump_c3" | "pump_c4" | "rotor" | "leak"
+        pos: [
+          -240 + Math.random() * 520,
+          inIms ? (24 + Math.random() * 68) : (-24 - Math.random() * 125),
+          (Math.random() - 0.5) * 110,
+        ],
+        vel: [(Math.random() - 0.5) * 32, (Math.random() - 0.5) * 24, (Math.random() - 0.5) * 32],
+        prog: 0.0, // 0..1 transit progress across pump channel, c8-ring ride, or FCCP leak
+        rideAng: 0.0,
+      };
+    });
+
+    // 14 Matrix O2 molecules (dissolved oxygen diffusing to Complex IV heme a3-CuB)
+    o2s = Array.from({ length: 14 }, () => ({
+      pos: [45 + Math.random() * 130, -25 - Math.random() * 90, (Math.random() - 0.5) * 84],
+      vel: [(Math.random() - 0.5) * 28, (Math.random() - 0.5) * 24, (Math.random() - 0.5) * 28],
+      alive: true,
+    }));
+
+    // 18 Matrix ADP / ATP nucleotides (diffusing between F1 catalytic head and ANT export pore!)
+    nucs = Array.from({ length: 18 }, (_, i) => ({
+      pos: [155 + Math.random() * 160, -45 - Math.random() * 120, (Math.random() - 0.5) * 86],
+      vel: [(Math.random() - 0.5) * 22, (Math.random() - 0.5) * 22, (Math.random() - 0.5) * 22],
+      isATP: i < 10, // true = ATP (bright gold), false = ADP (violet-periwinkle)
+      cd: 0.0,
+    }));
+
+    // 16 Matrix Inorganic Phosphate (Pi) ions
+    pis = Array.from({ length: 16 }, () => ({
+      pos: [165 + Math.random() * 145, -45 - Math.random() * 115, (Math.random() - 0.5) * 80],
+      vel: [(Math.random() - 0.5) * 26, (Math.random() - 0.5) * 26, (Math.random() - 0.5) * 26],
+    }));
+  }
+
+  function setPreset(key) {
+    if (!PRESETS[key]) return;
+    presetKey = key;
+    cfg = PRESETS[key];
+    // Preserve current live particle pools when switching perturbations so you literally WATCH the machine break live!
+    const elDesc = document.getElementById("mt-desc");
+    if (elDesc) elDesc.textContent = cfg.desc;
+  }
+
+  function addSpark(pos, el, maxAge = 0.55) {
+    sparks.push({ pos: [...pos], age: 0.0, maxAge, el });
+    if (sparks.length > 36) sparks.shift();
+  }
+
+  function driftBox(p, xLo, xHi, yLo, yHi, zLo, zHi, h, thAmp, biasTarget = null, biasStr = 0.0) {
+    p.vel[0] += (Math.random() - 0.5) * thAmp * h * 24.0;
+    p.vel[1] += (Math.random() - 0.5) * thAmp * h * 24.0;
+    p.vel[2] += (Math.random() - 0.5) * thAmp * h * 24.0;
+    if (biasTarget && biasStr > 0) {
+      const dx = biasTarget[0] - p.pos[0], dy = biasTarget[1] - p.pos[1], dz = biasTarget[2] - p.pos[2];
+      const d = Math.hypot(dx, dy, dz) + 1e-5;
+      p.vel[0] += (dx / d) * biasStr * h;
+      p.vel[1] += (dy / d) * biasStr * h;
+      p.vel[2] += (dz / d) * biasStr * h;
+    }
+    const damp = Math.exp(-h * 2.4);
+    p.vel[0] *= damp; p.vel[1] *= damp; p.vel[2] *= damp;
+    p.pos[0] += p.vel[0] * h; p.pos[1] += p.vel[1] * h; p.pos[2] += p.vel[2] * h;
+    if (p.pos[0] < xLo) { p.pos[0] = xLo; p.vel[0] = Math.abs(p.vel[0]); }
+    if (p.pos[0] > xHi) { p.pos[0] = xHi; p.vel[0] = -Math.abs(p.vel[0]); }
+    if (p.pos[1] < yLo) { p.pos[1] = yLo; p.vel[1] = Math.abs(p.vel[1]); }
+    if (p.pos[1] > yHi) { p.pos[1] = yHi; p.vel[1] = -Math.abs(p.vel[1]); }
+    if (p.pos[2] < zLo) { p.pos[2] = zLo; p.vel[2] = Math.abs(p.vel[2]); }
+    if (p.pos[2] > zHi) { p.pos[2] = zHi; p.vel[2] = -Math.abs(p.vel[2]); }
+  }
+
+  function step(dt, speed, active, showForces) {
+    const h = active ? Math.min(0.032, dt * Math.max(0.25, speed * 0.85)) : 0.0;
+    simT += h;
+
+    // 1. Live Emergent Mitchell Chemiosmotic Gradient directly from actual conserved H+ counts!
+    let nIms = 0, nMat = 0, nRotor = 0;
+    for (let i = 0; i < protons.length; i++) {
+      const pr = protons[i];
+      if (pr.mode === "ims") nIms++;
+      else if (pr.mode === "matrix") nMat++;
+      else if (pr.mode === "rotor") nRotor++;
+    }
+    const diffH = nIms - nMat; // range ~[-40 .. +100]
+    deltaPh = Math.max(0.0, Math.min(1.35, diffH / 92.0));
+    deltaPsi = Math.max(8.0, Math.min(228.0, 22.0 + Math.max(-10, diffH) * 2.35));
+    pmf = deltaPsi + 61.5 * deltaPh;
+
+    // Real thermodynamic back-pressure: as PMF rises above ~215 mV (State 4 / Oligomycin),
+    // pumping H+ against deltaPsi + deltaPh becomes thermodynamically blocked!
+    const etcAllowed = pmf < 236.0;
+    const bpFactor = Math.max(0.0, Math.min(1.0, (242.0 - pmf) / 45.0));
+
+    if (h > 0.0) {
+      c1.flash = Math.max(0, c1.flash - h * 2.5);
+      c3.flash = Math.max(0, c3.flash - h * 2.5);
+      c4.flash = Math.max(0, c4.flash - h * 2.5);
+
+      // 2. MATRIX NADH/NAD+ -> COMPLEX I FMN TIP
+      for (const n of nadhs) {
+        n.cd = Math.max(0, n.cd - h);
+        const tgt = n.reduced ? lm.c1_nadh_site : [-220, -135, 0];
+        driftBox(n, -280, 20, -170, -28, -75, 75, h, 68.0, tgt, n.reduced ? 72.0 : 38.0);
+        if (n.reduced && n.cd <= 0 && cfg.c1Block < 0.5 && c1.eBuf < 2) {
+          const d = Math.hypot(n.pos[0]-lm.c1_nadh_site[0], n.pos[1]-lm.c1_nadh_site[1], n.pos[2]-lm.c1_nadh_site[2]);
+          if (d < 42.0) {
+            n.reduced = false; n.cd = 0.9;
+            c1.eBuf += 2; c1.flash = 1.0;
+            addSpark(lm.c1_nadh_site, 3, 0.5);
+          }
+        } else if (!n.reduced && n.cd <= 0 && n.pos[1] < -112) {
+          n.reduced = true; n.cd = 0.5;
+        }
+      }
+
+      // 3. 2D LIPID-BILAYER UBIQUINONE (Q <-> QH2) SHUTTLING COMPLEX I -> COMPLEX III
+      for (const q of qs) {
+        q.cd = Math.max(0, q.cd - h);
+        const tgt = q.reduced ? lm.c3_q_site : lm.c1_q_site;
+        driftBox(q, -185, 35, -8, 8, -58, 58, h, 64.0, tgt, 74.0);
+        if (!q.reduced && q.cd <= 0 && cfg.c1Block < 0.5 && c1.eBuf >= 2 && etcAllowed && Math.random() < (0.35 + 0.65 * bpFactor)) {
+          const d = Math.hypot(q.pos[0]-lm.c1_q_site[0], q.pos[1]-lm.c1_q_site[1], q.pos[2]-lm.c1_q_site[2]);
+          if (d < 42.0) {
+            q.reduced = true; q.cd = 0.45;
+            c1.eBuf -= 2; c1.pumpCredit = Math.min(8, c1.pumpCredit + 4); c1.flash = 1.0;
+            addSpark(lm.c1_q_site, 0, 0.55);
+          }
+        } else if (q.reduced && q.cd <= 0 && c3.eBuf < 2 && etcAllowed && Math.random() < (0.35 + 0.65 * bpFactor)) {
+          const d = Math.hypot(q.pos[0]-lm.c3_q_site[0], q.pos[1]-lm.c3_q_site[1], q.pos[2]-lm.c3_q_site[2]);
+          if (d < 42.0) {
+            q.reduced = false; q.cd = 0.45;
+            c3.eBuf += 2; c3.pumpCredit = Math.min(8, c3.pumpCredit + 4); c3.flash = 1.0;
+            addSpark(lm.c3_q_site, 2, 0.55);
+          }
+        }
+      }
+
+      // 4. IMS CYTOCHROME c (Fe3+ <-> Fe2+) SHUTTLING COMPLEX III -> COMPLEX IV
+      for (const c of cytcs) {
+        c.cd = Math.max(0, c.cd - h);
+        const tgt = c.reduced ? lm.c4_cytc_site : lm.c3_cytc_site;
+        driftBox(c, -45, 165, 28, 96, -68, 68, h, 64.0, tgt, 78.0);
+        if (!c.reduced && c.cd <= 0 && c3.eBuf >= 1) {
+          const d = Math.hypot(c.pos[0]-lm.c3_cytc_site[0], c.pos[1]-lm.c3_cytc_site[1], c.pos[2]-lm.c3_cytc_site[2]);
+          if (d < 42.0) {
+            c.reduced = true; c.cd = 0.40;
+            c3.eBuf -= 1; c3.flash = 0.8;
+            addSpark(lm.c3_cytc_site, 1, 0.45);
+          }
+        } else if (c.reduced && c.cd <= 0 && cfg.c4Block < 0.5 && c4.eBuf < 4 && etcAllowed) {
+          const d = Math.hypot(c.pos[0]-lm.c4_cytc_site[0], c.pos[1]-lm.c4_cytc_site[1], c.pos[2]-lm.c4_cytc_site[2]);
+          if (d < 42.0) {
+            c.reduced = false; c.cd = 0.40;
+            c4.eBuf += 1; c4.flash = 0.9;
+            addSpark(lm.c4_cytc_site, 6, 0.45);
+          }
+        }
+      }
+
+      // 5. MATRIX O2 -> COMPLEX IV HEME a3-CuB (Terminal O2 + 4H+ + 4e- -> 2 H2O + 2 H+ pumped!)
+      for (const o of o2s) {
+        if (!o.alive) {
+          if (cfg.o2 > 0.5 && Math.random() < h * 2.2) {
+            o.alive = true;
+            o.pos = [55 + Math.random() * 115, -130 - Math.random() * 35, (Math.random() - 0.5) * 80];
+          }
+          continue;
+        }
+        if (cfg.o2 < 0.1) { o.alive = false; continue; }
+        driftBox(o, 25, 185, -160, -18, -75, 75, h, 68.0, lm.c4_o2_site, 76.0);
+        if (cfg.c4Block < 0.5 && c4.eBuf >= 2 && etcAllowed) {
+          const d = Math.hypot(o.pos[0]-lm.c4_o2_site[0], o.pos[1]-lm.c4_o2_site[1], o.pos[2]-lm.c4_o2_site[2]);
+          if (d < 40.0) {
+            c4.eBuf -= 2; c4.pumpCredit = Math.min(6, c4.pumpCredit + 2); c4.flash = 1.0;
+            o.alive = false;
+            addSpark(lm.c4_o2_site, 3, 0.65);
+          }
+        }
+      }
+
+      // 6. CONSERVED H+ PROTONS: PUMPING (Matrix -> IMS), F0 ROTOR TURBINE (IMS -> Matrix), & FCCP LEAK!
+      const f0Orig = lm.f0f1_origin;
+      for (const pr of protons) {
+        if (pr.mode === "matrix") {
+          let pumpTgt = null;
+          if (c1.pumpCredit > 0) pumpTgt = lm.c1_pump_mat;
+          else if (c3.pumpCredit > 0) pumpTgt = lm.c3_pump_mat;
+          else if (c4.pumpCredit > 0) pumpTgt = lm.c4_pump_mat;
+          driftBox(pr, -260, 290, -160, -24, -85, 85, h, 82.0, pumpTgt, pumpTgt ? 95.0 : 0.0);
+
+          if (c1.pumpCredit > 0 && Math.hypot(pr.pos[0]-lm.c1_pump_mat[0], pr.pos[1]-lm.c1_pump_mat[1], pr.pos[2]-lm.c1_pump_mat[2]) < 48.0) {
+            c1.pumpCredit--; pr.mode = "pump_c1"; pr.prog = 0.0; hPumpedTotal++;
+          } else if (c3.pumpCredit > 0 && Math.hypot(pr.pos[0]-lm.c3_pump_mat[0], pr.pos[1]-lm.c3_pump_mat[1], pr.pos[2]-lm.c3_pump_mat[2]) < 48.0) {
+            c3.pumpCredit--; pr.mode = "pump_c3"; pr.prog = 0.0; hPumpedTotal++;
+          } else if (c4.pumpCredit > 0 && Math.hypot(pr.pos[0]-lm.c4_pump_mat[0], pr.pos[1]-lm.c4_pump_mat[1], pr.pos[2]-lm.c4_pump_mat[2]) < 48.0) {
+            c4.pumpCredit--; pr.mode = "pump_c4"; pr.prog = 0.0; hPumpedTotal++;
+          }
+        } else if (pr.mode === "pump_c1" || pr.mode === "pump_c3" || pr.mode === "pump_c4") {
+          const pA = pr.mode === "pump_c1" ? lm.c1_pump_mat : (pr.mode === "pump_c3" ? lm.c3_pump_mat : lm.c4_pump_mat);
+          const pB = pr.mode === "pump_c1" ? lm.c1_pump_ims : (pr.mode === "pump_c3" ? lm.c3_pump_ims : lm.c4_pump_ims);
+          pr.prog += h * 2.2;
+          const u = Math.min(1.0, pr.prog);
+          pr.pos[0] = pA[0] + (pB[0] - pA[0]) * u;
+          pr.pos[1] = pA[1] + (pB[1] - pA[1]) * u;
+          pr.pos[2] = pA[2] + (pB[2] - pA[2]) * u;
+          if (pr.prog >= 1.0) {
+            pr.mode = "ims";
+            pr.vel = [(Math.random() - 0.5) * 30, 26.0, (Math.random() - 0.5) * 30];
+          }
+        } else if (pr.mode === "ims") {
+          // IMS H+ feels live electrostatic pressure toward negatively charged Matrix & F0 a-subunit half-channel!
+          const pullF0 = (cfg.f0Block < 0.5 && pmf > 115.0) ? Math.min(92.0, (pmf - 95.0) * 0.72) : 0.0;
+          driftBox(pr, -260, 290, 23, 98, -85, 85, h, 68.0, lm.f0_ims_in, pullF0);
+
+          // FCCP Protonophore Uncoupler: H+ physically short-circuits straight across the lipid bilayer!
+          if (cfg.fccp > 0.5 && pr.pos[1] < 36.0 && Math.random() < h * 4.2) {
+            pr.mode = "leak"; pr.prog = 0.0;
+            addSpark(pr.pos, 1, 0.35);
+          } else if (cfg.fccp < 0.5 && pr.pos[1] < 27.0 && pmf > 150.0 && Math.random() < h * 0.035) {
+            pr.mode = "leak"; pr.prog = 0.0;
+          } else if (cfg.f0Block < 0.5 && nRotor < 8 && pmf > 120.0) {
+            // Physically enter F0 a-subunit IMS half-channel -> bind c8-ring & deliver mechanical torque!
+            const dF0 = Math.hypot(pr.pos[0]-lm.f0_ims_in[0], pr.pos[1]-lm.f0_ims_in[1], pr.pos[2]-lm.f0_ims_in[2]);
+            if (dF0 < 44.0) {
+              pr.mode = "rotor"; pr.prog = 0.0; pr.rideAng = 0.0; nRotor++;
+              const adpAvail = nucs.some(nu => !nu.isATP);
+              const torqueBoost = adpAvail ? Math.min(2.2, (pmf - 108.0) * 0.022) : 0.25;
+              rotorOmega = Math.min(6.8, rotorOmega + torqueBoost);
+            }
+          }
+        } else if (pr.mode === "rotor") {
+          // Physically ride 300 deg around the spinning 5ARA c8-ring inside the IMM bilayer!
+          const stepAng = Math.max(0.45, Math.abs(rotorOmega)) * h;
+          pr.rideAng += stepAng;
+          const aW = rotorAngle - pr.rideAng;
+          const rRing = 18.5;
+          pr.pos[0] = f0Orig[0] + Math.cos(aW) * rRing;
+          pr.pos[1] = 14.0 - (pr.rideAng / 5.2) * 28.0; // descends from IMS leaflet -> Matrix leaflet!
+          pr.pos[2] = f0Orig[2] + Math.sin(aW) * rRing;
+          if (pr.rideAng >= 5.2) {
+            // Exit F0 matrix half-channel back into Matrix!
+            pr.mode = "matrix";
+            pr.pos = [...lm.f0_mat_out];
+            pr.vel = [(Math.random() - 0.5) * 24, -24.0, (Math.random() - 0.5) * 24];
+          }
+        } else if (pr.mode === "leak") {
+          pr.prog += h * 3.0;
+          pr.pos[1] = 22.0 - pr.prog * 46.0;
+          if (pr.prog >= 1.0) {
+            pr.mode = "matrix";
+            pr.vel = [(Math.random() - 0.5) * 24, -22.0, (Math.random() - 0.5) * 24];
+          }
+        }
+      }
+
+      // 7. F0F1 ROTOR MECHANICAL DYNAMICS (Oligomycin jams, State 4 stalls on low ADP, Anoxia/KCN reverses!)
+      const hasADP = nucs.some(nu => !nu.isATP);
+      const hasATP = nucs.some(nu => nu.isATP);
+      if (cfg.f0Block > 0.5) {
+        rotorOmega *= Math.exp(-h * 14.0); // Oligomycin mechanically locks c8-ring dead!
+      } else {
+        // Real ATPase Reversal when PMF collapses < 118 mV while Matrix ATP is available!
+        if (pmf < 118.0 && hasATP && nMat > 10) {
+          rotorOmega += (-2.8 - rotorOmega) * (1.0 - Math.exp(-h * 2.5));
+        } else {
+          const drag = hasADP ? 0.65 : 3.8; // Smooth rotary inertia in State 3; brakes cleanly when ADP depletes in State 4!
+          rotorOmega *= Math.exp(-h * drag);
+        }
+      }
+      rotorAngle += rotorOmega * h;
+
+      // Every 120 deg (2*pi/3) of FORWARD gamma-shaft rotation -> physically squeeze 1 Matrix ADP + Pi -> ATP!
+      if (rotorOmega > 0.05) {
+        synthAccum += rotorOmega * h;
+        if (synthAccum >= 2.0944) {
+          synthAccum -= 2.0944;
+          const adp = nucs.find(nu => !nu.isATP);
+          if (adp) {
+            const cat = lm.f1_cat_sites[atpSynthesized % lm.f1_cat_sites.length];
+            adp.isATP = true;
+            adp.pos = [cat[0], cat[1] - 12, cat[2]];
+            adp.vel = [22.0, -14.0, (Math.random() - 0.5) * 20];
+            adp.cd = 1.0;
+            atpSynthesized++;
+            addSpark(cat, 2, 0.75); // Golden ATP synthesis flash inside F1 beta-subunit!
+          }
+        }
+      } else if (rotorOmega < -0.15) {
+        // ATPase REVERSAL: hydrolyze 1 Matrix ATP -> ADP + Pi and pump 2 Matrix H+ back to IMS!
+        revAccum += -rotorOmega * h;
+        if (revAccum >= 2.4) {
+          revAccum -= 2.4;
+          const atp = nucs.find(nu => nu.isATP);
+          if (atp) {
+            atp.isATP = false;
+            addSpark(lm.f1_cat_sites[0], 1, 0.6);
+            let pumped = 0;
+            for (const pr of protons) {
+              if (pr.mode === "matrix" && pumped < 2) {
+                pr.mode = "ims";
+                pr.pos = [...lm.f0_ims_in];
+                pumped++;
+              }
+            }
+          }
+        }
+      }
+
+      // 8. MATRIX ADP/ATP + Pi DIFFUSION & ANT TRANSLOCASE EXPORT PORE (Cellular ATP Workload!)
+      const ant = lm.ant_pore;
+      for (const nu of nucs) {
+        nu.cd = Math.max(0, nu.cd - h);
+        const tgt = nu.isATP ? [ant[0], -28, ant[2]] : lm.f1_cat_sites[0];
+        driftBox(nu, 125, 320, -172, -26, -78, 78, h, 56.0, tgt, nu.isATP ? (58.0 * cfg.demand) : 54.0);
+        // ANT pore exports Matrix ATP to feed cellular work & imports fresh ADP!
+        if (nu.isATP && nu.cd <= 0 && Math.random() < h * 3.2 * cfg.demand) {
+          const dAnt = Math.hypot(nu.pos[0]-ant[0], nu.pos[1]-(-26), nu.pos[2]-ant[2]);
+          if (dAnt < 54.0) {
+            nu.isATP = false; nu.cd = 0.8;
+            addSpark([ant[0], 18, ant[2]], 2, 0.55); // Exported ATP flash on IMS side of ANT!
+          }
+        }
+      }
+      for (const pi of pis) {
+        driftBox(pi, 140, 315, -165, -30, -76, 76, h, 42.0, lm.f1_cat_sites[1], 10.0);
+      }
+      for (let i = sparks.length - 1; i >= 0; i--) {
+        sparks[i].age += h;
+        if (sparks[i].age >= sparks[i].maxAge) sparks.splice(i, 1);
+      }
+    }
+
+    // Compute live emergent pool percentages for HUD & causal stage diagnosis
+    const qh2Pct = Math.round((qs.filter(q => q.reduced).length / qs.length) * 100);
+    const cytcPct = Math.round((cytcs.filter(c => c.reduced).length / cytcs.length) * 100);
+    const atpPct = Math.round((nucs.filter(nu => nu.isATP).length / nucs.length) * 100);
+    if (presetKey === "oligomycin") stageNote = "Oligomycin locks F0 c8-ring -> PMF hyperpolarizes -> back-pressure stalls CI/CIII/CIV!";
+    else if (presetKey === "fccp") stageNote = "FCCP leaks H+ across bilayer -> PMF collapses -> ETC burns fuel as heat, F0F1 stalled!";
+    else if (presetKey === "cyanide") stageNote = rotorOmega < -0.1 ? "KCN jams CIV -> Cyt c & QH2 100% reduced -> F0F1 REVERSING as ATPase!" : "KCN blocks CIV -> Cyt c & QH2 backing up 100% reduced!";
+    else if (presetKey === "anoxia") stageNote = rotorOmega < -0.1 ? "0% O2 Anoxia -> CIV stalled -> PMF collapsed -> F0F1 REVERSING to hydrolyze ATP!" : "0% O2 Anoxia -> Complex IV starved -> upstream electron chain jamming!";
+    else if (presetKey === "rotenone") stageNote = "Rotenone plugs Complex I -> QH2 & Cyt c draining -> H+ gradient & ATP collapsing!";
+    else if (presetKey === "state4") stageNote = "State 4 Resting (low ADP) -> PMF high -> respiratory control throttling ETC!";
+    else stageNote = "NADH -> CI Fe-S -> QH2 -> CIII -> Cyt c -> CIV/O2 pumping H+ -> PMF spinning 5ARA F0F1 rotor!";
+
+    // Pack all live dynamic particles & forces into GPU sphere buffer!
+    let k = 0;
+    const push = (p, rad, el, fl) => {
+      if (k >= MAX_SPHERES) return;
+      const b = k * 6;
+      buf[b+0] = p[0]; buf[b+1] = p[1]; buf[b+2] = p[2];
+      buf[b+3] = rad; buf[b+4] = 0.0;
+      buf[b+5] = ((fl & 7) << 3) | ((el & 15) << 6);
+      k++;
+    };
+
+    // (a) Matrix NADH (cyan-emerald dimer) / NAD+ (slate)
+    for (const n of nadhs) {
+      push(n.pos, 3.0, n.reduced ? 3 : 4, n.reduced ? 1 : 0);
+      push([n.pos[0] + 3.2, n.pos[1] - 1.5, n.pos[2]], 2.4, n.reduced ? 0 : 5, 0);
+    }
+    // (b) 2D-Bilayer Q (amber-gold) / QH2 (bright glowing emerald!)
+    for (const q of qs) {
+      push(q.pos, 3.2, q.reduced ? 0 : 2, q.reduced ? 1 : 0);
+      push([q.pos[0] - 3.4, q.pos[1], q.pos[2] + 1.8], 2.0, 6, 0); // isoprenoid lipid tail!
+    }
+    // (c) IMS Cytochrome c (sky cyan Fe3+ / glowing coral-orange Fe2+!)
+    for (const c of cytcs) {
+      push(c.pos, 4.4, c.reduced ? 1 : 3, c.reduced ? 1 : 0);
+      push([c.pos[0], c.pos[1] + 2.8, c.pos[2]], 2.2, c.reduced ? 6 : 4, c.reduced ? 1 : 0);
+    }
+    // (d) Matrix O2 diatomics (crisp twin coral-red beads)
+    for (const o of o2s) {
+      if (!o.alive) continue;
+      push(o.pos, 2.2, 1, 1);
+      push([o.pos[0] + 2.6, o.pos[1], o.pos[2]], 2.2, 1, 1);
+    }
+    // (e) 140 Conserved H+ Protons!
+    for (const pr of protons) {
+      const isPump = pr.mode.startsWith("pump_");
+      const isRot = pr.mode === "rotor";
+      const isLeak = pr.mode === "leak";
+      const el = isLeak ? 1 : (isRot ? 2 : (isPump ? 6 : (pr.mode === "ims" ? 0 : 4)));
+      const rad = (isPump || isRot || isLeak) ? 2.25 : 1.55;
+      push(pr.pos, rad, el, (isPump || isRot || isLeak) ? 1 : 0);
+    }
+    // (f) Matrix ATP (glowing gold tri-phosphate!) / ADP (periwinkle di-phosphate) & Pi
+    for (const nu of nucs) {
+      push(nu.pos, nu.isATP ? 3.4 : 2.9, nu.isATP ? 2 : 5, nu.isATP ? 1 : 0);
+      push([nu.pos[0] + 3.4, nu.pos[1] + 1.0, nu.pos[2]], 2.1, 6, nu.isATP ? 1 : 0);
+      if (nu.isATP) push([nu.pos[0] + 6.2, nu.pos[1] + 1.6, nu.pos[2]], 2.0, 2, 1);
+    }
+    for (const pi of pis) push(pi.pos, 1.85, 6, 0);
+    // (g) Reaction sparks (ATP synthesis, O2->H2O, e- transfer, FCCP leak)
+    for (const sp of sparks) {
+      const f = Math.max(0, 1.0 - sp.age / sp.maxAge);
+      push(sp.pos, 3.8 * f + 0.8, sp.el, 1);
+    }
+
+    // (h) Live 3D Chemiosmotic Force Fields: Complex I Fe-S electron wire + Transmembrane E-field (deltaPsi)!
+    if (showForces) {
+      const pulse = (simT * 2.8) % 1.0;
+      // 7-cluster Fe-S electron wire inside Complex I arm (glows brightly when e- are flowing!)
+      if (cfg.c1Block < 0.5 && (c1.eBuf > 0 || c1.flash > 0.05)) {
+        for (let s = 0; s < 7; s++) {
+          const u = (s + pulse) / 7.0;
+          push([
+            lm.c1_nadh_site[0] + (lm.c1_q_site[0] - lm.c1_nadh_site[0]) * u,
+            lm.c1_nadh_site[1] + (lm.c1_q_site[1] - lm.c1_nadh_site[1]) * u,
+            lm.c1_nadh_site[2] + (lm.c1_q_site[2] - lm.c1_nadh_site[2]) * u,
+          ], 1.65, 3, 1);
+        }
+      }
+      // Transmembrane electric field (DeltaPsi) vectors across IMM showing live proton-motive driving pressure!
+      const eStrength = Math.max(0.0, (pmf - 60.0) / 160.0);
+      if (eStrength > 0.05) {
+        const eXs = [-190, -80, 40, 165, 275];
+        for (const ex of eXs) {
+          for (let s = 0; s < 4; s++) {
+            const u = (s + (simT * (0.8 + eStrength * 1.4)) % 1.0) / 4.0;
+            const y = 24.0 - u * 48.0; // Points IMS (+Y) -> Matrix (-Y) along proton-motive force!
+            push([ex, y, 42.0], (0.65 + 0.65 * u) * Math.min(1.2, 0.5 + eStrength), cfg.fccp > 0.5 ? 1 : 0, 1);
+          }
+        }
+      }
+    }
+
+    return {
+      count: k, buf, presetKey, badge: cfg.badge,
+      pmf, deltaPsi, deltaPh, qh2Pct, cytcPct, atpPct,
+      rotorAngle, rotorOmega, atpSynthesized, hPumpedTotal, stageNote,
+      nIms, nMat, c1, c3, c4, nadhs, qs, cytcs, protons, nucs, o2s,
+    };
+  }
+
+  reset("normal");
+  return { step, reset, setPreset, maxSpheres: MAX_SPHERES };
+}
+
 /* ===================== Main WebGL2 Boot ===================== */
 async function boot() {
   const canvas = document.getElementById("glcanvas");
@@ -1320,10 +1888,12 @@ async function boot() {
     return;
   }
 
-  // Fetch all 3 scenes in parallel (Self-Stitch 6N7V/1T7P + Replisome + Ribosome 7K00)
-  const [riboMetaR, riboBinR, repMetaR, repBinR, st6MetaR, st6BinR, st1MetaR, st1BinR] = await Promise.all([
+  // Fetch all 4 scenes in parallel (70S Ribosome + Mitochondrial Crista + Self-Stitch + DNA Replisome)
+  const [riboMetaR, riboBinR, mitoMetaR, mitoBinR, repMetaR, repBinR, st6MetaR, st6BinR, st1MetaR, st1BinR] = await Promise.all([
     fetch("/api/meta"),
     fetch("/api/atoms_shell.bin"),
+    fetch("/api/mito/meta"),
+    fetch("/api/mito/atoms.bin"),
     fetch("/api/replisome/meta"),
     fetch("/api/replisome/atoms.bin"),
     fetch("/api/stitch/meta/6N7V"),
@@ -1333,6 +1903,8 @@ async function boot() {
   ]);
   const riboMeta = await riboMetaR.json();
   const riboShellData = new Float32Array(await riboBinR.arrayBuffer());
+  const mitoMeta = await mitoMetaR.json();
+  const mitoAtomData = new Float32Array(await mitoBinR.arrayBuffer());
   const repMeta = await repMetaR.json();
   const repAtomData = new Float32Array(await repBinR.arrayBuffer());
   const stitchAssets = {
@@ -1394,6 +1966,10 @@ async function boot() {
 
   const riboShellMesh = makeAtomVAO(riboShellData);
   let riboFullMesh = null;
+  const mitoMesh = makeAtomVAO(mitoAtomData);
+  const mitoSim = createMitoCristaSim(mitoMeta);
+  const mitoDynMesh = makeAtomVAO(new Float32Array(mitoSim.maxSpheres * 6), true);
+  window.__msMito = mitoSim;
   const repMesh = makeAtomVAO(repAtomData);
   const stitchMeshes = {
     "6N7V": makeAtomVAO(stitchAssets["6N7V"].data),
@@ -1547,6 +2123,13 @@ async function boot() {
   };
 
   const SCENE_BOOKMARKS = {
+    mito: [
+      { id: "crista", label: "Crista Overview", fn: () => { cam.tTarget = [76, -34, 0]; cam.tDist = 805; cam.tYaw = 0.06; cam.tPitch = 0.14; setCut(false, 0); } },
+      { id: "etc", label: "ETC Chain (CI–CIV)", fn: () => { cam.tTarget = [-28, -26, 0]; cam.tDist = 470; cam.tYaw = 0.10; cam.tPitch = 0.14; setCut(false, 0); } },
+      { id: "atpase", label: "F0F1 Proton Turbine", fn: () => { cam.tTarget = [232, -62, 4]; cam.tDist = 290; cam.tYaw = -0.22; cam.tPitch = 0.14; setCut(false, 0); } },
+      { id: "matrix", label: "Matrix Face", fn: () => { cam.tTarget = [65, -68, 0]; cam.tDist = 660; cam.tYaw = 0.04; cam.tPitch = -0.32; setCut(false, 0); } },
+      { id: "ims", label: "IMS Cyt c View", fn: () => { cam.tTarget = [65, 25, 0]; cam.tDist = 540; cam.tYaw = 0.12; cam.tPitch = 0.44; setCut(false, 0); } },
+    ],
     stitch: [
       { id: "ring", label: "Ring Face View", fn: () => { cam.tTarget = [0, 0, 0]; cam.tDist = 195; cam.tYaw = 1.45; cam.tPitch = 0.22; setCut(false, 0); } },
       { id: "side", label: "Interface Seam", fn: () => { cam.tTarget = [0, 0, 0]; cam.tDist = 175; cam.tYaw = 0.25; cam.tPitch = 0.18; setCut(false, 0); } },
@@ -1620,6 +2203,14 @@ async function boot() {
       { id: 2, label: "Helicase A/C/E", color: "#2e9ea3" },
       { id: 3, label: "Helicase B/D/F", color: "#47b8ad" },
     ],
+    mito: [
+      { id: 0, label: "Complex I (4HEA)", color: "#2e94d6" },
+      { id: 1, label: "Complex III (1NTZ)", color: "#8f6be0" },
+      { id: 2, label: "Complex IV (1OCC)", color: "#e0665c" },
+      { id: 3, label: "F0F1 Stator", color: "#dbae47" },
+      { id: 4, label: "F0F1 Rotor (c8+γ)", color: "#38e09e" },
+      { id: 5, label: "IMM Bilayer + ANT", color: "#4d5c7a" },
+    ],
     ribosome: [
       { id: 0, label: "50S Large", color: "#388697" },
       { id: 1, label: "30S Body", color: "#d97757" },
@@ -1676,18 +2267,24 @@ async function boot() {
 
     const isSt = sceneName === "stitch";
     const isRep = sceneName === "replisome";
-    const isRibo = !isSt && !isRep;
+    const isMito = sceneName === "mito";
+    const isRibo = !isSt && !isRep && !isMito;
     document.getElementById("ribo-bar").style.display = isRibo ? "flex" : "none";
+    document.getElementById("mito-bar").style.display = isMito ? "flex" : "none";
     document.getElementById("stitch-bar").style.display = isSt ? "flex" : "none";
     document.getElementById("agtc-bar").style.display = isRep ? "flex" : "none";
     document.getElementById("sec-stitch-ctrl").style.display = isSt ? "flex" : "none";
+    document.getElementById("sec-mito-ctrl").style.display = isMito ? "flex" : "none";
     document.getElementById("sec-ribo-geom").style.display = isRibo ? "flex" : "none";
     document.getElementById("row-speed").style.display = "flex";
-    document.getElementById("lbl-motion").textContent = isSt ? "310 K Thermal Breathing" : (isRep ? "Replisome Harmony" : "Live Rodnina Ratchet");
-    document.getElementById("lbl-ligands").textContent = isRep ? "Free AGTC & B-DNA" : "Ambient Cytoplasm Factors";
+    document.getElementById("lbl-motion").textContent = isMito ? "Live OXPHOS Coupling" : (isSt ? "310 K Thermal Breathing" : (isRep ? "Replisome Harmony" : "Live Rodnina Ratchet"));
+    document.getElementById("lbl-ligands").textContent = isMito ? "Mobile Carriers (Q, Cyt c, H+)" : (isRep ? "Free AGTC & B-DNA" : "Ambient Cytoplasm Factors");
     document.getElementById("lbl-ligands").parentElement.style.display = isSt ? "none" : "flex";
 
-    if (isSt) {
+    if (isMito) {
+      document.getElementById("prov-sub").textContent =
+        `PDB ${mitoMeta.provenance.source_id} · ${mitoMeta.provenance.full_atom_count.toLocaleString()} source atoms · Real Crista OXPHOS`;
+    } else if (isSt) {
       const sa = stitchAssets[state.stitchPdb].meta;
       const traj = sa.trajectory;
       const maxF = traj ? traj.metrics.length - 1 : 0;
@@ -1765,6 +2362,14 @@ async function boot() {
     btn.addEventListener("click", () => loadRibosomeTranslation(btn.dataset.drug, false)));
   document.getElementById("btn-rb-replay").addEventListener("click", () =>
     loadRibosomeTranslation(state.riboDrug, true));
+
+  document.querySelectorAll("[data-mito]").forEach(btn =>
+    btn.addEventListener("click", () => {
+      const k = btn.dataset.mito;
+      mitoSim.setPreset(k);
+      document.querySelectorAll("[data-mito]").forEach(b => b.classList.toggle("active", b.dataset.mito === k));
+    }));
+  document.getElementById("btn-mt-reset").addEventListener("click", () => mitoSim.reset());
 
   document.querySelectorAll("[data-stpdb]").forEach(btn =>
     btn.addEventListener("click", () => {
@@ -4185,6 +4790,7 @@ async function boot() {
   let lastT = performance.now();
   let fpsAccum = 0, fpsFrames = 0;
   let lastRepOut = null;
+  let lastMitoOut = null;
 
   function frame(now) {
     requestAnimationFrame(frame);
@@ -4213,6 +4819,7 @@ async function boot() {
     const tSec = now * 0.001;
     const isSt = state.scene === "stitch";
     const isRep = state.scene === "replisome";
+    const isMito = state.scene === "mito";
 
     // Build up to 6 domain transforms for active scene
     let m0 = mat4Identity(), m1 = mat4Identity(), m2 = mat4Identity(),
@@ -4221,7 +4828,31 @@ async function boot() {
     let riboDelta50 = mat4Identity(), riboBodyDelta = mat4Identity();
     let stMetric = null;
 
-    if (isSt) {
+    if (isMito) {
+      lastMitoOut = mitoSim.step(dt, state.speed, state.ratchet, state.showForces);
+      window.__msMitoOut = lastMitoOut;
+      gl.bindBuffer(gl.ARRAY_BUFFER, mitoDynMesh.vbo);
+      gl.bufferSubData(gl.ARRAY_BUFFER, 0, lastMitoOut.buf.subarray(0, lastMitoOut.count * 6));
+
+      const doms = mitoMeta.domains;
+      const lm = mitoMeta.landmarks;
+      m0 = mat4Translate(doms[0].origin); // Complex I (4HEA)
+      m1 = mat4Translate(doms[1].origin); // Complex III (1NTZ)
+      m2 = mat4Translate(doms[2].origin); // Complex IV (1OCC)
+      m3 = mat4Translate(doms[3].origin); // F0F1 Stator (5ARA)
+      // REAL MECHANICALLY-DRIVEN 3D ROTATION OF 5ARA F0F1 c8-RING + GAMMA SHAFT (Domain 4)!
+      m4 = mat4Mul(mat4RotAroundPivot([0, 1, 0], lastMitoOut.rotorAngle, lm.f0f1_origin), mat4Translate(doms[4].origin));
+      m5 = mat4Translate(doms[5].origin); // Cardiolipin IMM Bilayer + ANT Translocase
+
+      l1Pt = [lm.c1_origin[0] - 10, 48, 0];
+      l2Pt = [lm.c3_origin[0], 66, 0];
+      l3Pt = [lm.c4_origin[0], 74, 0];
+      l4Pt = [lm.f0f1_origin[0], 46, 0];
+      lm1.textContent = "Complex I";
+      lm2.textContent = "Complex III";
+      lm3.textContent = "Complex IV";
+      lm4.textContent = "F0F1 ATP Synthase";
+    } else if (isSt) {
       const sa = stitchAssets[state.stitchPdb].meta;
       const traj = sa.trajectory;
       if (traj && traj.frames_poses.length > 1) {
@@ -4385,10 +5016,23 @@ async function boot() {
     gl.uniform1i(GU.cutEnabled, state.cutEnabled ? 1 : 0);
     gl.uniform1f(GU.time, tSec);
     gl.uniform1f(GU.breathe, state.ratchet ? 1.0 : 0.0);
-    gl.uniform1i(GU.sceneKind, isSt ? 2 : (isRep ? 1 : 0));
+    gl.uniform1i(GU.sceneKind, isMito ? 3 : (isSt ? 2 : (isRep ? 1 : 0)));
 
     let renderedCount = 0;
-    if (isSt) {
+    if (isMito) {
+      gl.uniform1i(GU.isLigand, 0);
+      gl.uniform3f(GU.copyOff, 0, 0, 0); gl.uniform1f(GU.copyYaw, 0);
+      gl.bindVertexArray(mitoMesh.vao);
+      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, mitoMesh.count);
+      renderedCount += mitoMesh.count;
+
+      if (state.showLigands && lastMitoOut && lastMitoOut.count > 0) {
+        gl.uniform1i(GU.isLigand, 2);
+        gl.bindVertexArray(mitoDynMesh.vao);
+        gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, lastMitoOut.count);
+        renderedCount += lastMitoOut.count;
+      }
+    } else if (isSt) {
       const sm = stitchMeshes[state.stitchPdb];
       gl.uniform1i(GU.isLigand, 0);
       gl.uniform3f(GU.copyOff, 0, 0, 0); gl.uniform1f(GU.copyYaw, 0);
@@ -4460,8 +5104,87 @@ async function boot() {
     placeTag(lm1, l1Pt); placeTag(lm2, l2Pt); placeTag(lm3, l3Pt); placeTag(lm4, l4Pt);
     updateScaleBar(proj, window.innerHeight);
 
-    // Interactive 3D Hover Inspector: rich biophysical helper text when mousing over stalks & live structures!
-    if (mouseHover.active && !dragMode && !isSt && !isRep && state.copies === 1) {
+    // Interactive 3D Hover Inspector: rich biophysical helper text for BOTH 70S Ribosome AND Mitochondrial Crista!
+    if (mouseHover.active && !dragMode && isMito && lastMitoOut) {
+      const vw = window.innerWidth, vh = window.innerHeight;
+      const lm = mitoMeta.landmarks;
+      const mo = lastMitoOut;
+      let bestHit = null, bestPx = 30.0;
+      const testM = (wp, maxR, infoFn) => {
+        const pr = projectPoint(wp, view, proj, vw, vh);
+        if (!pr) return;
+        const d = Math.hypot(pr[0] - mouseHover.x, pr[1] - mouseHover.y);
+        if (d < Math.min(bestPx, maxR)) { bestPx = d; bestHit = infoFn(); }
+      };
+      // Complexes & Membrane Landmarks
+      testM(lm.c1_origin, 42, () => ({
+        title: "Complex I · NADH:Ubiquinone Oxidoreductase (PDB 4HEA)",
+        attach: "Embedded across Inner Mitochondrial Membrane (Matrix L-arm -> IMM antiporters)",
+        live: `Live: e- buffer=${mo.c1.eBuf}/2 · H+ pump queue=${mo.c1.pumpCredit} · QH2 pool=${mo.qh2Pct}%`,
+        fact: "Oxidizes Matrix NADH at its FMN tip, relays 2e- down a 95 A 7-cluster Fe-S wire to reduce membrane Q -> QH2, and drives a conformational lever arm that pumps 4 H+ across the membrane!",
+      }));
+      testM(lm.c3_origin, 36, () => ({
+        title: "Complex III · Cytochrome bc1 Q-Cycle (PDB 1NTZ)",
+        attach: "Inner Mitochondrial Membrane (Q-site in bilayer, Cyt c1 face in IMS)",
+        live: `Live: e- buffer=${mo.c3.eBuf}/2 · H+ pump queue=${mo.c3.pumpCredit} · Cyt c2+=${mo.cytcPct}%`,
+        fact: "Splits 2 electrons from lipid-soluble QH2 one-by-one onto water-soluble IMS Cytochrome c (the Mitchell Q-cycle), pumping 4 net H+ into the IMS per QH2 oxidized!",
+      }));
+      testM(lm.c4_origin, 36, () => ({
+        title: "Complex IV · Cytochrome c Oxidase (PDB 1OCC)",
+        attach: "Inner Mitochondrial Membrane (CuA IMS docking -> heme a3-CuB O2 site)",
+        live: `Live: e- buffer=${mo.c4.eBuf}/4 · H+ pump queue=${mo.c4.pumpCredit} · PMF=${mo.pmf.toFixed(0)} mV`,
+        fact: "Accepts electrons from IMS Cyt c2+ and transfers them to terminal O2 -> 2 H2O while pumping H+ into the IMS. Cyanide (CN-) or 0% O2 Anoxia jams this exact exit valve and backs up the entire ETC!",
+      }));
+      testM(lm.f0f1_origin, 42, () => ({
+        title: "Complex V · F0F1 ATP Synthase Rotor & Stator (PDB 5ARA)",
+        attach: "c8-ring rotor in IMM + asymmetric gamma shaft spinning inside Matrix alpha3-beta3 hexamer",
+        live: `Live: Rotor=${mo.rotorOmega >= 0 ? "+" : ""}${mo.rotorOmega.toFixed(2)} rad/s · ${mo.atpSynthesized} ATP built (${mo.rotorOmega < -0.1 ? "REVERSED ATPase!" : "Forward Synthesis"})`,
+        fact: "A true rotary proton turbine! IMS H+ enters the a-subunit half-channel, protonates the c8-ring, delivers physical torque spinning the gamma shaft, and every 120 deg mechanically squeezes ADP + Pi -> ATP!",
+      }));
+      testM(lm.ant_pore, 28, () => ({
+        title: "ANT · Adenine Nucleotide Translocase Pore",
+        attach: "Inner Mitochondrial Membrane nucleotide exchanger",
+        live: `Live: Matrix ATP=${mo.atpPct}% · Exporting ATP to cytoplasm & importing fresh ADP`,
+        fact: "Couples mitochondrial ATP synthesis directly to cellular workload. Under State 4 (low cellular ATP demand), ADP runs out, F0F1 stalls, PMF spikes, and back-pressure throttles the entire ETC!",
+      }));
+      // Mobile Carriers
+      for (const q of mo.qs) {
+        testM(q.pos, 16, () => ({
+          title: q.reduced ? "Ubiquinol (QH2 · Reduced 2e- Carrier)" : "Ubiquinone (Q · Oxidized Carrier)",
+          attach: "Confined 2D inside hydrophobic IMM lipid bilayer core",
+          live: q.reduced ? "Live: Diffusing 2D in lipid core from Complex I -> Complex III" : "Live: Diffusing back to Complex I Q-cavity for 2e- reload",
+          fact: "Long hydrophobic isoprenoid tail traps Q/QH2 strictly inside the oily membrane interior, shuttling electrons laterally between Complexes I and III.",
+        }));
+      }
+      for (const c of mo.cytcs) {
+        testM(c.pos, 18, () => ({
+          title: c.reduced ? "Cytochrome c (Fe2+ Reduced · 1e-)" : "Cytochrome c (Fe3+ Oxidized)",
+          attach: "Diffusing in positively charged Intermembrane Space (IMS)",
+          live: c.reduced ? "Live: Carrying 1e- across IMS from Complex III -> Complex IV" : "Live: Diffusing back to Complex III Cyt c1 face",
+          fact: "A small peripheral heme protein shuttling single electrons across the IMS; if Complex IV jams (Cyanide/Anoxia), the entire Cyt c pool locks 100% reduced!",
+        }));
+      }
+      for (const nu of mo.nucs) {
+        testM(nu.pos, 16, () => ({
+          title: nu.isATP ? "ATP (Adenosine Triphosphate · Charged)" : "ADP (Adenosine Diphosphate · Spent)",
+          attach: "Mitochondrial Matrix nucleotide pool",
+          live: nu.isATP ? "Live: Diffusing from F1 beta-subunit -> ANT export pore" : "Live: Diffusing to F1 catalytic head for phosphorylation",
+          fact: "Mechanically synthesized every 120 deg rotation of the F0F1 gamma shaft, or hydrolyzed in reverse if PMF collapses below ~118 mV!",
+        }));
+      }
+      if (bestHit) {
+        hoverTip.innerHTML =
+          `<div class="ht-title">${bestHit.title}</div>` +
+          `<div class="ht-attach">${bestHit.attach}</div>` +
+          `<div class="ht-state">${bestHit.live}</div>` +
+          `<div class="ht-fact">${bestHit.fact}</div>`;
+        hoverTip.style.left = Math.min(vw - 325, mouseHover.x + 16) + "px";
+        hoverTip.style.top = Math.min(vh - 160, Math.max(12, mouseHover.y + 16)) + "px";
+        hoverTip.style.display = "block";
+      } else {
+        hoverTip.style.display = "none";
+      }
+    } else if (mouseHover.active && !dragMode && !isSt && !isRep && state.copies === 1) {
       const mulP = (M, p) => [M[0]*p[0]+M[4]*p[1]+M[8]*p[2]+M[12], M[1]*p[0]+M[5]*p[1]+M[9]*p[2]+M[13], M[2]*p[0]+M[6]*p[1]+M[10]*p[2]+M[14]];
       const vw = window.innerWidth, vh = window.innerHeight;
       let bestHit = null, bestPx = 28.0;
@@ -4646,7 +5369,26 @@ async function boot() {
     if (fpsAccum >= 0.2) {
       document.getElementById("hud-fps").textContent = Math.round(fpsFrames / fpsAccum);
       document.getElementById("hud-spheres").textContent = renderedCount.toLocaleString();
-      if (isSt && stMetric) {
+      if (isMito && lastMitoOut) {
+        const mo = lastMitoOut;
+        const regEl = document.getElementById("mt-regime");
+        regEl.textContent = mo.badge;
+        const isFault = mo.presetKey !== "normal" && mo.presetKey !== "state4";
+        regEl.style.background = isFault ? "rgba(244,63,94,0.28)" : "rgba(45,212,191,0.22)";
+        regEl.style.color = isFault ? "#fda4af" : "#5eead4";
+        regEl.style.borderColor = isFault ? "rgba(244,63,94,0.65)" : "rgba(45,212,191,0.45)";
+        document.getElementById("mt-pmf").textContent = Math.round(mo.pmf);
+        document.getElementById("mt-psi").textContent = Math.round(mo.deltaPsi);
+        document.getElementById("mt-dph").textContent = mo.deltaPh.toFixed(2);
+        document.getElementById("mt-qh2").textContent = mo.qh2Pct + "%";
+        document.getElementById("mt-cytc").textContent = mo.cytcPct + "%";
+        document.getElementById("mt-atp").textContent = mo.atpPct + "%";
+        document.getElementById("mt-rpm").textContent = (mo.rotorOmega >= 0 ? "+" : "") + mo.rotorOmega.toFixed(1);
+        document.getElementById("mt-stage").textContent = mo.stageNote;
+        document.getElementById("val-mt-atp").textContent = `${mo.atpSynthesized} ATP`;
+        document.getElementById("hud-stat1").innerHTML = `H<sup>+</sup> Pumped <b class="hi">${mo.hPumpedTotal}</b> (IMS ${mo.nIms} / Mat ${mo.nMat})`;
+        document.getElementById("hud-stat2").innerHTML = `PMF <b class="hi">${Math.round(mo.pmf)} mV · F0F1 ${(mo.rotorOmega >= 0 ? "+" : "") + mo.rotorOmega.toFixed(1)} rad/s</b>`;
+      } else if (isSt && stMetric) {
         document.getElementById("st-energy").textContent = stMetric.energy_kcal.toFixed(1);
         document.getElementById("st-rmsd").textContent = stMetric.rmsd_a.toFixed(2);
         document.getElementById("st-qnat").textContent = (stMetric.q_nat * 100).toFixed(1) + "%";
