@@ -27,6 +27,11 @@ from molescope.kinetics import (
     RibosomeTranslationSim,
     run_ensemble_kinetics,
 )
+from molescope.closed_mito import (
+    CLOSED_MITO_PERTURBATIONS,
+    load_closed_mitochondrion,
+    simulate_closed_mito_steady_state,
+)
 from molescope.mitochondria import (
     MITO_PERTURBATIONS,
     load_mitochondrial_crista,
@@ -172,6 +177,28 @@ class MicroscopeAssets:
                 },
                 "landmarks": wc.landmarks,
                 "domains": wc_dom_meta,
+            }
+        ).encode("utf-8")
+
+        # Load real Stage A Closed 3D Biochemical Mitochondrion (29 real PDBs + real 3J9M Human 55S Mitoribosome)
+        cm = load_closed_mitochondrion()
+        self.closed_mito = cm
+        self.closed_mito_bytes, cm_count, cm_dom_meta = self._pack_species_list(cm.domains)
+        self.closed_mito_ribo_bytes, cm_r_count, cm_r_meta = self._pack_species_list(cm.ribo55s_domains)
+        self.closed_mito_meta_json = json.dumps(
+            {
+                "provenance": {
+                    "source_id": cm.provenance.source_id,
+                    "method": cm.provenance.method,
+                    "resolution_a": cm.provenance.resolution_a,
+                    "title": cm.provenance.title,
+                    "full_atom_count": cm.total_source_atoms,
+                    "shell_atom_count": cm_count + cm_r_count,
+                },
+                "landmarks": cm.landmarks,
+                "domains": cm_dom_meta,
+                "ribo55s_domains": cm_r_meta,
+                "presets": {k: simulate_closed_mito_steady_state(k) for k in CLOSED_MITO_PERTURBATIONS},
             }
         ).encode("utf-8")
 
@@ -812,6 +839,12 @@ def make_handler(assets: MicroscopeAssets):
                 self._send(HTTPStatus.OK, "application/json", assets.wholecell_meta_json)
             elif path == "/api/wholecell/atoms.bin":
                 self._send(HTTPStatus.OK, "application/octet-stream", assets.wholecell_bytes)
+            elif path == "/api/closed_mito/meta":
+                self._send(HTTPStatus.OK, "application/json", assets.closed_mito_meta_json)
+            elif path == "/api/closed_mito/atoms.bin":
+                self._send(HTTPStatus.OK, "application/octet-stream", assets.closed_mito_bytes)
+            elif path == "/api/closed_mito/ribo55s.bin":
+                self._send(HTTPStatus.OK, "application/octet-stream", assets.closed_mito_ribo_bytes)
             elif path == "/api/rtcore/live":
                 # Run live RTX 5080 RT-Core hardware probe strictly through HiveOS card.Arbiter (`hive gpu run`)
                 hive_bin = shutil.which("hive")
