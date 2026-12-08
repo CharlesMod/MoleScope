@@ -295,14 +295,29 @@
     </div>
   </div>
   <div class="scene-switch">
-    <button class="sc-btn active" data-scene="replisome">DNA Replisome (1T7P+6N7V)</button>
-    <button class="sc-btn" data-scene="ribosome">70S Ribosome (7K00)</button>
+    <button class="sc-btn active" data-scene="stitch">Self-Stitch (RT-Core)</button>
+    <button class="sc-btn" data-scene="replisome">DNA Replisome</button>
+    <button class="sc-btn" data-scene="ribosome">70S Ribosome</button>
   </div>
   <div class="bookmarks" id="bookmark-bar"></div>
 </div>
 
+<!-- Self-Stitch Live Thermodynamic Funnel Bar (Stitch mode) -->
+<div class="agtc-bar" id="stitch-bar" style="gap:12px;">
+  <span style="color:var(--accent2);font-weight:700;">RTX 5080 RT-CORE PHYSICS</span>
+  <span style="color:#64748b;">|</span>
+  <span>E <b id="st-energy" style="color:#38bdf8;">--</b> kcal/mol</span>
+  <span>RMSD <b id="st-rmsd" style="color:#fbbf24;">--</b> Å</span>
+  <span>Q<sub>nat</sub> <b id="st-qnat" style="color:#4ade80;">--</b></span>
+  <span>Clashes <b id="st-clash" style="color:#fb7185;">--</b></span>
+  <svg id="st-spark" width="128" height="22" viewBox="0 0 128 22" style="background:rgba(255,255,255,0.04);border-radius:4px;overflow:visible;">
+    <path id="st-spark-path" fill="none" stroke="#38bdf8" stroke-width="1.6" d="" />
+    <circle id="st-spark-dot" cx="0" cy="11" r="3" fill="#2dd4bf" />
+  </svg>
+</div>
+
 <!-- AGTC Live Sequence Bar (Replisome mode) -->
-<div class="agtc-bar" id="agtc-bar">
+<div class="agtc-bar" id="agtc-bar" style="display:none;">
   <span class="nt-badge nt-A">A dATP</span>
   <span class="nt-badge nt-T">T dTTP</span>
   <span class="nt-badge nt-G">G dGTP</span>
@@ -327,6 +342,23 @@
   </div>
 
   <div class="divider"></div>
+
+  <div class="section" id="sec-stitch-ctrl">
+    <div class="sec-title"><span>RT-Core Self-Stitch</span><span class="slider-val" id="val-st-step">0 / 259</span></div>
+    <div class="pill-grid">
+      <button class="chip active" data-stpdb="6N7V">6N7V (6-Mer)</button>
+      <button class="chip" data-stpdb="1T7P">1T7P (Pol+Clamp)</button>
+    </div>
+    <div class="pill-grid">
+      <button class="chip active" id="btn-st-play">Pause</button>
+      <button class="chip" id="btn-st-replay">Re-Explode &amp; Stitch</button>
+    </div>
+    <div class="slider-row">
+      <div class="slider-head"><span>Timeline Scrub</span><span class="slider-val" id="val-st-phase">Stitching</span></div>
+      <input type="range" id="sl-st-frame" min="0" max="259" step="1" value="0" />
+    </div>
+    <div class="divider"></div>
+  </div>
 
   <div class="section" id="sec-ribo-geom" style="display:none;">
     <div class="sec-title">Geometry &amp; Instancing</div>
@@ -527,7 +559,7 @@ layout(location = 2) in vec2 a_charge_meta;
 
 uniform mat4 u_view;
 uniform mat4 u_proj;
-uniform mat4 u_domain_xform[4];
+uniform mat4 u_domain_xform[6];
 uniform vec3 u_copy_offset;
 uniform float u_copy_yaw;
 uniform int u_color_mode;
@@ -538,7 +570,7 @@ uniform vec4 u_cut_plane;
 uniform int u_cut_enabled;
 uniform float u_time;
 uniform float u_breathe;
-uniform int u_scene_kind; // 0 = ribosome, 1 = replisome
+uniform int u_scene_kind; // 0 = ribosome, 1 = replisome, 2 = self-stitch 6-subunit complex
 
 out vec3 v_center_view;
 out vec3 v_view_pos;
@@ -550,7 +582,16 @@ vec3 paletteSubunit(int dom, int flags) {
   bool isPocket = (flags & 1) != 0;
   bool isReact = (flags & 2) != 0;
   vec3 base;
-  if (u_scene_kind == 1) {
+  if (u_scene_kind == 2) {
+    // 6-subunit distinct jewel palette for hexameric self-assembly
+    base = vec3(0.20, 0.72, 0.78);      // A teal
+    if (dom == 1) base = vec3(0.92, 0.46, 0.38); // B coral
+    else if (dom == 2) base = vec3(0.94, 0.72, 0.24); // C amber
+    else if (dom == 3) base = vec3(0.24, 0.82, 0.56); // D emerald
+    else if (dom == 4) base = vec3(0.58, 0.48, 0.94); // E violet
+    else if (dom == 5) base = vec3(0.32, 0.62, 0.96); // F sky
+    return base;
+  } else if (u_scene_kind == 1) {
     // Replisome palette: Pol Palm slate-blue, Pol Fingers warm coral, Helicase rings teal & seafoam
     base = vec3(0.26, 0.44, 0.68);
     if (dom == 1) base = vec3(0.90, 0.52, 0.34);
@@ -644,6 +685,8 @@ void main() {
     if (dom == 1) dx = u_domain_xform[1];
     else if (dom == 2) dx = u_domain_xform[2];
     else if (dom == 3) dx = u_domain_xform[3];
+    else if (dom == 4) dx = u_domain_xform[4];
+    else if (dom == 5) dx = u_domain_xform[5];
     vec3 dom_p = (dx * vec4(p_flex, 1.0)).xyz;
     float cy = cos(u_copy_yaw), sy = sin(u_copy_yaw);
     world_p = vec3(cy * dom_p.x - sy * dom_p.z, dom_p.y, sy * dom_p.x + cy * dom_p.z) + u_copy_offset;
@@ -1212,17 +1255,25 @@ async function boot() {
     return;
   }
 
-  // Fetch BOTH scenes in parallel (Replisome 1T7P+6N7V + Ribosome 7K00)
-  const [riboMetaR, riboBinR, repMetaR, repBinR] = await Promise.all([
+  // Fetch all 3 scenes in parallel (Self-Stitch 6N7V/1T7P + Replisome + Ribosome 7K00)
+  const [riboMetaR, riboBinR, repMetaR, repBinR, st6MetaR, st6BinR, st1MetaR, st1BinR] = await Promise.all([
     fetch("/api/meta"),
     fetch("/api/atoms_shell.bin"),
     fetch("/api/replisome/meta"),
     fetch("/api/replisome/atoms.bin"),
+    fetch("/api/stitch/meta/6N7V"),
+    fetch("/api/stitch/atoms/6N7V.bin"),
+    fetch("/api/stitch/meta/1T7P"),
+    fetch("/api/stitch/atoms/1T7P.bin"),
   ]);
   const riboMeta = await riboMetaR.json();
   const riboShellData = new Float32Array(await riboBinR.arrayBuffer());
   const repMeta = await repMetaR.json();
   const repAtomData = new Float32Array(await repBinR.arrayBuffer());
+  const stitchAssets = {
+    "6N7V": { meta: await st6MetaR.json(), data: new Float32Array(await st6BinR.arrayBuffer()) },
+    "1T7P": { meta: await st1MetaR.json(), data: new Float32Array(await st1BinR.arrayBuffer()) },
+  };
   let riboFullData = null;
 
   // Populate Benchmark Modal
@@ -1279,6 +1330,10 @@ async function boot() {
   const riboShellMesh = makeAtomVAO(riboShellData);
   let riboFullMesh = null;
   const repMesh = makeAtomVAO(repAtomData);
+  const stitchMeshes = {
+    "6N7V": makeAtomVAO(stitchAssets["6N7V"].data),
+    "1T7P": makeAtomVAO(stitchAssets["1T7P"].data),
+  };
 
   // Replisome dynamic DNA + AGTC buffer
   const repSim = createReplisomeSim();
@@ -1345,6 +1400,7 @@ async function boot() {
     view: gLoc("u_view"), proj: gLoc("u_proj"),
     dom0: gLoc("u_domain_xform[0]"), dom1: gLoc("u_domain_xform[1]"),
     dom2: gLoc("u_domain_xform[2]"), dom3: gLoc("u_domain_xform[3]"),
+    dom4: gLoc("u_domain_xform[4]"), dom5: gLoc("u_domain_xform[5]"),
     copyOff: gLoc("u_copy_offset"), copyYaw: gLoc("u_copy_yaw"),
     colorMode: gLoc("u_color_mode"), domMask: gLoc("u_domain_mask"),
     pocketOnly: gLoc("u_pocket_only"), isLigand: gLoc("u_is_ligand"),
@@ -1361,7 +1417,10 @@ async function boot() {
 
   /* ===================== State & Camera ===================== */
   const state = {
-    scene: "replisome", // "replisome" | "ribosome"
+    scene: "stitch", // "stitch" | "replisome" | "ribosome"
+    stitchPdb: "6N7V",
+    stitchFrame: 0.0,
+    stitchPlaying: true,
     colorMode: 0,
     useFull: false,
     copies: 1,
@@ -1372,7 +1431,7 @@ async function boot() {
     showLigands: true,
     showLabels: true,
     pocketOnly: false,
-    domainMask: 0xF,
+    domainMask: 0x3F,
     aoStrength: 0.85,
     inkStrength: 0.42,
     speed: 1.0,
@@ -1380,13 +1439,19 @@ async function boot() {
   };
 
   const cam = {
-    yaw: 0.25, pitch: 0.24, dist: 330, target: [0, 8, 0],
-    tYaw: 0.25, tPitch: 0.24, tDist: 330, tTarget: [0, 8, 0],
+    yaw: 0.35, pitch: 0.28, dist: 195, target: [0, 0, 0],
+    tYaw: 0.35, tPitch: 0.28, tDist: 195, tTarget: [0, 0, 0],
     fov: (42 * Math.PI) / 180,
     near: 2.0, far: 4500.0,
   };
 
   const SCENE_BOOKMARKS = {
+    stitch: [
+      { id: "ring", label: "Ring Face View", fn: () => { cam.tTarget = [0, 0, 0]; cam.tDist = 195; cam.tYaw = 1.45; cam.tPitch = 0.22; setCut(false, 0); } },
+      { id: "side", label: "Interface Seam", fn: () => { cam.tTarget = [0, 0, 0]; cam.tDist = 175; cam.tYaw = 0.25; cam.tPitch = 0.18; setCut(false, 0); } },
+      { id: "close", label: "Atomic Velcro Zoom", fn: () => { cam.tTarget = [0, 26, 12]; cam.tDist = 88; cam.tYaw = 0.85; cam.tPitch = 0.14; setCut(false, 0); } },
+      { id: "cut", label: "Core Cutaway", fn: () => { cam.tTarget = [0, 0, 0]; cam.tDist = 170; cam.tYaw = 0.55; cam.tPitch = 0.20; state.cutAxis = "view"; syncCutAxisUI(); setCut(true, 10); } },
+    ],
     replisome: [
       { id: "overview", label: "Replisome Harmony", fn: () => { cam.tTarget = [2, 8, 0]; cam.tDist = 330; cam.tYaw = 0.25; cam.tPitch = 0.24; setCut(false, 0); } },
       { id: "pol", label: "Replicase Active Site", fn: () => { cam.tTarget = [-46, 0, 0]; cam.tDist = 115; cam.tYaw = 0.42; cam.tPitch = 0.16; setCut(true, 10); } },
@@ -1404,6 +1469,18 @@ async function boot() {
   };
 
   const SCENE_DOMAINS = {
+    stitch6: [
+      { id: 0, label: "Subunit A", color: "#33b8c7" },
+      { id: 1, label: "Subunit B", color: "#eb7561" },
+      { id: 2, label: "Subunit C", color: "#f0b83d" },
+      { id: 3, label: "Subunit D", color: "#3dd18f" },
+      { id: 4, label: "Subunit E", color: "#947af0" },
+      { id: 5, label: "Subunit F", color: "#529ef5" },
+    ],
+    stitch2: [
+      { id: 0, label: "Polymerase A", color: "#33b8c7" },
+      { id: 1, label: "Thioredoxin B", color: "#eb7561" },
+    ],
     replisome: [
       { id: 0, label: "Pol Palm/Clamp", color: "#4270ad" },
       { id: 1, label: "Pol Fingers", color: "#e68457" },
@@ -1440,21 +1517,53 @@ async function boot() {
     document.querySelectorAll("[data-cutaxis]").forEach(el => el.classList.toggle("active", el.dataset.cutaxis === state.cutAxis));
   }
 
+  function buildSparkline(metrics) {
+    const pathEl = document.getElementById("st-spark-path");
+    if (!metrics || metrics.length < 2) { pathEl.setAttribute("d", ""); return; }
+    let eMin = Infinity, eMax = -Infinity;
+    for (const m of metrics) { if (m.energy_kcal < eMin) eMin = m.energy_kcal; if (m.energy_kcal > eMax) eMax = m.energy_kcal; }
+    const span = Math.max(1e-3, eMax - eMin);
+    const pts = metrics.map((m, i) => {
+      const x = (i / (metrics.length - 1)) * 124 + 2;
+      const y = 19 - ((m.energy_kcal - eMin) / span) * 16;
+      return `${i === 0 ? "M" : "L"}${x.toFixed(1)},${y.toFixed(1)}`;
+    });
+    pathEl.setAttribute("d", pts.join(" "));
+    pathEl.dataset.emin = eMin;
+    pathEl.dataset.emax = eMax;
+  }
+
   function applyScene(sceneName) {
     state.scene = sceneName;
-    state.domainMask = 0xF;
+    state.domainMask = 0x3F;
     state.pocketOnly = false;
     document.getElementById("sw-pocket").classList.remove("on");
     document.querySelectorAll(".sc-btn").forEach(b => b.classList.toggle("active", b.dataset.scene === sceneName));
 
+    const isSt = sceneName === "stitch";
     const isRep = sceneName === "replisome";
+    document.getElementById("stitch-bar").style.display = isSt ? "flex" : "none";
     document.getElementById("agtc-bar").style.display = isRep ? "flex" : "none";
-    document.getElementById("sec-ribo-geom").style.display = isRep ? "none" : "flex";
-    document.getElementById("row-speed").style.display = isRep ? "flex" : "none";
-    document.getElementById("lbl-motion").textContent = isRep ? "Replisome Harmony" : "30S Intersubunit Ratchet";
+    document.getElementById("sec-stitch-ctrl").style.display = isSt ? "flex" : "none";
+    document.getElementById("sec-ribo-geom").style.display = (!isSt && !isRep) ? "flex" : "none";
+    document.getElementById("row-speed").style.display = (isRep || isSt) ? "flex" : "none";
+    document.getElementById("lbl-motion").textContent = isSt ? "310 K Thermal Breathing" : (isRep ? "Replisome Harmony" : "30S Intersubunit Ratchet");
     document.getElementById("lbl-ligands").textContent = isRep ? "Free AGTC & B-DNA" : "Diffusing Ligands (240)";
+    document.getElementById("lbl-ligands").parentElement.style.display = isSt ? "none" : "flex";
 
-    if (isRep) {
+    if (isSt) {
+      const sa = stitchAssets[state.stitchPdb].meta;
+      const traj = sa.trajectory;
+      const maxF = traj ? traj.metrics.length - 1 : 0;
+      document.getElementById("sl-st-frame").max = maxF;
+      state.stitchFrame = 0.0;
+      state.stitchPlaying = true;
+      document.getElementById("btn-st-play").textContent = "Pause";
+      document.getElementById("btn-st-play").classList.add("active");
+      if (traj) buildSparkline(traj.metrics);
+      document.getElementById("prov-sub").textContent =
+        `PDB ${sa.complex.source_id} · ${sa.complex.total_full_atoms.toLocaleString()} atoms · RT-Core ${traj ? traj.summary.mean_gpu_ms.toFixed(2) : "--"} ms/step`;
+    } else if (isRep) {
       document.getElementById("prov-sub").textContent =
         `PDB 1T7P (2.2 Å Pol) + 6N7V (3.8 Å Helicase) · ${repMeta.provenance.full_atom_count.toLocaleString()} protein atoms`;
     } else {
@@ -1480,7 +1589,8 @@ async function boot() {
     // Rebuild domain visibility chips
     const dGrid = document.getElementById("dom-grid");
     dGrid.innerHTML = "";
-    SCENE_DOMAINS[sceneName].forEach((d) => {
+    const domKey = isSt ? (state.stitchPdb === "6N7V" ? "stitch6" : "stitch2") : sceneName;
+    SCENE_DOMAINS[domKey].forEach((d) => {
       const btn = document.createElement("button");
       btn.className = "chip active";
       btn.innerHTML = `<span class="swatch" style="background:${d.color}"></span>${d.label}`;
@@ -1495,6 +1605,30 @@ async function boot() {
     setColorMode(0);
     SCENE_BOOKMARKS[sceneName][0].fn();
   }
+
+  document.querySelectorAll("[data-stpdb]").forEach(btn =>
+    btn.addEventListener("click", () => {
+      state.stitchPdb = btn.dataset.stpdb;
+      document.querySelectorAll("[data-stpdb]").forEach(b => b.classList.toggle("active", b.dataset.stpdb === state.stitchPdb));
+      applyScene("stitch");
+    }));
+  document.getElementById("btn-st-play").addEventListener("click", (e) => {
+    state.stitchPlaying = !state.stitchPlaying;
+    e.currentTarget.textContent = state.stitchPlaying ? "Pause" : "Play";
+    e.currentTarget.classList.toggle("active", state.stitchPlaying);
+  });
+  document.getElementById("btn-st-replay").addEventListener("click", () => {
+    state.stitchFrame = 0.0;
+    state.stitchPlaying = true;
+    document.getElementById("btn-st-play").textContent = "Pause";
+    document.getElementById("btn-st-play").classList.add("active");
+  });
+  document.getElementById("sl-st-frame").addEventListener("input", (e) => {
+    state.stitchFrame = Number(e.target.value);
+    state.stitchPlaying = false;
+    document.getElementById("btn-st-play").textContent = "Play";
+    document.getElementById("btn-st-play").classList.remove("active");
+  });
 
   document.querySelectorAll(".sc-btn").forEach(btn =>
     btn.addEventListener("click", () => applyScene(btn.dataset.scene)));
@@ -1665,9 +1799,29 @@ async function boot() {
     document.getElementById("scale-label").textContent = bestA >= 10 ? `${bestA / 10} nm` : `${bestA} Å`;
   }
 
-  // Start on the new DNA Replisome Harmony scene!
-  applyScene("replisome");
+  // Start on the live RT-Core Self-Stitch Sandbox!
+  applyScene("stitch");
   document.getElementById("loader").classList.add("done");
+
+  function mat4FromRowMajor3x4(p) {
+    const m = mat4Identity();
+    m[0]=p[0]; m[4]=p[1]; m[8]=p[2];  m[12]=p[3];
+    m[1]=p[4]; m[5]=p[5]; m[9]=p[6];  m[13]=p[7];
+    m[2]=p[8]; m[6]=p[9]; m[10]=p[10]; m[14]=p[11];
+    return m;
+  }
+  function lerpPose3x4(a, b, t) {
+    const out = new Float32Array(12);
+    for (let i = 0; i < 12; i++) out[i] = a[i] + (b[i] - a[i]) * t;
+    // Re-orthonormalize upper 3x3 rows cleanly
+    const r0 = v3.norm([out[0], out[1], out[2]]);
+    const r2 = v3.norm(v3.cross(r0, [out[4], out[5], out[6]]));
+    const r1 = v3.cross(r2, r0);
+    out[0]=r0[0]; out[1]=r0[1]; out[2]=r0[2];
+    out[4]=r1[0]; out[5]=r1[1]; out[6]=r1[2];
+    out[8]=r2[0]; out[9]=r2[1]; out[10]=r2[2];
+    return mat4FromRowMajor3x4(out);
+  }
 
   let lastT = performance.now();
   let fpsAccum = 0, fpsFrames = 0;
@@ -1698,13 +1852,52 @@ async function boot() {
     const view = mat4LookAt(eye, cam.target, [0, 1, 0]);
     const proj = mat4Perspective(cam.fov, w / h, cam.near, cam.far);
     const tSec = now * 0.001;
+    const isSt = state.scene === "stitch";
     const isRep = state.scene === "replisome";
 
-    // Build domain transforms for active scene
-    let m0, m1, m2, m3;
+    // Build up to 6 domain transforms for active scene
+    let m0 = mat4Identity(), m1 = mat4Identity(), m2 = mat4Identity(),
+        m3 = mat4Identity(), m4 = mat4Identity(), m5 = mat4Identity();
     let l1Pt = null, l2Pt = null, l3Pt = null;
+    let stMetric = null;
 
-    if (isRep) {
+    if (isSt) {
+      const sa = stitchAssets[state.stitchPdb].meta;
+      const traj = sa.trajectory;
+      if (traj && traj.frames_poses.length > 1) {
+        const maxF = traj.frames_poses.length - 1;
+        if (state.stitchPlaying) {
+          state.stitchFrame += dt * 24.0 * state.speed;
+          if (state.stitchFrame > maxF + 36) state.stitchFrame = 0.0; // pause briefly in living equilibrium then loop!
+        }
+        const fClamped = Math.min(maxF, Math.max(0, state.stitchFrame));
+        const i0 = Math.floor(fClamped);
+        const i1 = Math.min(maxF, i0 + 1);
+        const frac = fClamped - i0;
+        const p0 = traj.frames_poses[i0];
+        const p1 = traj.frames_poses[i1];
+        const mats = [];
+        for (let d = 0; d < p0.length; d++) mats.push(lerpPose3x4(p0[d], p1[d], frac));
+        m0 = mats[0] || m0; m1 = mats[1] || m1; m2 = mats[2] || m2;
+        m3 = mats[3] || m3; m4 = mats[4] || m4; m5 = mats[5] || m5;
+        stMetric = traj.metrics[i0];
+        document.getElementById("sl-st-frame").value = i0;
+        document.getElementById("val-st-step").textContent = `${i0} / ${maxF}`;
+        document.getElementById("val-st-phase").textContent = i0 < Math.floor(maxF * 0.72) ? "Self-Stitching" : "310 K Living";
+        // Update sparkline playhead
+        const sp = document.getElementById("st-spark-path");
+        const eMin = Number(sp.dataset.emin || -400), eMax = Number(sp.dataset.emax || 250);
+        const cx = (i0 / Math.max(1, maxF)) * 124 + 2;
+        const cy = 19 - ((stMetric.energy_kcal - eMin) / Math.max(1e-3, eMax - eMin)) * 16;
+        const dot = document.getElementById("st-spark-dot");
+        dot.setAttribute("cx", cx.toFixed(1));
+        dot.setAttribute("cy", cy.toFixed(1));
+      }
+      l1Pt = [0, 56, 0];
+      lm1.textContent = state.stitchPdb === "6N7V"
+        ? "Unbiased RT-Core Atomic Self-Stitching (6 Subunits · 0 Target Bias)"
+        : "Unbiased RT-Core Atomic Self-Stitching (Pol + Clamp · 0 Target Bias)";
+    } else if (isRep) {
       lastRepOut = repSim.step(dt, state.speed, state.ratchet);
       gl.bindBuffer(gl.ARRAY_BUFFER, repDynMesh.vbo);
       gl.bufferSubData(gl.ARRAY_BUFFER, 0, lastRepOut.buf.subarray(0, lastRepOut.count * 6));
@@ -1790,6 +1983,8 @@ async function boot() {
     gl.uniformMatrix4fv(GU.dom1, false, m1);
     gl.uniformMatrix4fv(GU.dom2, false, m2);
     gl.uniformMatrix4fv(GU.dom3, false, m3);
+    gl.uniformMatrix4fv(GU.dom4, false, m4);
+    gl.uniformMatrix4fv(GU.dom5, false, m5);
     gl.uniform1i(GU.colorMode, state.colorMode);
     gl.uniform1i(GU.domMask, state.domainMask);
     gl.uniform1i(GU.pocketOnly, state.pocketOnly ? 1 : 0);
@@ -1798,10 +1993,17 @@ async function boot() {
     gl.uniform1i(GU.cutEnabled, state.cutEnabled ? 1 : 0);
     gl.uniform1f(GU.time, tSec);
     gl.uniform1f(GU.breathe, state.ratchet ? 1.0 : 0.0);
-    gl.uniform1i(GU.sceneKind, isRep ? 1 : 0);
+    gl.uniform1i(GU.sceneKind, isSt ? 2 : (isRep ? 1 : 0));
 
     let renderedCount = 0;
-    if (isRep) {
+    if (isSt) {
+      const sm = stitchMeshes[state.stitchPdb];
+      gl.uniform1i(GU.isLigand, 0);
+      gl.uniform3f(GU.copyOff, 0, 0, 0); gl.uniform1f(GU.copyYaw, 0);
+      gl.bindVertexArray(sm.vao);
+      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, sm.count);
+      renderedCount += sm.count;
+    } else if (isRep) {
       gl.uniform1i(GU.isLigand, 0);
       gl.uniform3f(GU.copyOff, 0, 0, 0); gl.uniform1f(GU.copyYaw, 0);
       gl.bindVertexArray(repMesh.vao);
@@ -1871,7 +2073,14 @@ async function boot() {
     if (fpsAccum >= 0.2) {
       document.getElementById("hud-fps").textContent = Math.round(fpsFrames / fpsAccum);
       document.getElementById("hud-spheres").textContent = renderedCount.toLocaleString();
-      if (isRep && lastRepOut) {
+      if (isSt && stMetric) {
+        document.getElementById("st-energy").textContent = stMetric.energy_kcal.toFixed(1);
+        document.getElementById("st-rmsd").textContent = stMetric.rmsd_a.toFixed(2);
+        document.getElementById("st-qnat").textContent = (stMetric.q_nat * 100).toFixed(1) + "%";
+        document.getElementById("st-clash").textContent = stMetric.clashes;
+        document.getElementById("hud-stat1").innerHTML = `RT-Core <b class="hi">${stMetric.gpu_ms.toFixed(2)} ms/step</b>`;
+        document.getElementById("hud-stat2").innerHTML = `Q<sub>nat</sub> <b class="hi">${(stMetric.q_nat * 100).toFixed(1)}%</b>`;
+      } else if (isRep && lastRepOut) {
         document.getElementById("hud-stat1").innerHTML = `Synthesized <b class="hi">${lastRepOut.bpIndex} bp</b>`;
         document.getElementById("hud-stat2").innerHTML = `Mismatches Rejected <b>${lastRepOut.rejectedCount}</b>`;
         document.getElementById("seq-tape").innerHTML = lastRepOut.tape.replace(/\[(.)\]/, '<span class="seq-cur">$1</span>');

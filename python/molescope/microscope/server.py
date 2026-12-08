@@ -17,6 +17,7 @@ import numpy as np
 from scipy.spatial import cKDTree
 
 from molescope.replisome import load_t7_replisome
+from molescope.stitch import load_multisubunit_complex
 from molescope.structure import FLAG_POCKET, FLAG_REACTIVE, FLAG_SHELL, load_ribosome_7k00
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
@@ -102,6 +103,43 @@ class MicroscopeAssets:
                 "domains": rep_dom_meta,
             }
         ).encode("utf-8")
+
+        # Load real GPU RT-Core Self-Stitch trajectories & full heavy-atom subunit geometry
+        traj_dir = Path(__file__).resolve().parents[3] / "data" / "trajectories"
+        self.stitch_atoms: dict[str, bytes] = {}
+        self.stitch_meta: dict[str, bytes] = {}
+        for pdb in ("6N7V", "1T7P"):
+            info, subs = load_multisubunit_complex(pdb)
+            chunks = []
+            dom_meta = []
+            for d_idx, s in enumerate(subs):
+                n = len(s.full_local_xyz)
+                arr = np.empty((n, 6), dtype=np.float32)
+                arr[:, :3] = s.full_local_xyz
+                arr[:, 3] = s.full_radii
+                arr[:, 4] = s.full_charges
+                el_id = self._guess_element_id(s.full_radii, s.full_charges) & 0xF
+                packed = (np.uint32(d_idx & 0x7)) | (np.uint32(FLAG_SHELL) << 3) | (el_id << 6)
+                arr[:, 5] = packed.astype(np.float32)
+                chunks.append(arr)
+                dom_meta.append(
+                    {
+                        "id": d_idx,
+                        "name": s.name,
+                        "atom_count": n,
+                        "origin": s.native_origin.tolist(),
+                    }
+                )
+            self.stitch_atoms[pdb] = np.ascontiguousarray(np.concatenate(chunks, axis=0)).tobytes()
+            tpath = traj_dir / f"stitch_{pdb}.json"
+            traj = json.loads(tpath.read_text()) if tpath.exists() else None
+            self.stitch_meta[pdb] = json.dumps(
+                {
+                    "complex": info,
+                    "domains": dom_meta,
+                    "trajectory": traj,
+                }
+            ).encode("utf-8")
 
     @staticmethod
     def _compute_clash_free_kinematics(ribo: Any) -> dict[str, Any]:
@@ -230,6 +268,18 @@ def make_handler(assets: MicroscopeAssets):
                 self._send(HTTPStatus.OK, "application/json", assets.replisome_meta_json)
             elif path == "/api/replisome/atoms.bin":
                 self._send(HTTPStatus.OK, "application/octet-stream", assets.replisome_bytes)
+            elif path.startswith("/api/stitch/meta/"):
+                pdb = path.rsplit("/", 1)[-1].upper()
+                if pdb in assets.stitch_meta:
+                    self._send(HTTPStatus.OK, "application/json", assets.stitch_meta[pdb])
+                else:
+                    self._send(HTTPStatus.NOT_FOUND, "text/plain", b"Unknown complex")
+            elif path.startswith("/api/stitch/atoms/"):
+                pdb = path.rsplit("/", 1)[-1].replace(".bin", "").upper()
+                if pdb in assets.stitch_atoms:
+                    self._send(HTTPStatus.OK, "application/octet-stream", assets.stitch_atoms[pdb])
+                else:
+                    self._send(HTTPStatus.NOT_FOUND, "text/plain", b"Unknown complex")
             elif path == "/health":
                 self._send(HTTPStatus.OK, "application/json", b'{"ok":true}')
             else:

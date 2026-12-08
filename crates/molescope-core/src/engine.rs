@@ -723,6 +723,25 @@ impl ActiveSiteEngine {
         run_forces: bool,
         repeats: u32,
     ) -> Result<(Vec<QueryResult>, QueryTiming), GpuError> {
+        self.query_batch_with_flags(
+            ligands,
+            backend,
+            morton_sort,
+            if run_forces { 1 } else { 0 },
+            repeats,
+        )
+    }
+
+    /// Execute a query batch with explicit shader `flags` bitmask:
+    /// bit 0 = run_forces, bit 1 = hydrophobic/H-bond velcro, bit 2 = exclude_self_instance.
+    pub fn query_batch_with_flags(
+        &self,
+        ligands: &[LigandParticle],
+        backend: QueryBackend,
+        morton_sort: bool,
+        flags: u32,
+        repeats: u32,
+    ) -> Result<(Vec<QueryResult>, QueryTiming), GpuError> {
         let scene = self
             .scene
             .as_ref()
@@ -789,7 +808,7 @@ impl ActiveSiteEngine {
             kappa: scene.kappa,
             inv_eps_r: scene.inv_eps_r,
             ligand_pad: scene.ligand_radius,
-            flags: if run_forces { 1 } else { 0 },
+            flags,
         };
 
         let query_total_ms = match backend {

@@ -100,39 +100,76 @@ bool intersect_sphere(vec3 ro, vec3 rd, vec3 center, float radius, float t_min, 
     return false;
 }
 
-// Exact short-range active-site force & energy between ligand (at p_local, radius r_lig, charge q_lig)
-// and receptor atom (at a.pos_radius, a.props).
+// Exact short-range active-site & protein-interface force/energy between query atom
+// (at p_local, radius r_lig, charge q_lig, chem_class q_class) and receptor atom `a`.
+// When `use_velcro` is true, adds implicit-solvent hydrophobic (C/S-C/S), H-bond (N-O),
+// and van der Waals dispersion attraction in [sigma, sigma + r_hyd] so subunits physically
+// self-stitch in water without any target-coordinate cheating.
 // Returns vec4(fx_local, fy_local, fz_local, energy_kcal).
-vec4 pair_force_energy(vec3 p_local, float r_lig, float q_lig, AtomSphere a, float r_cut, float kappa, float inv_eps_r) {
-    vec3 d = p_local - a.pos_radius.xyz; // points atom -> ligand
+vec4 pair_force_energy_ex(
+    vec3 p_local, float r_lig, float q_lig, int q_class,
+    AtomSphere a, float r_cut, float kappa, float inv_eps_r, bool use_velcro
+) {
+    vec3 d = p_local - a.pos_radius.xyz; // points receptor atom -> query atom
     float r2 = dot(d, d);
     float sigma = a.pos_radius.w + r_lig;
     float r_max = sigma + r_cut;
     if (r2 >= r_max * r_max) {
         return vec4(0.0);
     }
-    float r = max(sqrt(r2), 0.5); // soft core floor at 0.5 Å prevents infinities
+    float r = max(sqrt(r2), 0.5);
     float inv_r = 1.0 / r;
 
-    // 1. Screened Debye-Huckel electrostatics: E = C * exp(-kappa * r) / r
+    // 1. Screened Debye-Huckel electrostatics: E = C * q_i * q_j * exp(-kappa * r) / (eps_r * r)
     float q_prod = q_lig * a.props.x;
     float exp_kr = exp(-kappa * r);
     float e_dh = (COULOMB_KCAL_A * inv_eps_r) * q_prod * exp_kr * inv_r;
-    float f_dh_mag = e_dh * (inv_r + kappa); // -dE/dr
+    float f_dh_mag = e_dh * (inv_r + kappa);
 
-    // 2. Smooth WCA/soft-steric repulsion for r < sigma:
-    //    E_steric = 0.5 * k_rep * (sigma - r)^2
+    // 2. Stiff 1.0x steric exclusion (true lock-and-key shape complementarity; N-O H-bonds allowed to 2.85 A).
+    int a_class = int(a.props.w + 0.5);
+    bool is_hbond = use_velcro && ((q_class == 2 && a_class == 3) || (q_class == 3 && a_class == 2));
+    float sigma_eff = is_hbond ? 2.85 : sigma;
+
     float e_st = 0.0;
     float f_st_mag = 0.0;
-    if (r < sigma) {
-        float pen = sigma - r;
-        float k_rep = 20.0 * max(a.props.y, 0.05); // kcal/(mol·Å^2)
+    if (r < sigma_eff) {
+        float pen = sigma_eff - r;
+        float k_rep = 45.0 * max(a.props.y, 0.25); // stiff enough to keep clashes near 0
         e_st = 0.5 * k_rep * pen * pen;
         f_st_mag = k_rep * pen;
     }
 
-    float f_mag = f_dh_mag + f_st_mag;
-    return vec4(d * (f_mag * inv_r), e_dh + e_st);
+    // 3. Short-range implicit-solvent hydrophobic + H-bond velcro (r_hyd = 3.8 A):
+    //    Short range rewards exact atomic shape complementarity without collapsing hollow rings.
+    float e_vel = 0.0;
+    float f_vel_mag = 0.0;
+    if (use_velcro) {
+        float eps_w = 0.06; // weak generic dispersion
+        if (q_class == 1 && a_class == 1) {
+            eps_w = 0.48;   // hydrophobic C/S - C/S (water entropy)
+        } else if (is_hbond) {
+            eps_w = 0.65;   // polar H-bond N - O complementarity
+        }
+        float r_hyd = min(r_cut, 3.8);
+        if (r < sigma_eff) {
+            e_vel = -eps_w;
+        } else if (r < sigma_eff + r_hyd) {
+            float u = (r - sigma_eff) / r_hyd;
+            float ang = 1.5707963 * u;
+            float c = cos(ang);
+            float s = sin(ang);
+            e_vel = -eps_w * c * c;
+            f_vel_mag = -eps_w * (3.14159265 / r_hyd) * c * s;
+        }
+    }
+
+    float f_mag = f_dh_mag + f_st_mag + f_vel_mag;
+    return vec4(d * (f_mag * inv_r), e_dh + e_st + e_vel);
+}
+
+vec4 pair_force_energy(vec3 p_local, float r_lig, float q_lig, AtomSphere a, float r_cut, float kappa, float inv_eps_r) {
+    return pair_force_energy_ex(p_local, r_lig, q_lig, 0, a, r_cut, kappa, inv_eps_r, false);
 }
 
 // 30-bit 3D Morton code (10 bits per axis) directly from uint32 fixed-point coordinates.

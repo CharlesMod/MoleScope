@@ -201,7 +201,7 @@ impl PyActiveSiteEngine {
     /// `radii`: (N,) float32 in Å,
     /// `charges`: (N,) float32 in e,
     /// `backend`: "cell_list" | "rt_aabb" | "rt_blackwell".
-    #[pyo3(signature = (positions, displacements, radii, charges, box_size, backend="rt_aabb", morton_sort=true, run_forces=true, repeats=1))]
+    #[pyo3(signature = (positions, displacements, radii, charges, box_size, backend="rt_aabb", morton_sort=true, run_forces=true, repeats=1, hydrophobic_velcro=false, exclude_self_instance=false))]
     fn query_batch(
         &self,
         py: Python<'_>,
@@ -214,6 +214,8 @@ impl PyActiveSiteEngine {
         morton_sort: bool,
         run_forces: bool,
         repeats: u32,
+        hydrophobic_velcro: bool,
+        exclude_self_instance: bool,
     ) -> PyResult<Py<PyDict>> {
         let be = match backend {
             "cell_list" => QueryBackend::CellList,
@@ -261,9 +263,16 @@ impl PyActiveSiteEngine {
             })
             .collect();
 
+        let mut flags = if run_forces { 1u32 } else { 0u32 };
+        if hydrophobic_velcro {
+            flags |= 2u32;
+        }
+        if exclude_self_instance {
+            flags |= 4u32;
+        }
         let (results, timing) = self
             .inner
-            .query_batch(&ligands, be, morton_sort, run_forces, repeats)
+            .query_batch_with_flags(&ligands, be, morton_sort, flags, repeats)
             .map_err(|e| PyRuntimeError::new_err(e.to_string()))?;
 
         let mut forces = Vec::with_capacity(n * 3);
