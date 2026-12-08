@@ -34,6 +34,7 @@ from typing import Any
 import numpy as np
 from scipy.spatial import cKDTree
 
+from molescope.lipids import build_ellipsoid_real_bilayer
 from molescope.mitochondria import _orthonormal_frame, _surface_subsample
 from molescope.structure import (
     FLAG_POCKET,
@@ -328,8 +329,8 @@ def _load_human_55s_mitoribosome() -> tuple[list[SphereSpecies], dict[str, Any],
 def load_closed_mitochondrion(force_rebuild: bool = False) -> ClosedMitochondrion:
     """Load or build Stage A Closed 3D Biochemical Mitochondrion (29 real experimental RCSB PDBs)."""
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
-    cache_npz = CACHE_DIR / "closed_mito_v1.npz"
-    cache_meta = CACHE_DIR / "closed_mito_v1.json"
+    cache_npz = CACHE_DIR / "closed_mito_v2.npz"
+    cache_meta = CACHE_DIR / "closed_mito_v2.json"
 
     if not force_rebuild and cache_npz.exists() and cache_meta.exists():
         meta = json.loads(cache_meta.read_text())
@@ -522,8 +523,8 @@ def load_closed_mitochondrion(force_rebuild: bool = False) -> ClosedMitochondrio
     mptp_surf, mptp_n, mptp_R = _ellipsoid_point_and_normal(IMM_ABC, np.deg2rad(-62.0), -0.06)
     imm_cutouts.append((mptp_surf, 26.0))
 
-    imm_bil_x, imm_bil_r, imm_bil_c, imm_bil_f = _build_closed_ellipsoid_bilayer(
-        IMM_ABC, leaflet_half=14.0, n_points=5200, cutouts=imm_cutouts, charge=-0.45, radius=2.35, seed=707
+    imm_bil_x, imm_bil_r, imm_bil_c, imm_bil_f = build_ellipsoid_real_bilayer(
+        IMM_ABC, comp_id="CDL", n_sites=6000, cutouts=imm_cutouts, head_charge=-0.45, head_rad=4.35, tail_rad=4.30, seed=707
     )
     imm_xyz = np.vstack([imm_bil_x] + imm_p_xyz)
     imm_rad = np.concatenate([imm_bil_r] + imm_p_rad)
@@ -571,8 +572,8 @@ def load_closed_mitochondrion(force_rebuild: bool = False) -> ClosedMitochondrio
     bax_surf, bax_n, bax_R = _ellipsoid_point_and_normal(OMM_ABC, np.deg2rad(62.0), -0.05)
     omm_cutouts.append((bax_surf, 26.0))
 
-    omm_bil_x, omm_bil_r, omm_bil_c, omm_bil_f = _build_closed_ellipsoid_bilayer(
-        OMM_ABC, leaflet_half=14.0, n_points=5800, cutouts=omm_cutouts, charge=-0.28, radius=2.35, seed=808
+    omm_bil_x, omm_bil_r, omm_bil_c, omm_bil_f = build_ellipsoid_real_bilayer(
+        OMM_ABC, comp_id="PC1", n_sites=7800, cutouts=omm_cutouts, head_charge=-0.30, head_rad=4.45, tail_rad=4.35, seed=808
     )
     omm_xyz = np.vstack([omm_bil_x] + omm_p_xyz)
     omm_rad = np.concatenate([omm_bil_r] + omm_p_rad)

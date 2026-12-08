@@ -41,7 +41,7 @@ from molescope.structure import (
     parse_mmcif_heavy_atoms,
 )
 
-WHOLECELL_CACHE_NAME = "wholecell_v1.npz"
+WHOLECELL_CACHE_NAME = "wholecell_v2.npz"
 
 
 @dataclass
@@ -100,36 +100,23 @@ def _build_er_bilayer(
     z_half: float,
     cutouts: list[tuple[float, float, float]],
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-    """Real ER phospholipid headgroup bilayer slab with clean circular cutouts for IP3R1 & SERCA."""
-    spacing = 8.4
-    xs = np.arange(x_min, x_max + 0.1, spacing)
-    zs = np.arange(-z_half, z_half + 0.1, spacing)
-    gx, gz = np.meshgrid(xs, zs, indexing="ij")
-    px = gx.ravel()
-    pz = gz.ravel()
+    """Real ER phospholipid bilayer (from PDB 1OKC PC1) with polar headgroups & hydrophobic acyl core."""
+    from molescope.lipids import build_planar_real_bilayer
 
-    keep = np.ones(len(px), dtype=bool)
-    for cx, cz, r_cut in cutouts:
-        keep &= ((px - cx) ** 2 + (pz - cz) ** 2) > (r_cut * r_cut)
-    px, pz = px[keep], pz[keep]
-
-    rng = np.random.default_rng(404)
-    pts_list = []
-    rad_list = []
-    chg_list = []
-    for sign in (-1.0, 1.0):
-        jx = px + rng.uniform(-1.1, 1.1, size=len(px))
-        jz = pz + rng.uniform(-1.1, 1.1, size=len(pz))
-        jy = np.full(len(px), y_center + sign * 17.5) + rng.uniform(-1.0, 1.0, size=len(px))
-        pts_list.append(np.column_stack([jx, jy, jz]))
-        rad_list.append(np.full(len(px), 3.35, dtype=np.float32))
-        chg_list.append(np.full(len(px), -0.35, dtype=np.float32))
-
-    xyz = np.concatenate(pts_list, axis=0).astype(np.float32)
-    rad = np.concatenate(rad_list, axis=0).astype(np.float32)
-    chg = np.concatenate(chg_list, axis=0).astype(np.float32)
-    flags = np.full(len(xyz), FLAG_SHELL, dtype=np.uint32)
-    return xyz, rad, chg, flags
+    xyz, rad, chg, flg = build_planar_real_bilayer(
+        comp_id="PC1",
+        y_center=y_center,
+        x_min=x_min,
+        x_max=x_max,
+        z_half=z_half,
+        spacing=10.4,
+        cutouts_xz=cutouts,
+        head_charge=-0.32,
+        head_rad=3.55,
+        tail_rad=3.50,
+        seed=404,
+    )
+    return xyz, rad, chg, flg.astype(np.uint32)
 
 
 def load_wholecell_layer(cache_dir: Path = CACHE_DIR) -> WholeCellLayer:

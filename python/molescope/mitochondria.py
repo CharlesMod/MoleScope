@@ -347,46 +347,35 @@ def _build_imm_bilayer(
     tm_pts = all_emb[np.abs(all_emb[:, 1]) < 26.0]
     tree_tm = cKDTree(tm_pts[:, [0, 2]]) if len(tm_pts) > 0 else None
 
-    rng = np.random.default_rng(707)
-    pts: list[list[float]] = []
-    rads: list[float] = []
-    chgs: list[float] = []
-    flgs: list[float] = []
+    from molescope.lipids import build_planar_real_bilayer
 
-    x_mid = 0.5 * (x_min + x_max)
-    x_half = 0.5 * (x_max - x_min)
-    step = 8.9
-    xs = np.arange(x_min, x_max + 0.1, step)
-    zs = np.arange(-z_half, z_half + 0.1, step)
-    for xi in xs:
-        for zi in zs:
-            if ((xi - x_mid) / (x_half + 10.0)) ** 4 + (zi / (z_half + 8.0)) ** 4 > 1.0:
-                continue
-            if (xi - ant_pos[0]) ** 2 + (zi - ant_pos[1]) ** 2 < 21.0 ** 2:
-                continue
-            if (xi - mpc_pos[0]) ** 2 + (zi - mpc_pos[1]) ** 2 < 20.0 ** 2:
-                continue
-            if (xi - mcu_pos[0]) ** 2 + (zi - mcu_pos[1]) ** 2 < 21.0 ** 2:
-                continue
-            if (xi - oxa1l_pos[0]) ** 2 + (zi - oxa1l_pos[1]) ** 2 < 24.0 ** 2:
-                continue
-            if (xi - mptp_pos[0]) ** 2 + (zi - mptp_pos[1]) ** 2 < 24.0 ** 2:
-                continue
-            if tree_tm is not None and tree_tm.query([xi, zi])[0] < 7.0:
-                continue
-            jx = float(rng.uniform(-1.3, 1.3))
-            jz = float(rng.uniform(-1.3, 1.3))
-            for sgn in (1.0, -1.0):
-                jy = float(rng.uniform(-0.9, 0.9))
-                pts.append([xi + jx, sgn * 17.0 + jy, zi + jz])
-                rads.append(2.45)
-                chgs.append(-0.45)
-                flgs.append(float(FLAG_SHELL))
+    cutouts_xz = [
+        (ant_pos[0], ant_pos[1], 21.0),
+        (mpc_pos[0], mpc_pos[1], 20.0),
+        (mcu_pos[0], mcu_pos[1], 21.0),
+        (oxa1l_pos[0], oxa1l_pos[1], 24.0),
+        (mptp_pos[0], mptp_pos[1], 24.0),
+    ]
+    bil_x, bil_r, bil_c, bil_f = build_planar_real_bilayer(
+        comp_id="CDL",
+        y_center=0.0,
+        x_min=x_min,
+        x_max=x_max,
+        z_half=z_half,
+        spacing=10.4,
+        cutouts_xz=cutouts_xz,
+        head_charge=-0.45,
+        head_rad=3.55,
+        tail_rad=3.50,
+        tree_tm=tree_tm,
+        tm_clear=7.0,
+        seed=707,
+    )
 
-    p_chunks = [np.asarray(pts, dtype=np.float32)]
-    r_chunks = [np.asarray(rads, dtype=np.float32)]
-    c_chunks = [np.asarray(chgs, dtype=np.float32)]
-    f_chunks = [np.asarray(flgs, dtype=np.float32)]
+    p_chunks = [bil_x]
+    r_chunks = [bil_r]
+    c_chunks = [bil_c]
+    f_chunks = [bil_f]
 
     for pdb_tup, pos_xz, flg_val in (
         (mpc_pdb, mpc_pos, float(FLAG_SHELL | FLAG_POCKET)),
@@ -419,42 +408,22 @@ def _build_omm_and_vdac(
     embedded with 3 real human VDAC1 19-stranded beta-barrel porins (PDB 2JK4) and a clean
     lumen cutout for the real Human BAX (PDB 4BD2) apoptotic MOMP pore.
     """
-    pts: list[list[float]] = []
-    rads: list[float] = []
-    chgs: list[float] = []
-    flgs: list[float] = []
+    from molescope.lipids import build_planar_real_bilayer
 
-    rng = np.random.default_rng(808)
-    x_mid = 0.5 * (x_min + x_max)
-    x_half = 0.5 * (x_max - x_min)
-    step = 9.8
-    xs = np.arange(x_min, x_max + 0.1, step)
-    zs = np.arange(-z_half, z_half + 0.1, step)
-    for xi in xs:
-        for zi in zs:
-            if ((xi - x_mid) / (x_half + 10.0)) ** 4 + (zi / (z_half + 8.0)) ** 4 > 1.0:
-                continue
-            # Carve clean circular pore cutouts for the 3 real VDAC1 beta-barrels & 4BD2 BAX MOMP site
-            skip = False
-            for vx, vz in vdac_centers_xz:
-                if (xi - vx) ** 2 + (zi - vz) ** 2 < 23.0 ** 2:
-                    skip = True
-                    break
-            if skip or ((xi - bax_pos_xz[0]) ** 2 + (zi - bax_pos_xz[1]) ** 2 < 25.0 ** 2):
-                continue
-            jx = float(rng.uniform(-1.4, 1.4))
-            jz = float(rng.uniform(-1.4, 1.4))
-            for sgn in (1.0, -1.0):
-                jy = float(rng.uniform(-0.9, 0.9))
-                pts.append([xi + jx, y_omm + sgn * 15.0 + jy, zi + jz])
-                rads.append(2.40)
-                chgs.append(-0.28)
-                flgs.append(float(FLAG_SHELL))
-
-    arr_pts = np.asarray(pts, dtype=np.float32)
-    arr_rad = np.asarray(rads, dtype=np.float32)
-    arr_chg = np.asarray(chgs, dtype=np.float32)
-    arr_flg = np.asarray(flgs, dtype=np.float32)
+    cutouts_xz = [(vx, vz, 23.0) for vx, vz in vdac_centers_xz] + [(bax_pos_xz[0], bax_pos_xz[1], 25.0)]
+    arr_pts, arr_rad, arr_chg, arr_flg = build_planar_real_bilayer(
+        comp_id="PC1",
+        y_center=y_omm,
+        x_min=x_min,
+        x_max=x_max,
+        z_half=z_half,
+        spacing=10.8,
+        cutouts_xz=cutouts_xz,
+        head_charge=-0.30,
+        head_rad=3.65,
+        tail_rad=3.55,
+        seed=808,
+    )
 
     # Embed the 3 real PDB 2JK4 human VDAC1 beta-barrels upright across y = y_omm!
     v_pts_list = [arr_pts]
@@ -478,8 +447,8 @@ def _build_omm_and_vdac(
 def load_mitochondrial_crista(force_rebuild: bool = False) -> MitochondrialCrista:
     """Load real cryo-EM 9-domain double-membrane mitochondrion (OMM/VDAC1 + IMM/MPC/ANT + PDH/TCA + CI-CV)."""
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
-    cache_npz = CACHE_DIR / "mito_crista_v8.npz"
-    cache_meta = CACHE_DIR / "mito_crista_v8.json"
+    cache_npz = CACHE_DIR / "mito_crista_v9.npz"
+    cache_meta = CACHE_DIR / "mito_crista_v9.json"
 
     import json
 
