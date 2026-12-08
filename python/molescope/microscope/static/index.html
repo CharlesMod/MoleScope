@@ -91,15 +91,17 @@
     border-color: rgba(56, 189, 248, 0.45);
   }
 
-  /* Live Telemetry Bar (below Topbar + Bookmarks — zero overlap!) */
+  /* Live Telemetry Banner (pinned at the very bottom edge — zero 3D view obstruction!) */
   .agtc-bar {
-    position: fixed; top: 112px; left: 16px;
+    position: fixed; bottom: 10px; left: 16px; right: 16px; height: 32px;
     display: flex; align-items: center; gap: 10px;
     background: var(--panel); border: 1px solid var(--panel-border);
-    backdrop-filter: blur(16px); padding: 6px 12px; border-radius: 10px;
-    font-family: var(--mono); font-size: 11px; z-index: 9;
-    box-shadow: 0 6px 24px rgba(0,0,0,0.4);
+    backdrop-filter: blur(16px); padding: 0 12px; border-radius: 9px;
+    font-family: var(--mono); font-size: 11px; z-index: 12;
+    white-space: nowrap; overflow: hidden;
+    box-shadow: 0 6px 24px rgba(0,0,0,0.45);
   }
+  #rb-stage { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1; }
   .nt-badge {
     display: inline-flex; align-items: center; gap: 5px;
     padding: 2px 7px; border-radius: 6px; font-weight: 700; font-size: 11px;
@@ -116,7 +118,7 @@
 
   /* Right Glassmorphic Instrument Panel */
   .sidebar {
-    position: fixed; top: 16px; right: 16px; bottom: 68px; width: 288px;
+    position: fixed; top: 16px; right: 16px; bottom: 96px; width: 288px;
     background: var(--panel); border: 1px solid var(--panel-border);
     backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
     border-radius: 14px; padding: 14px;
@@ -179,9 +181,9 @@
 
   .divider { height: 1px; background: rgba(148,184,255,0.1); }
 
-  /* Bottom Telemetry + Scale Bar */
+  /* Bottom Telemetry + Scale Bar (sits cleanly above the bottom status ticker) */
   .bottombar {
-    position: fixed; left: 16px; right: 16px; bottom: 14px; height: 42px;
+    position: fixed; left: 16px; right: 16px; bottom: 48px; height: 40px;
     display: flex; align-items: center; justify-content: space-between; gap: 12px;
     pointer-events: none; z-index: 11;
   }
@@ -322,8 +324,8 @@
   <div class="bookmarks" id="bookmark-bar"></div>
 </div>
 
-<!-- Live Rodnina 37 C Translation Telemetry Bar (Ribosome mode) -->
-<div class="agtc-bar" id="ribo-bar" style="gap:10px;display:none;flex-wrap:wrap;max-width:calc(100vw - 340px);">
+<!-- Live Rodnina 37 C Translation Telemetry Bar (pinned to very bottom edge) -->
+<div class="agtc-bar" id="ribo-bar" style="gap:10px;display:none;">
   <span id="rb-state" style="background:rgba(56,189,248,0.22);color:#7dd3fc;border:1px solid rgba(56,189,248,0.45);padding:2px 8px;border-radius:6px;font-weight:700;">IDLE_EMPTY_A</span>
   <span>Codon <b id="rb-codon" style="color:#fbbf24;">AUG</b></span>
   <span>Peptide <span id="rb-pep" style="letter-spacing:0.06em;color:#e2e8f0;">-</span></span>
