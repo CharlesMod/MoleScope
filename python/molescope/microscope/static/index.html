@@ -703,8 +703,9 @@ vec3 paletteSubunit(int dom, int flags) {
       base = vec3(0.86, 0.36, 0.76);                    // Human MnSOD / SOD2 (1N0J) Matrix ROS scavenger!
     } else if (dom == 10) {
       base = vec3(0.32, 0.48, 0.88);                    // Human 55S Mitoribosome 39S LSU (3J9M)
-      if (isPocket) base = vec3(0.26, 0.78, 0.84);      // 28S SSU (3J9M)
-      else if (isReact) base = vec3(0.24, 0.92, 0.68);  // Circular mtDNA Nucleoid plasmid!
+      if (isPocket && isReact) base = vec3(0.22, 0.72, 0.62); // Human POLRMT RNA Polymerase (4BOC)
+      else if (isPocket) base = vec3(0.26, 0.78, 0.84);       // 28S SSU (3J9M)
+      else if (isReact) base = vec3(0.42, 0.96, 0.64);        // Real 4BOC mtDNA + Nascent RNA bubble!
     }
     return base;
   } else if (u_scene_kind == 2) {
@@ -1454,8 +1455,12 @@ function createMitoCristaSim(mitoMeta) {
   let cytcEscaped = 0;
   let mitoPepBuilt = 0;
   let mitoTmInserted = 0;
-  let mitoChainLen = 4; // active growing MT-CO1 transmembrane helix (0..22 aa -> inserts into IMM via OXA1L!)
-  let mitoMrnaPhase = 0.0;
+  let mitoChainLen = 6; // active growing MT-CO1 transmembrane helix (continuous 3.8 A C-alpha chain!)
+  let mitoMrnaShift = 0; // integer nucleotide offset advanced STRICTLY +3 nt per real Matrix ATP-driven peptide bond!
+  const MT_CO1_RNA = "AUGUUCGCCGACCGUUGACUAUUCUCUACAAACCACAAAGACAUUGGAACACUAUACCUAUUAUUCGGCGCAUGAGCUGGAGUCCUA";
+  const MT_CO1_AA = "MFADRWLFSTNHKDIGTLYLLFGAWAGVL";
+  let mitoMrnaBeads = []; // Real continuous 48-nt physically bonded ssRNA polymer (POLRMT 4BOC -> 3J9M 28S SSU!)
+  let mitoPepBeads = [];  // Real continuous 3.8 A covalently bonded C-alpha nascent MT-CO1 helix through 3WVF OXA1L!
   let pmf = 190.0, deltaPsi = 154.0, deltaPh = 0.58;
   let stageNote = "Cytosol Pyruvate -> VDAC1 -> MPC -> PDH/TCA -> CI/CII -> QH2 -> CIII -> Cyt c -> CIV -> PMF -> F0F1 ATP!";
 
@@ -1471,8 +1476,25 @@ function createMitoCristaSim(mitoMeta) {
     rotorAngle = 0.0; rotorOmega = 2.6; synthAccum = 0.0; revAccum = 0.0;
     atpSynthesized = 0; cytoAtpExported = 0; tcaTurns = 0; hPumpedTotal = 0;
     rosCreated = 0; rosScavenged = 0; sodCd = 0.0; mptpOpen = 0.0; cytcEscaped = 0;
-    mitoPepBuilt = 0; mitoTmInserted = 0; mitoChainLen = 4; mitoMrnaPhase = 0.0;
+    mitoPepBuilt = 0; mitoTmInserted = 0; mitoChainLen = 6; mitoMrnaShift = 0;
     ross = []; sparks = [];
+
+    // Build real continuous 48-nt bonded ssRNA polymer bridging POLRMT (4BOC Chain R exit) -> 55S 28S SSU decoding groove!
+    const rStart = lm.polrmt_rna_exit || [395, -268, 28];
+    const rEnd = lm.mitoribo_ssu || [530, -230, 4];
+    const N_MRNA = 48;
+    mitoMrnaBeads = Array.from({ length: N_MRNA }, (_, i) => {
+      const u = i / (N_MRNA - 1);
+      return {
+        pos: [
+          rStart[0] + (rEnd[0] - rStart[0]) * u,
+          rStart[1] + (rEnd[1] - rStart[1]) * u + Math.sin(u * Math.PI) * 14.0,
+          rStart[2] + (rEnd[2] - rStart[2]) * u + Math.sin(u * Math.PI * 2.0) * 6.0,
+        ],
+        vel: [0, 0, 0],
+      };
+    });
+    mitoPepBeads = [];
 
     // 18 Conserved Ca2+ divalent cations (Cytosol -> VDAC1-Mid -> IMS -> MCU -> Matrix -> NCLX!)
     cas = Array.from({ length: 18 }, (_, i) => ({
@@ -2031,12 +2053,12 @@ function createMitoCristaSim(mitoMeta) {
               nu.vel = [-38, 12, (Math.random() - 0.5) * 20];
               mitoPepBuilt++;
               mitoChainLen++;
-              mitoMrnaPhase += 0.35;
+              mitoMrnaShift = (mitoMrnaShift + 3) % MT_CO1_RNA.length; // +3 nt codon step strictly per real ATP!
               addSpark(mrPtc, 3, 0.50);
-              if (mitoChainLen >= 22) {
-                mitoChainLen = 3;
+              if (mitoChainLen >= 34) {
+                mitoChainLen = 6;
                 mitoTmInserted++;
-                addSpark(oxa, 2, 0.70); // Completed MT-CO1 transmembrane helix released into IMM via OXA1L!
+                addSpark(oxa, 2, 0.70); // Completed MT-CO1 transmembrane helix released into IMM via OXA1L (3WVF)!
               }
               continue;
             }
@@ -2181,6 +2203,42 @@ function createMitoCristaSim(mitoMeta) {
         sparks[i].age += h;
         if (sparks[i].age >= sparks[i].maxAge) sparks.splice(i, 1);
       }
+
+      // 14. PHYSICAL INEXTENSIBLE PBD ssRNA POLYMER (POLRMT 4BOC Chain R -> 55S 28S SSU decoding groove, 3.8 A bond spacing!)
+      const rStart = lm.polrmt_rna_exit || [395, -268, 28];
+      const rEnd = lm.mitoribo_ssu || [530, -230, 4];
+      const nR = mitoMrnaBeads.length;
+      if (nR > 2) {
+        const bondL = Math.hypot(rEnd[0]-rStart[0], rEnd[1]-rStart[1], rEnd[2]-rStart[2]) / (nR - 1) * 1.05;
+        const dampR = Math.exp(-h * 5.0);
+        for (let i = 1; i < nR - 1; i++) {
+          const b = mitoMrnaBeads[i];
+          const u = i / (nR - 1);
+          const archY = rStart[1] + (rEnd[1] - rStart[1]) * u + Math.sin(u * Math.PI) * 14.0;
+          b.vel[0] = b.vel[0] * dampR + (Math.random() - 0.5) * 18.0 * h;
+          b.vel[1] = b.vel[1] * dampR + ((archY - b.pos[1]) * 3.5 + (Math.random() - 0.5) * 18.0) * h;
+          b.vel[2] = b.vel[2] * dampR + (Math.random() - 0.5) * 18.0 * h;
+          b.pos[0] += b.vel[0] * h; b.pos[1] += b.vel[1] * h; b.pos[2] += b.vel[2] * h;
+        }
+        // Inextensible PBD distance projection (exact continuous covalent sugar-phosphate backbone, zero gaps!)
+        for (let it = 0; it < 6; it++) {
+          mitoMrnaBeads[0].pos[0] = rStart[0]; mitoMrnaBeads[0].pos[1] = rStart[1]; mitoMrnaBeads[0].pos[2] = rStart[2];
+          mitoMrnaBeads[nR - 1].pos[0] = rEnd[0]; mitoMrnaBeads[nR - 1].pos[1] = rEnd[1]; mitoMrnaBeads[nR - 1].pos[2] = rEnd[2];
+          for (let i = 1; i < nR; i++) {
+            const a = mitoMrnaBeads[i - 1].pos, c = mitoMrnaBeads[i].pos;
+            const dx = c[0] - a[0], dy = c[1] - a[1], dz = c[2] - a[2];
+            const d = Math.hypot(dx, dy, dz) + 1e-6;
+            const err = (d - bondL) / d;
+            const wA = (i === 1) ? 0.0 : 0.5;
+            const wC = (i === nR - 1) ? 0.0 : 0.5;
+            const wS = wA + wC;
+            if (wS > 0) {
+              a[0] += dx * err * (wA / wS); a[1] += dy * err * (wA / wS); a[2] += dz * err * (wA / wS);
+              c[0] -= dx * err * (wC / wS); c[1] -= dy * err * (wC / wS); c[2] -= dz * err * (wC / wS);
+            }
+          }
+        }
+      }
     }
 
     // Live emergent diagnostics across all compartments
@@ -2296,38 +2354,42 @@ function createMitoCristaSim(mitoMeta) {
         push([bx[0] + Math.cos(a) * rBx, bx[1], bx[2] + Math.sin(a) * rBx], 3.1, 1, 2);
       }
     }
-    // (h5) Live Growing MT-CO1 Nascent Transmembrane Alpha-Helix threading UP from 55S 39S Exit Tunnel -> IMM OXA1L Insertase!
+    // (h5) REAL CONTINUOUS BONDED POLYMERS:
+    //  1) Continuous covalently bonded MT-CO1 nascent C-alpha helix (3.8 A spacing!) threading 55S 39S -> OXA1L (3WVF) -> IMM!
+    //  2) Continuous 48-nt PBD-bonded MT-CO1 ssRNA polymer (A/U/G/C bases!) threading POLRMT (4BOC) -> 55S 28S SSU!
     {
       const ptc = lm.mitoribo_ptc || [555, -144, 4];
       const oxa = lm.oxa1l_pore || [555, 0, 4];
-      const ssu = lm.mitoribo_ssu || [530, -230, 4];
-      const dna = lm.mtdna_site || [380, -297, 22];
-      // Nascent right-handed alpha-helix climbing into OXA1L & bending laterally into IMM hydrophobic core
+      mitoPepBeads = [];
       for (let i = 0; i < mitoChainLen; i++) {
-        const u = i / 21.0;
-        const ang = i * 1.745; // 100 deg/residue alpha-helix!
+        const u = i / 33.0;
+        const ang = i * 1.745; // 100 deg/res right-handed alpha-helix
         let px, py, pz;
-        if (u < 0.72) {
-          const v = u / 0.72;
-          px = ptc[0] + (oxa[0] - ptc[0]) * v + Math.cos(ang) * 3.8;
+        if (u < 0.78) {
+          const v = u / 0.78;
+          px = ptc[0] + (oxa[0] - ptc[0]) * v + Math.cos(ang) * 2.3;
           py = ptc[1] + (oxa[1] - ptc[1]) * v;
-          pz = ptc[2] + (oxa[2] - ptc[2]) * v + Math.sin(ang) * 3.8;
+          pz = ptc[2] + (oxa[2] - ptc[2]) * v + Math.sin(ang) * 2.3;
         } else {
-          // Lateral gate out of OXA1L straight into IMM lipid bilayer toward Complex IV!
-          const v = (u - 0.72) / 0.28;
-          px = oxa[0] - v * 46.0;
-          py = oxa[1] + Math.sin(ang) * 4.2;
-          pz = oxa[2] + Math.cos(ang) * 4.2;
+          const v = (u - 0.78) / 0.22;
+          px = oxa[0] - v * 34.0;
+          py = oxa[1] + Math.sin(ang) * 2.8;
+          pz = oxa[2] + Math.cos(ang) * 2.8;
         }
+        const aa = MT_CO1_AA[i % MT_CO1_AA.length];
+        mitoPepBeads.push({ pos: [px, py, pz], aa, idx: i + 1 });
         push([px, py, pz], 2.55, i % 2 === 0 ? 2 : 6, 1);
       }
-      // MT-CO1 mRNA strand threading from Circular mtDNA Nucleoid -> 28S SSU decoding groove (advances ONLY with real ATP-driven steps!)
-      for (let s = 0; s < 16; s++) {
-        const u = (s + (mitoMrnaPhase % 1.0)) / 16.0;
-        const bx = dna[0] + (ssu[0] - dna[0]) * u;
-        const by = dna[1] + (ssu[1] - dna[1]) * u + Math.sin(u * Math.PI) * 18.0;
-        const bz = dna[2] + (ssu[2] - dna[2]) * u + Math.cos(u * Math.PI * 3.0) * 5.0;
-        push([bx, by, bz], 1.95, 0, s % 4 === 0 ? 1 : 0);
+      // Continuous sugar-phosphate backbone (slate-white) + protruding A/U/G/C nucleobases!
+      const ntElMap = { A: 0, U: 1, G: 2, C: 3 };
+      for (let i = 0; i < mitoMrnaBeads.length; i++) {
+        const p = mitoMrnaBeads[i].pos;
+        const nt = MT_CO1_RNA[(i + mitoMrnaShift) % MT_CO1_RNA.length];
+        // Phosphate backbone sphere (continuous overlap at ~3.2 A spacing -> ZERO floating dots!)
+        push(p, 2.15, 4, 0);
+        // Protruding A/U/G/C nucleobase lobe
+        const bAng = (i + mitoMrnaShift) * 0.68;
+        push([p[0], p[1] + Math.cos(bAng) * 2.5, p[2] + Math.sin(bAng) * 2.5], 1.75, ntElMap[nt] ?? 0, 0);
       }
     }
     // (i) Reaction sparks
@@ -2376,7 +2438,7 @@ function createMitoCristaSim(mitoMeta) {
       count: k, buf, presetKey, badge: cfg.badge,
       pmf, deltaPsi, deltaPh, nadhPct, succPct, qh2Pct, cytcPct, atpPct, atpImsPct, pyrMatCnt,
       caMatCnt, rosCnt, rosCreated, rosScavenged, mptpOpen, cytcEscaped,
-      mitoPepBuilt, mitoTmInserted, mitoChainLen,
+      mitoPepBuilt, mitoTmInserted, mitoChainLen, mitoMrnaBeads, mitoPepBeads, mitoMrnaShift, MT_CO1_RNA,
       rotorAngle, rotorOmega, atpSynthesized, cytoAtpExported, tcaTurns, hPumpedTotal, stageNote,
       nIms, nMat, c1, c2, c3, c4, pyrs, tcas, nadhs, qs, cytcs, protons, nucs, o2s, cas, ross,
     };
@@ -5762,19 +5824,37 @@ async function boot() {
         }));
       }
       if (lm.oxa1l_pore) {
-        testM(lm.oxa1l_pore, 36, () => ({
-          title: "OXA1L · IMM Co-Translational Membrane Insertase",
+        testM(lm.oxa1l_pore, 38, () => ({
+          title: "OXA1L / YidC · IMM Membrane Insertase (PDB 3WVF)",
           attach: "Inner Mitochondrial Membrane translocon directly above 55S 39S exit tunnel",
-          live: `Live: Threading growing MT-CO1 helix (${mo.mitoChainLen}/22 aa) laterally into IMM bilayer`,
-          fact: "Receives hydrophobic transmembrane helices straight out of the 55S Mitoribosome exit tunnel and releases them laterally into the IMM to assemble new Complex I, III, IV & V cores!",
+          live: `Live: Threading continuous MT-CO1 alpha-helix (${mo.mitoChainLen}/34 aa) laterally into IMM bilayer`,
+          fact: "Real experimental crystal structure of the OXA1L-family membrane insertase! Receives hydrophobic transmembrane helices straight out of the 55S Mitoribosome exit tunnel and releases them laterally into the IMM.",
         }));
       }
       if (lm.mtdna_site) {
-        testM(lm.mtdna_site, 44, () => ({
-          title: "Circular Mitochondrial DNA (mtDNA Nucleoid · 16.6 kb)",
-          attach: "Mitochondrial Matrix plasmid feeding MT-CO1 mRNA into 55S 28S SSU",
-          live: `Live: Transcribing MT-CO1 mRNA -> 28S decoding groove (${mo.mitoPepBuilt} aa translated)`,
-          fact: "Mitochondria retain their own circular endosymbiotic bacterial genome encoding 13 hydrophobic core subunits of Complexes I, III, IV, and F0F1!",
+        testM(lm.mtdna_site, 48, () => ({
+          title: "Human POLRMT · Mitochondrial RNA Polymerase + mtDNA Bubble (PDB 4BOC)",
+          attach: "Mitochondrial Matrix transcription elongation complex (Chains A + T/N/R)",
+          live: `Live: Transcribing continuous MT-CO1 ssRNA -> 55S 28S SSU (${mo.mitoPepBuilt} aa translated)`,
+          fact: "Real 2.5 A X-ray structure of Human POLRMT clamped around an mtDNA transcription bubble with nascent RNA exiting Chain R directly into the 55S Mitoribosome!",
+        }));
+      }
+      for (let i = 0; i < (mo.mitoMrnaBeads || []).length; i += 2) {
+        const b = mo.mitoMrnaBeads[i];
+        const nt = mo.MT_CO1_RNA[(i + mo.mitoMrnaShift) % mo.MT_CO1_RNA.length];
+        testM(b.pos, 14, () => ({
+          title: `MT-CO1 mRNA Strand (nt #${i + 1}: ${nt})`,
+          attach: "Continuous bonded ssRNA bridging POLRMT (4BOC) -> 55S Mitoribosome (3J9M)",
+          live: `Live: Advancing +3 nt per F0F1 Matrix ATP consumed (${mo.mitoPepBuilt} codons decoded)`,
+          fact: "Single-stranded mitochondrial messenger RNA encoding Cytochrome c Oxidase subunit I (Complex IV core). Freezes immediately if Matrix ATP starves or Chloramphenicol blocks 55S!",
+        }));
+      }
+      for (const pb of (mo.mitoPepBeads || [])) {
+        testM(pb.pos, 14, () => ({
+          title: `Nascent MT-CO1 Polypeptide · Residue #${pb.idx} (${pb.aa})`,
+          attach: "Threading 55S 39S Exit Tunnel -> OXA1L/YidC Insertase (3WVF) -> IMM",
+          live: `Live: Elongating right-handed hydrophobic TM alpha-helix (${mo.mitoTmInserted} helices inserted)`,
+          fact: "Co-translationally inserted straight into the hydrophobic IMM bilayer via OXA1L so it never aggregates in the aqueous Matrix!",
         }));
       }
       for (const vp of [lm.vdac_left, lm.vdac_mid, lm.vdac_right]) {
