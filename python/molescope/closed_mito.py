@@ -329,8 +329,8 @@ def _load_human_55s_mitoribosome() -> tuple[list[SphereSpecies], dict[str, Any],
 def load_closed_mitochondrion(force_rebuild: bool = False) -> ClosedMitochondrion:
     """Load or build Stage A Closed 3D Biochemical Mitochondrion (29 real experimental RCSB PDBs)."""
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
-    cache_npz = CACHE_DIR / "closed_mito_v2.npz"
-    cache_meta = CACHE_DIR / "closed_mito_v2.json"
+    cache_npz = CACHE_DIR / "closed_mito_v3.npz"
+    cache_meta = CACHE_DIR / "closed_mito_v3.json"
 
     if not force_rebuild and cache_npz.exists() and cache_meta.exists():
         meta = json.loads(cache_meta.read_text())
@@ -399,7 +399,7 @@ def load_closed_mitochondrion(force_rebuild: bool = False) -> ClosedMitochondrio
     c1_q_loc = ((mu_H - mem1_mean) @ R1.T) - np.array([c1_xmid, 8.0, 0.0])
     c1_nadh_site = (c1_nadh_loc @ c1_R) + c1_orig
     c1_q_site = (c1_q_loc @ c1_R) + c1_orig
-    imm_cutouts.append((c1_orig, 56.0))
+    # Mobile IMM complex (free 2D lateral fluid-mosaic diffusion -> no permanent ghost hole in lipid bilayer!)
 
     # ── 2. Complex II / SDH (1ZOY) on upper-mid-left IMM arch (theta = 109 deg) ──
     p2 = parse_mmcif_heavy_atoms(fetch_rcsb_cif("1ZOY"), pdb_id="1ZOY")
@@ -411,9 +411,9 @@ def load_closed_mitochondrion(force_rebuild: bool = False) -> ClosedMitochondrio
     xyz2_loc = (xyz2 - tm2_c) @ R2.T
     xyz2_s, rad2_s, chg2_s = _surface_subsample(xyz2_loc, p2["radii"], p2["charges"], target_n=2800, seed=202)
     c2_rot, c2_orig, c2_n, c2_R = _orient_on_ellipsoid(xyz2_s, IMM_ABC, np.deg2rad(108.0), -0.04)
-    c2_succ_site = (((sdha_c - tm2_c) @ R2.T) @ c2_R) + c2_orig
+    c2_succ_loc = (sdha_c - tm2_c) @ R2.T
+    c2_succ_site = (c2_succ_loc @ c2_R) + c2_orig
     c2_q_site = c2_orig - c2_n * 5.0
-    imm_cutouts.append((c2_orig, 26.0))
 
     # ── 3. Complex III (1NTZ) on upper-center IMM arch (theta = 90 deg) ──
     p3 = parse_mmcif_heavy_atoms(fetch_rcsb_cif("1NTZ"), pdb_id="1NTZ")
@@ -427,7 +427,6 @@ def load_closed_mitochondrion(force_rebuild: bool = False) -> ClosedMitochondrio
     c3_rot, c3_orig, c3_n, c3_R = _orient_on_ellipsoid(xyz3_s, IMM_ABC, np.deg2rad(88.0), -0.04)
     c3_cytc_site = c3_orig + c3_n * 24.0
     c3_q_site = c3_orig - c3_n * 6.0
-    imm_cutouts.append((c3_orig, 34.0))
 
     # ── 4. Complex IV (1OCC) on upper-mid-right IMM arch (theta = 69 deg) ──
     p4 = parse_mmcif_heavy_atoms(fetch_rcsb_cif("1OCC"), pdb_id="1OCC")
@@ -441,7 +440,6 @@ def load_closed_mitochondrion(force_rebuild: bool = False) -> ClosedMitochondrio
     c4_rot, c4_orig, c4_n, c4_R = _orient_on_ellipsoid(xyz4_s, IMM_ABC, np.deg2rad(68.0), -0.04)
     c4_cytc_site = c4_orig + c4_n * 22.0
     c4_o2_site = c4_orig - c4_n * 8.0
-    imm_cutouts.append((c4_orig, 32.0))
 
     # ── 5. F0F1 ATP Synthase (5ARA) on upper-right IMM arch (theta = 46 deg) ──
     p5 = parse_mmcif_heavy_atoms(fetch_rcsb_cif("5ARA"), pdb_id="5ARA")
@@ -458,10 +456,11 @@ def load_closed_mitochondrion(force_rebuild: bool = False) -> ClosedMitochondrio
     f5_st_rot, f5_orig, f5_n, f5_R = _orient_on_ellipsoid(xyz5_st_s, IMM_ABC, np.deg2rad(46.0), -0.04)
     f5_rt_rot = xyz5_rt_s @ f5_R
     f1_cat_sites = []
+    f1_cat_local = []
     for bc in ("D", "E", "F"):
         bp_loc = (xyz5[ch5 == bc].mean(axis=0) - c_ring_c) @ R5.T
+        f1_cat_local.append(bp_loc.round(2).tolist())
         f1_cat_sites.append(((bp_loc @ f5_R) + f5_orig).round(2).tolist())
-    imm_cutouts.append((f5_orig, 32.0))
 
     # ── 6. COMPLETE 8-ENZYME TCA CYCLE + PDH METABOLON RING IN SEALED LEFT MATRIX ──
     # All 8 Matrix enzymes (7 soluble Matrix PDBs + 1ZOY Complex II embedded directly above in IMM!):
@@ -519,9 +518,8 @@ def load_closed_mitochondrion(force_rebuild: bool = False) -> ClosedMitochondrio
         imm_lm[f"{key}_pore"] = surf_pt.round(2).tolist()
         imm_lm[f"{key}_normal"] = p_n.round(4).tolist()
 
-    # Reserve IMM cutout for Domain 12 (4x 1OKC mPTP Collar) at theta = -62 deg!
+    # Mobile IMM mPTP Collar (4x 1OKC) initial surface point at theta = -62 deg (no static ghost cutout!)
     mptp_surf, mptp_n, mptp_R = _ellipsoid_point_and_normal(IMM_ABC, np.deg2rad(-62.0), -0.06)
-    imm_cutouts.append((mptp_surf, 26.0))
 
     imm_bil_x, imm_bil_r, imm_bil_c, imm_bil_f = build_ellipsoid_real_bilayer(
         IMM_ABC, comp_id="CDL", n_sites=6000, cutouts=imm_cutouts, head_charge=-0.45, head_rad=4.35, tail_rad=4.30, seed=707
@@ -568,9 +566,8 @@ def load_closed_mitochondrion(force_rebuild: bool = False) -> ClosedMitochondrio
     omm_p_chg.append(tom_c)
     omm_p_flg.append(np.full(len(tom_x), float(FLAG_SHELL | FLAG_REACTIVE), dtype=np.float32))
 
-    # Reserve OMM cutout for Domain 13 (6x 4BD2 Human BAX MOMP Pore) at theta = 62 deg!
+    # Mobile OMM Human BAX MOMP Pore (6x 4BD2) initial surface point at theta = 62 deg (no static ghost cutout!)
     bax_surf, bax_n, bax_R = _ellipsoid_point_and_normal(OMM_ABC, np.deg2rad(62.0), -0.05)
-    omm_cutouts.append((bax_surf, 26.0))
 
     omm_bil_x, omm_bil_r, omm_bil_c, omm_bil_f = build_ellipsoid_real_bilayer(
         OMM_ABC, comp_id="PC1", n_sites=7800, cutouts=omm_cutouts, head_charge=-0.30, head_rad=4.45, tail_rad=4.35, seed=808
@@ -674,21 +671,34 @@ def load_closed_mitochondrion(force_rebuild: bool = False) -> ClosedMitochondrio
     for rd in ribo55_doms:
         rd.origin = ribo55_origin.astype(np.float32)
 
+    # Center soluble Matrix macromolecular domains around their true COM for free 3D Brownian diffusion & tumbling!
+    tca_origin = tca_xyz.mean(axis=0)
+    tca_xyz_loc = tca_xyz - tca_origin
+    ros_origin = ros_xyz.mean(axis=0)
+    ros_xyz_loc = ros_xyz - ros_origin
+    gen_origin = gen_xyz.mean(axis=0)
+    gen_xyz_loc = gen_xyz - gen_origin
+
+    # Store mobile IMM/OMM complexes in canonical upright (+Y = outward membrane normal) local frame
+    # so they diffuse freely in 2D across the curved IMM/OMM with live geodesic normal alignment & spin!
+    mptp_up_loc = np.vstack(m4_x)
+    bax_up_loc = np.vstack(b6_x)
+
     domain_specs = [
-        ("Complex_I",     c1_rot,        rad1_s,    chg1_s,    np.full(len(c1_rot), FLAG_SHELL, dtype=np.float32), c1_orig),
-        ("Complex_II",    c2_rot,        rad2_s,    chg2_s,    np.full(len(c2_rot), FLAG_SHELL, dtype=np.float32), c2_orig),
-        ("Complex_III",   c3_rot,        rad3_s,    chg3_s,    np.full(len(c3_rot), FLAG_SHELL, dtype=np.float32), c3_orig),
-        ("Complex_IV",    c4_rot,        rad4_s,    chg4_s,    np.full(len(c4_rot), FLAG_SHELL, dtype=np.float32), c4_orig),
-        ("F0F1_Stator",   f5_st_rot,     rad5_st_s, chg5_st_s, np.full(len(f5_st_rot), FLAG_SHELL, dtype=np.float32), f5_orig),
-        ("F0F1_Rotor",    f5_rt_rot,     rad5_rt_s, chg5_rt_s, np.full(len(f5_rt_rot), FLAG_SHELL | FLAG_POCKET, dtype=np.float32), f5_orig),
-        ("TCA_8Step",     tca_xyz,       tca_rad,   tca_chg,   tca_flg, np.zeros(3, dtype=np.float64)),
-        ("IMM_Closed",    imm_xyz,       imm_rad,   imm_chg,   imm_flg, np.zeros(3, dtype=np.float64)),
-        ("OMM_Closed",    omm_xyz,       omm_rad,   omm_chg,   omm_flg, np.zeros(3, dtype=np.float64)),
-        ("ROS_MnSOD_PRDX3", ros_xyz,     ros_rad,   ros_chg,   ros_flg, np.zeros(3, dtype=np.float64)),
-        ("mtDNA_POLRMT",  gen_xyz,       gen_rad,   gen_chg,   gen_flg, np.zeros(3, dtype=np.float64)),
-        ("CypD_2Z6W",     cyp_x,         cyp_r,     cyp_c,     np.full(len(cyp_x), FLAG_SHELL | FLAG_REACTIVE, dtype=np.float32), cyp_origin),
-        ("mPTP_IMM_1OKC", mptp_xyz_loc,  mptp_rad,  mptp_chg,  np.full(len(mptp_xyz_loc), FLAG_SHELL | FLAG_POCKET, dtype=np.float32), mptp_surf),
-        ("BAX_MOMP_4BD2", bax_xyz_loc,   bax_rad,   bax_chg,   np.full(len(bax_xyz_loc), FLAG_SHELL | FLAG_REACTIVE, dtype=np.float32), bax_surf),
+        ("Complex_I",       xyz1_s,      rad1_s,    chg1_s,    np.full(len(xyz1_s), FLAG_SHELL, dtype=np.float32), c1_orig),
+        ("Complex_II",      xyz2_s,      rad2_s,    chg2_s,    np.full(len(xyz2_s), FLAG_SHELL, dtype=np.float32), c2_orig),
+        ("Complex_III",     xyz3_s,      rad3_s,    chg3_s,    np.full(len(xyz3_s), FLAG_SHELL, dtype=np.float32), c3_orig),
+        ("Complex_IV",      xyz4_s,      rad4_s,    chg4_s,    np.full(len(xyz4_s), FLAG_SHELL, dtype=np.float32), c4_orig),
+        ("F0F1_Stator",     xyz5_st_s,   rad5_st_s, chg5_st_s, np.full(len(xyz5_st_s), FLAG_SHELL, dtype=np.float32), f5_orig),
+        ("F0F1_Rotor",      xyz5_rt_s,   rad5_rt_s, chg5_rt_s, np.full(len(xyz5_rt_s), FLAG_SHELL | FLAG_POCKET, dtype=np.float32), f5_orig),
+        ("TCA_8Step",       tca_xyz_loc, tca_rad,   tca_chg,   tca_flg, tca_origin),
+        ("IMM_Closed",      imm_xyz,     imm_rad,   imm_chg,   imm_flg, np.zeros(3, dtype=np.float64)),
+        ("OMM_Closed",      omm_xyz,     omm_rad,   omm_chg,   omm_flg, np.zeros(3, dtype=np.float64)),
+        ("ROS_MnSOD_PRDX3", ros_xyz_loc, ros_rad,   ros_chg,   ros_flg, ros_origin),
+        ("mtDNA_POLRMT",    gen_xyz_loc, gen_rad,   gen_chg,   gen_flg, gen_origin),
+        ("CypD_2Z6W",       cyp_x,       cyp_r,     cyp_c,     np.full(len(cyp_x), FLAG_SHELL | FLAG_REACTIVE, dtype=np.float32), cyp_origin),
+        ("mPTP_IMM_1OKC",   mptp_up_loc, mptp_rad,  mptp_chg,  np.full(len(mptp_up_loc), FLAG_SHELL | FLAG_POCKET, dtype=np.float32), mptp_surf),
+        ("BAX_MOMP_4BD2",   bax_up_loc,  bax_rad,   bax_chg,   np.full(len(bax_up_loc), FLAG_SHELL | FLAG_REACTIVE, dtype=np.float32), bax_surf),
     ]
 
     prov = Provenance(
@@ -771,6 +781,32 @@ def load_closed_mitochondrion(force_rebuild: bool = False) -> ClosedMitochondrio
         "ribo55s_origin": ribo55_origin.round(2).tolist(),
         "ribo55s_mrna_entry": (ribo55_origin + np.asarray(ribo55_meta["mrna_entry_local"])).round(2).tolist(),
         "ribo55s_exit": (ribo55_origin + np.asarray(ribo55_meta["exit_local"])).round(2).tolist(),
+        "ribo55s_mrna_entry_local": [round(float(x), 2) for x in ribo55_meta["mrna_entry_local"]],
+        "ribo55s_exit_local": [round(float(x), 2) for x in ribo55_meta["exit_local"]],
+        "mobile_tm_init": {
+            "c1":   {"theta": round(float(np.deg2rad(132.0)), 4), "phi": -0.06, "rad": 78.0, "is_omm": False},
+            "c2":   {"theta": round(float(np.deg2rad(108.0)), 4), "phi": -0.04, "rad": 42.0, "is_omm": False},
+            "c3":   {"theta": round(float(np.deg2rad(88.0)), 4),  "phi": -0.04, "rad": 52.0, "is_omm": False},
+            "c4":   {"theta": round(float(np.deg2rad(68.0)), 4),  "phi": -0.04, "rad": 48.0, "is_omm": False},
+            "f0f1": {"theta": round(float(np.deg2rad(46.0)), 4),  "phi": -0.04, "rad": 54.0, "is_omm": False},
+            "mptp": {"theta": round(float(np.deg2rad(-62.0)), 4), "phi": -0.06, "rad": 38.0, "is_omm": False},
+            "bax":  {"theta": round(float(np.deg2rad(62.0)), 4),  "phi": -0.05, "rad": 42.0, "is_omm": True},
+        },
+        "local_sites": {
+            "c1_nadh": c1_nadh_loc.round(2).tolist(),
+            "c1_q": c1_q_loc.round(2).tolist(),
+            "c2_succ": c2_succ_loc.round(2).tolist(),
+            "f1_cat": f1_cat_local,
+            "tca_origin": tca_origin.round(2).tolist(),
+            "ros_origin": ros_origin.round(2).tolist(),
+            "gen_origin": gen_origin.round(2).tolist(),
+            "mnsod_loc": (mnsod_site - ros_origin).round(2).tolist(),
+            "prdx3_loc": (prdx3_site - ros_origin).round(2).tolist(),
+            "polrmt_loc": (polrmt_site - gen_origin).round(2).tolist(),
+            "polrmt_exit_loc": (polrmt_rna_exit - gen_origin).round(2).tolist(),
+            "nucleoid_loc": (nuc_center - gen_origin).round(2).tolist(),
+            "tca_loc": {k: (np.asarray(v) - tca_origin).round(2).tolist() for k, v in tca_sites.items()},
+        },
         **tca_sites,
         **imm_lm,
     }

@@ -3348,6 +3348,117 @@ function createClosedMitoSim(cmMeta) {
   let deltaPi = 0.0, memTension = 0.0, undulPct = 0.0;
   let sphericity = 0.0, sphericityVel = 0.0; // Memoryless relaxation: starts elongated (0), rounds to true sphere (1) under Helfrich + Laplace!
 
+  // UNPINNED MACROMOLECULAR RIGID-BODY ACTORS (ZERO pinning springs — ONLY emergent physics!):
+  //   - 7 Transmembrane IMM/OMM complexes (c1, c2, c3, c4, f0f1, mptp, bax): free 2D fluid-mosaic lateral diffusion + spin
+  //     + steric collision repulsion + emergent Respirasome (CI-CIII-CIV) affinity + F0F1 curvature sorting!
+  //   - 5 Soluble Matrix macromolecules (tca, ros, gen, cypd, ribo55): free 3D mass-scaled Brownian translation + 3D tumbling
+  //     + steric exclusion + sealed IMM wall confinement + WLC mRNA tension + OXA1L nascent tether + CypD->mPTP binding!
+  const tmKeys = ["c1", "c2", "c3", "c4", "f0f1", "mptp", "bax"];
+  let tmActors = {};
+  let matActors = {};
+  const domMats = Array.from({ length: 16 }, () => mat4Identity()); // 0..13 main domains, 14=39S, 15=28S
+  const lmLive = {};
+
+  const ellSurfPosNorm = (abc, th, ph) => {
+    const ct = Math.cos(th), st = Math.sin(th), cp = Math.cos(ph), sp = Math.sin(ph);
+    const pos = [abc[0] * ct * cp, abc[1] * st * cp, abc[2] * sp];
+    const norm = ellNormal(pos, abc);
+    return { pos, norm };
+  };
+  const buildSurfMat = (pos, norm, spin, sxz = 1.0, sy = 1.0) => {
+    // Build orthonormal basis where local +Y = outward membrane normal `norm`, rotated in-plane by `spin`!
+    let hx = 1, hy = 0, hz = 0;
+    if (Math.abs(norm[0]) > 0.90) { hx = 0; hy = 0; hz = 1; }
+    const d = hx * norm[0] + hy * norm[1] + hz * norm[2];
+    let ex0 = hx - d * norm[0], ex1 = hy - d * norm[1], ex2 = hz - d * norm[2];
+    const el = Math.hypot(ex0, ex1, ex2) + 1e-9;
+    ex0 /= el; ex1 /= el; ex2 /= el;
+    // ez = ex x norm
+    const ez0 = ex1 * norm[2] - ex2 * norm[1], ez1 = ex2 * norm[0] - ex0 * norm[2], ez2 = ex0 * norm[1] - ex1 * norm[0];
+    const cs = Math.cos(spin), sn = Math.sin(spin);
+    const rx0 = (ex0 * cs + ez0 * sn) * sxz, rx1 = (ex1 * cs + ez1 * sn) * sxz, rx2 = (ex2 * cs + ez2 * sn) * sxz;
+    const rz0 = (-ex0 * sn + ez0 * cs) * sxz, rz1 = (-ex1 * sn + ez1 * cs) * sxz, rz2 = (-ex2 * sn + ez2 * cs) * sxz;
+    const m = new Float32Array(16);
+    m[0] = rx0; m[1] = rx1; m[2] = rx2;
+    m[4] = norm[0] * sy; m[5] = norm[1] * sy; m[6] = norm[2] * sy;
+    m[8] = rz0; m[9] = rz1; m[10] = rz2;
+    m[12] = pos[0]; m[13] = pos[1]; m[14] = pos[2]; m[15] = 1.0;
+    return m;
+  };
+  const buildRigidMat = (pos, rx, ry, rz) => {
+    const cx = Math.cos(rx), sx = Math.sin(rx), cy = Math.cos(ry), sy = Math.sin(ry), cz = Math.cos(rz), sz = Math.sin(rz);
+    const m = new Float32Array(16);
+    m[0] = cy * cz;                  m[1] = cy * sz;                  m[2] = -sy;
+    m[4] = sx * sy * cz - cx * sz;   m[5] = sx * sy * sz + cx * cz;   m[6] = sx * cy;
+    m[8] = cx * sy * cz + sx * sz;   m[9] = cx * sy * sz - sx * cz;   m[10] = cx * cy;
+    m[12] = pos[0]; m[13] = pos[1]; m[14] = pos[2]; m[15] = 1.0;
+    return m;
+  };
+  const xformPt = (M, p) => [
+    M[0]*p[0] + M[4]*p[1] + M[8]*p[2] + M[12],
+    M[1]*p[0] + M[5]*p[1] + M[9]*p[2] + M[13],
+    M[2]*p[0] + M[6]*p[1] + M[10]*p[2] + M[14],
+  ];
+  const syncLiveSitesAndMats = () => {
+    const loc = lm.local_sites || {};
+    const mpO = Math.max(0.0, Math.min(1.0, mptpOpen));
+    for (const k of tmKeys) {
+      const a = tmActors[k];
+      const abc = a.isOmm ? OMM : IMM;
+      const sn = ellSurfPosNorm(abc, a.theta, a.phi);
+      a.pos = sn.pos; a.norm = sn.norm;
+    }
+    domMats[0] = buildSurfMat(tmActors.c1.pos, tmActors.c1.norm, tmActors.c1.psi);
+    domMats[1] = buildSurfMat(tmActors.c2.pos, tmActors.c2.norm, tmActors.c2.psi);
+    domMats[2] = buildSurfMat(tmActors.c3.pos, tmActors.c3.norm, tmActors.c3.psi);
+    domMats[3] = buildSurfMat(tmActors.c4.pos, tmActors.c4.norm, tmActors.c4.psi);
+    domMats[4] = buildSurfMat(tmActors.f0f1.pos, tmActors.f0f1.norm, tmActors.f0f1.psi);
+    domMats[5] = buildSurfMat(tmActors.f0f1.pos, tmActors.f0f1.norm, tmActors.f0f1.psi + rotorAngle);
+    domMats[6] = buildRigidMat(matActors.tca.pos, matActors.tca.rx, matActors.tca.ry, matActors.tca.rz);
+    domMats[7] = mat4Identity(); // Closed IMM lipid shell (deformed by Helfrich PDE in GPU shader)
+    domMats[8] = mat4Identity(); // Closed OMM lipid shell (deformed by Helfrich PDE in GPU shader)
+    domMats[9] = buildRigidMat(matActors.ros.pos, matActors.ros.rx, matActors.ros.ry, matActors.ros.rz);
+    domMats[10] = buildRigidMat(matActors.gen.pos, matActors.gen.rx, matActors.gen.ry, matActors.gen.rz);
+    domMats[11] = buildRigidMat(matActors.cypd.pos, matActors.cypd.rx, matActors.cypd.ry, matActors.cypd.rz);
+    domMats[12] = buildSurfMat(tmActors.mptp.pos, tmActors.mptp.norm, tmActors.mptp.psi, 0.88 + 0.36 * mpO, 1.0);
+    const bP = tmActors.bax.pos, bN = tmActors.bax.norm;
+    domMats[13] = buildSurfMat([bP[0] + bN[0]*18*(1-mpO), bP[1] + bN[1]*18*(1-mpO), bP[2] + bN[2]*18*(1-mpO)], bN, tmActors.bax.psi, 0.74 + 0.44 * mpO, 1.0);
+    const ratAng = (riboRatchet || 0) * 0.12 + 0.02 * Math.sin(simT * 1.2);
+    domMats[14] = buildRigidMat(matActors.ribo55.pos, matActors.ribo55.rx, matActors.ribo55.ry, matActors.ribo55.rz);
+    domMats[15] = buildRigidMat(matActors.ribo55.pos, matActors.ribo55.rx, matActors.ribo55.ry + ratAng, matActors.ribo55.rz);
+
+    // Sync EVERY active site into live moving coordinates so ALL small molecules & Hover Inspector chase real moving PDBs!
+    lmLive.c1_origin = tmActors.c1.pos; lmLive.c1_normal = tmActors.c1.norm;
+    lmLive.c1_nadh_site = xformPt(domMats[0], loc.c1_nadh || [0, -50, 0]);
+    lmLive.c1_q_site = xformPt(domMats[0], loc.c1_q || [0, -8, 0]);
+    lmLive.c2_origin = tmActors.c2.pos;
+    lmLive.c2_succ_site = xformPt(domMats[1], loc.c2_succ || [0, -45, 0]);
+    lmLive.c3_origin = tmActors.c3.pos; lmLive.c3_normal = tmActors.c3.norm;
+    lmLive.c3_q_site = [tmActors.c3.pos[0] - tmActors.c3.norm[0]*6, tmActors.c3.pos[1] - tmActors.c3.norm[1]*6, tmActors.c3.pos[2] - tmActors.c3.norm[2]*6];
+    lmLive.c3_cytc_site = [tmActors.c3.pos[0] + tmActors.c3.norm[0]*24, tmActors.c3.pos[1] + tmActors.c3.norm[1]*24, tmActors.c3.pos[2] + tmActors.c3.norm[2]*24];
+    lmLive.c4_origin = tmActors.c4.pos; lmLive.c4_normal = tmActors.c4.norm;
+    lmLive.c4_cytc_site = [tmActors.c4.pos[0] + tmActors.c4.norm[0]*22, tmActors.c4.pos[1] + tmActors.c4.norm[1]*22, tmActors.c4.pos[2] + tmActors.c4.norm[2]*22];
+    lmLive.c4_o2_site = [tmActors.c4.pos[0] - tmActors.c4.norm[0]*8, tmActors.c4.pos[1] - tmActors.c4.norm[1]*8, tmActors.c4.pos[2] - tmActors.c4.norm[2]*8];
+    lmLive.f0f1_origin = tmActors.f0f1.pos; lmLive.f0f1_normal = tmActors.f0f1.norm;
+    lmLive.f1_cat_site = xformPt(domMats[4], (loc.f1_cat && loc.f1_cat[0]) || [0, -80, 0]);
+    const tLoc = loc.tca_loc || {};
+    for (const tk of ["pdh_site", "cs_site", "acon_site", "idh_site", "ogdh_site", "suclg_site", "fum_site", "mdh_site"]) {
+      lmLive[tk] = tLoc[tk] ? xformPt(domMats[6], tLoc[tk]) : lm[tk];
+    }
+    lmLive.tca_origin = matActors.tca.pos;
+    lmLive.mnsod_site = xformPt(domMats[9], loc.mnsod_loc || [20, 40, 0]);
+    lmLive.prdx3_site = xformPt(domMats[9], loc.prdx3_loc || [-20, -40, 0]);
+    lmLive.polrmt_site = xformPt(domMats[10], loc.polrmt_loc || [0, -25, 0]);
+    lmLive.polrmt_rna_exit = xformPt(domMats[10], loc.polrmt_exit_loc || [10, -25, 0]);
+    lmLive.nucleoid_site = xformPt(domMats[10], loc.nucleoid_loc || [-20, 25, 0]);
+    lmLive.cypd_origin = matActors.cypd.pos;
+    lmLive.mptp_site = tmActors.mptp.pos; lmLive.mptp_normal = tmActors.mptp.norm;
+    lmLive.bax_omm_site = tmActors.bax.pos; lmLive.bax_normal = tmActors.bax.norm;
+    lmLive.ribo55s_origin = matActors.ribo55.pos;
+    lmLive.ribo55s_mrna_entry = xformPt(domMats[15], lm.ribo55s_mrna_entry_local || [-55, 25, 0]);
+    lmLive.ribo55s_exit = xformPt(domMats[14], lm.ribo55s_exit_local || [0, -78, 0]);
+  };
+
   const evalBasis16 = (sx, sy, sz, out) => {
     const sx2 = sx * sx, sy2 = sy * sy, sz2 = sz * sz;
     out[0]  = 1.0;
@@ -3550,6 +3661,27 @@ function createClosedMitoSim(cmMeta) {
       shapeModes[j] = immA[j]; shapeModes[16 + j] = ommA[j];
     }
 
+    // Initialize ALL 7 mobile IMM/OMM complexes & ALL 5 soluble Matrix macromolecules unpinned!
+    const tInit = lm.mobile_tm_init || {};
+    const loc = lm.local_sites || {};
+    tmActors = {};
+    for (const k of tmKeys) {
+      const ti = tInit[k] || { theta: 1.0, phi: 0.0, rad: 45.0, is_omm: false };
+      tmActors[k] = {
+        theta: ti.theta, phi: ti.phi, vTh: 0, vPh: 0, psi: 0, vPsi: 0,
+        rad: ti.rad, isOmm: !!ti.is_omm, mob: 42.0 / Math.max(28.0, ti.rad),
+        pos: [0, 0, 0], norm: [0, 1, 0],
+      };
+    }
+    matActors = {
+      tca:    { pos: [...(loc.tca_origin || [-150, -30, -16])], vel: [0,0,0], rx: 0, ry: 0, rz: 0, wx: 0, wy: 0, wz: 0, rad: 120, mob: 0.34, rMax: 0.72 },
+      ros:    { pos: [...(loc.ros_origin || [80, -30, -20])],   vel: [0,0,0], rx: 0, ry: 0, rz: 0, wx: 0, wy: 0, wz: 0, rad: 52,  mob: 0.68, rMax: 0.80 },
+      gen:    { pos: [...(loc.gen_origin || [178, 12, -45])],   vel: [0,0,0], rx: 0, ry: 0, rz: 0, wx: 0, wy: 0, wz: 0, rad: 62,  mob: 0.44, rMax: 0.78 },
+      cypd:   { pos: [...(lm.cypd_origin || [228, -124, -6])],  vel: [0,0,0], rx: 0, ry: 0, rz: 0, wx: 0, wy: 0, wz: 0, rad: 24,  mob: 1.35, rMax: 0.84 },
+      ribo55: { pos: [...(lm.ribo55s_origin || [290, -32, -10])], vel: [0,0,0], rx: 0, ry: 0, rz: 0, wx: 0, wy: 0, wz: 0, rad: 96, mob: 0.30, rMax: 0.72 },
+    };
+    syncLiveSitesAndMats();
+
     // 18 Conserved Carbon Fuel Carriers visiting ALL 8 real TCA PDB enzymes sequentially!
     const tcaStages = ["bath_pyr", "ims_pyr", "mat_pyr", "accoa", "citrate", "isocitrate", "akg", "succ_coa", "succinate", "fumarate", "malate", "oaa"];
     pyrs = Array.from({ length: 18 }, (_, i) => {
@@ -3635,6 +3767,151 @@ function createClosedMitoSim(cmMeta) {
       sodCd = Math.max(0, sodCd - h);
       prdxCd = Math.max(0, prdxCd - h);
 
+      // 0. UNPINNED MACROMOLECULAR DYNAMICS (2D Fluid-Mosaic IMM/OMM Lateral Diffusion + 3D Matrix Brownian Tumbling!)
+      //    ZERO artificial pinning springs — ONLY steric exclusion, respirasome affinity, curvature sorting,
+      //    WLC mRNA polymer tension, OXA1L nascent tether, and Ca2+-triggered 2Z6W CypD -> 1OKC mPTP binding!
+      {
+        const sqH = Math.sqrt(Math.max(h, 1e-4));
+        const dampTM = Math.exp(-h * 3.0);
+        // (a) 2D Lateral Fluid-Mosaic Diffusion & In-Plane Spin for IMM/OMM Transmembrane Complexes
+        for (const k of tmKeys) {
+          const a = tmActors[k];
+          const mob = a.mob;
+          a.vTh = a.vTh * dampTM + (Math.random() - 0.5) * 0.22 * mob * sqH;
+          a.vPh = a.vPh * dampTM + (Math.random() - 0.5) * 0.16 * mob * sqH;
+          a.vPsi = a.vPsi * dampTM + (Math.random() - 0.5) * 0.45 * mob * sqH;
+        }
+        // Pairwise steric exclusion + Emergent Respirasome Supercomplex Affinity (CI + CIII + CIV) on IMM!
+        const immKeys = ["c1", "c2", "c3", "c4", "f0f1", "mptp"];
+        for (let i = 0; i < immKeys.length; i++) {
+          const ai = tmActors[immKeys[i]];
+          for (let j = i + 1; j < immKeys.length; j++) {
+            const aj = tmActors[immKeys[j]];
+            const dx = aj.pos[0] - ai.pos[0], dy = aj.pos[1] - ai.pos[1], dz = aj.pos[2] - ai.pos[2];
+            const d = Math.hypot(dx, dy, dz) + 1e-5;
+            const minD = ai.rad + aj.rad + 14.0;
+            let force = 0.0;
+            if (d < minD) {
+              force = -(minD - d) * 0.0022; // Hard steric repulsion
+            } else if (d < 235.0) {
+              const pair = immKeys[i] + "_" + immKeys[j];
+              if (pair === "c1_c3" || pair === "c3_c4" || pair === "c1_c4") {
+                force = +0.00028 * (1.0 - d / 235.0); // Emergent cardiolipin Respirasome I1-III2-IV1 affinity!
+              }
+            }
+            if (Math.abs(force) > 1e-7) {
+              // Project 3D pairwise force cleanly onto each actor's (theta, phi) tangent directions
+              const applySurfForce = (act, fx, fy, fz) => {
+                const tThX = -IMM[0] * Math.sin(act.theta) * Math.cos(act.phi);
+                const tThY =  IMM[1] * Math.cos(act.theta) * Math.cos(act.phi);
+                const tPhX = -IMM[0] * Math.cos(act.theta) * Math.sin(act.phi);
+                const tPhY = -IMM[1] * Math.sin(act.theta) * Math.sin(act.phi);
+                const tPhZ =  IMM[2] * Math.cos(act.phi);
+                const lTh = Math.hypot(tThX, tThY) + 1e-5;
+                const lPh = Math.hypot(tPhX, tPhY, tPhZ) + 1e-5;
+                act.vTh += ((fx * tThX + fy * tThY) / lTh) * act.mob * h;
+                act.vPh += ((fx * tPhX + fy * tPhY + fz * tPhZ) / lPh) * act.mob * h;
+              };
+              const ux = (dx / d) * force * 420.0, uy = (dy / d) * force * 420.0, uz = (dz / d) * force * 420.0;
+              applySurfForce(ai, ux, uy, uz);
+              applySurfForce(aj, -ux, -uy, -uz);
+            }
+          }
+        }
+        // Emergent curvature sorting: 5ARA F0F1 dimer-like positive curvature preference gently seeks curved IMM poles/ridges!
+        {
+          const f5 = tmActors.f0f1;
+          f5.vTh += Math.sin(2.0 * f5.theta) * (-0.015) * h;
+        }
+        for (const k of tmKeys) {
+          const a = tmActors[k];
+          a.theta += a.vTh * h;
+          a.phi = Math.max(-0.95, Math.min(0.95, a.phi + a.vPh * h));
+          if (Math.abs(a.phi) >= 0.94) a.vPh *= -0.4;
+          a.psi += a.vPsi * h;
+        }
+
+        // (b) 3D Free Brownian Translation & 3D Tumbling for Soluble Matrix Macromolecules (ZERO pinning!)
+        const mList = [matActors.tca, matActors.ros, matActors.gen, matActors.cypd, matActors.ribo55];
+        const dampMat = Math.exp(-h * 2.6);
+        for (const ma of mList) {
+          const fTh = 22.0 * ma.mob * sqH;
+          ma.vel[0] = ma.vel[0] * dampMat + (Math.random() - 0.5) * 2.0 * fTh;
+          ma.vel[1] = ma.vel[1] * dampMat + (Math.random() - 0.5) * 2.0 * fTh;
+          ma.vel[2] = ma.vel[2] * dampMat + (Math.random() - 0.5) * 2.0 * fTh;
+          const wTh = 0.22 * ma.mob * sqH;
+          ma.wx = ma.wx * dampMat + (Math.random() - 0.5) * 2.0 * wTh;
+          ma.wy = ma.wy * dampMat + (Math.random() - 0.5) * 2.0 * wTh;
+          ma.wz = ma.wz * dampMat + (Math.random() - 0.5) * 2.0 * wTh;
+        }
+        // Pairwise 3D steric exclusion between all soluble Matrix macromolecules!
+        for (let i = 0; i < mList.length; i++) {
+          for (let j = i + 1; j < mList.length; j++) {
+            const a = mList[i], b = mList[j];
+            const dx = b.pos[0] - a.pos[0], dy = b.pos[1] - a.pos[1], dz = b.pos[2] - a.pos[2];
+            const d = Math.hypot(dx, dy, dz) + 1e-5;
+            const minD = a.rad + b.rad + 10.0;
+            if (d < minD) {
+              const push = (minD - d) * 0.45 * h;
+              const ux = dx / d, uy = dy / d, uz = dz / d;
+              const wa = a.mob / (a.mob + b.mob), wb = b.mob / (a.mob + b.mob);
+              a.vel[0] -= ux * push * wa; a.vel[1] -= uy * push * wa; a.vel[2] -= uz * push * wa;
+              b.vel[0] += ux * push * wb; b.vel[1] += uy * push * wb; b.vel[2] += uz * push * wb;
+            }
+          }
+        }
+        // Emergent Tether #1: Entropic WLC mRNA polymer tension between 4BOC POLRMT (gen) & 3J9M Human 55S (ribo55)!
+        {
+          const g = matActors.gen, rb = matActors.ribo55;
+          const dx = rb.pos[0] - g.pos[0], dy = rb.pos[1] - g.pos[1], dz = rb.pos[2] - g.pos[2];
+          const d = Math.hypot(dx, dy, dz) + 1e-5;
+          if (d > 195.0) {
+            const pull = (d - 195.0) * 0.22 * h;
+            g.vel[0] += (dx/d)*pull; g.vel[1] += (dy/d)*pull; g.vel[2] += (dz/d)*pull;
+            rb.vel[0] -= (dx/d)*pull*0.6; rb.vel[1] -= (dy/d)*pull*0.6; rb.vel[2] -= (dz/d)*pull*0.6;
+          }
+        }
+        // Emergent Tether #2: Co-translational nascent transmembrane polypeptide tether (3J9M 55S <-> 3WVF OXA1L when translating!)
+        if (nascentChain.length > 0 && lm.oxa1l_pore) {
+          const rb = matActors.ribo55, ox = lm.oxa1l_pore;
+          const dx = ox[0] - rb.pos[0], dy = ox[1] - rb.pos[1], dz = ox[2] - rb.pos[2];
+          const d = Math.hypot(dx, dy, dz) + 1e-5;
+          if (d > 185.0) {
+            const pull = (d - 185.0) * 0.16 * h;
+            rb.vel[0] += (dx/d)*pull; rb.vel[1] += (dy/d)*pull; rb.vel[2] += (dz/d)*pull;
+          }
+        }
+        // Emergent Binding #3: Ca2+-triggered 2Z6W Cyclophilin D electrostatic docking onto LIVE moving 1OKC IMM mPTP!
+        if (cfg.caLoad > 0.5) {
+          const cy = matActors.cypd, mp = tmActors.mptp;
+          const dockPt = [mp.pos[0] - mp.norm[0]*34, mp.pos[1] - mp.norm[1]*34, mp.pos[2] - mp.norm[2]*34];
+          const dx = dockPt[0] - cy.pos[0], dy = dockPt[1] - cy.pos[1], dz = dockPt[2] - cy.pos[2];
+          const d = Math.hypot(dx, dy, dz) + 1e-5;
+          const pull = Math.min(34.0, d * 0.55) * h;
+          cy.vel[0] += (dx/d)*pull; cy.vel[1] += (dy/d)*pull; cy.vel[2] += (dz/d)*pull;
+        }
+        // Integrate Matrix actor positions + orientations & enforce strict sealed IMM envelope confinement!
+        for (const ma of mList) {
+          const sp = Math.hypot(ma.vel[0], ma.vel[1], ma.vel[2]);
+          const maxSp = 18.0 * ma.mob + 4.0;
+          if (sp > maxSp) { const sc = maxSp / sp; ma.vel[0] *= sc; ma.vel[1] *= sc; ma.vel[2] *= sc; }
+          ma.pos[0] += ma.vel[0] * h; ma.pos[1] += ma.vel[1] * h; ma.pos[2] += ma.vel[2] * h;
+          ma.rx += ma.wx * h; ma.ry += ma.wy * h; ma.rz += ma.wz * h;
+          const rI = ellR(ma.pos, IMM);
+          if (rI > ma.rMax) {
+            const sc = ma.rMax / rI;
+            ma.pos[0] *= sc; ma.pos[1] *= sc; ma.pos[2] *= sc;
+            const n = ellNormal(ma.pos, IMM);
+            const vn = ma.vel[0]*n[0] + ma.vel[1]*n[1] + ma.vel[2]*n[2];
+            if (vn > 0) {
+              addWallImpulse(ma.pos, false, Math.min(0.025, vn * 0.0014)); // Heavy Matrix complex nudges IMM!
+              ma.vel[0] -= vn*n[0]; ma.vel[1] -= vn*n[1]; ma.vel[2] -= vn*n[2];
+            }
+          }
+        }
+        syncLiveSitesAndMats();
+      }
+
       // 1. Emergent Closed-Organelle PMF from ACTUAL enclosed IMS vs Matrix H+ counts!
       let nIms = 0, nMat = 0;
       for (const pr of hs) { if (pr.comp === "ims") nIms++; else if (pr.comp === "matrix") nMat++; }
@@ -3668,15 +3945,15 @@ function createClosedMitoSim(cmMeta) {
             py.tr = { a: [...py.pos], b: [mpcP[0] - mpcN[0]*28, mpcP[1] - mpcN[1]*28, mpcP[2] - mpcN[2]*28], t: 0, dur: 0.55, done: () => { py.stage = "mat_pyr"; py.cd = 0.25; addSpark(mpcP, 3, 0.4); } };
           }
         } else {
-          // Strict 8-enzyme real PDB sequence inside sealed Matrix!
+          // Strict 8-enzyme real PDB sequence chasing LIVE moving Matrix & IMM complexes!
           const siteMap = {
-            mat_pyr: lm.pdh_site, accoa: lm.cs_site, citrate: lm.acon_site, isocitrate: lm.idh_site,
-            akg: lm.ogdh_site, succ_coa: lm.suclg_site, succinate: lm.c2_succ_site, fumarate: lm.fum_site,
-            malate: lm.mdh_site, oaa: lm.cs_site,
+            mat_pyr: lmLive.pdh_site, accoa: lmLive.cs_site, citrate: lmLive.acon_site, isocitrate: lmLive.idh_site,
+            akg: lmLive.ogdh_site, succ_coa: lmLive.suclg_site, succinate: lmLive.c2_succ_site, fumarate: lmLive.fum_site,
+            malate: lmLive.mdh_site, oaa: lmLive.cs_site,
           };
-          const tgt = siteMap[py.stage] || lm.cs_site;
+          const tgt = siteMap[py.stage] || lmLive.cs_site;
           drift3D(py, h, 20, tgt, 64, 26, "matrix");
-          if (py.cd <= 0 && Math.hypot(py.pos[0]-tgt[0], py.pos[1]-tgt[1], py.pos[2]-tgt[2]) < 52) {
+          if (py.cd <= 0 && Math.hypot(py.pos[0]-tgt[0], py.pos[1]-tgt[1], py.pos[2]-tgt[2]) < 56) {
             const emitCO2 = (origin) => {
               co2s.push({ pos: [origin[0], origin[1], origin[2]], vel: [0, 0, 0], age: 0 });
               if (co2s.length > 26) co2s.shift();
@@ -3688,15 +3965,15 @@ function createClosedMitoSim(cmMeta) {
               return false;
             };
             if (py.stage === "mat_pyr") {
-              if (reduceNAD() || Math.random() < 0.35) { py.stage = "accoa"; py.cd = 0.35; emitCO2(lm.pdh_site); addSpark(lm.pdh_site, 2, 0.4); }
+              if (reduceNAD() || Math.random() < 0.35) { py.stage = "accoa"; py.cd = 0.35; emitCO2(lmLive.pdh_site); addSpark(lmLive.pdh_site, 2, 0.4); }
             } else if (py.stage === "accoa") {
-              py.stage = "citrate"; py.cd = 0.35; addSpark(lm.cs_site, 0, 0.38);
+              py.stage = "citrate"; py.cd = 0.35; addSpark(lmLive.cs_site, 0, 0.38);
             } else if (py.stage === "citrate") {
-              if (cfg.aconBlock < 0.5) { py.stage = "isocitrate"; py.cd = 0.35; addSpark(lm.acon_site, 3, 0.36); }
+              if (cfg.aconBlock < 0.5) { py.stage = "isocitrate"; py.cd = 0.35; addSpark(lmLive.acon_site, 3, 0.36); }
             } else if (py.stage === "isocitrate") {
-              reduceNAD(); py.stage = "akg"; py.cd = 0.35; emitCO2(lm.idh_site); addSpark(lm.idh_site, 2, 0.38);
+              reduceNAD(); py.stage = "akg"; py.cd = 0.35; emitCO2(lmLive.idh_site); addSpark(lmLive.idh_site, 2, 0.38);
             } else if (py.stage === "akg") {
-              reduceNAD(); py.stage = "succ_coa"; py.cd = 0.35; emitCO2(lm.ogdh_site); addSpark(lm.ogdh_site, 2, 0.38);
+              reduceNAD(); py.stage = "succ_coa"; py.cd = 0.35; emitCO2(lmLive.ogdh_site); addSpark(lmLive.ogdh_site, 2, 0.38);
             } else if (py.stage === "succ_coa") {
               // 1EUC Succinyl-CoA Synthetase REQUIRES real Matrix Pi (blocked when Mersalyl drains Matrix Pi!)
               const mPi = pis.find(x => x.comp === "matrix" && !x.tr);
@@ -3705,17 +3982,17 @@ function createClosedMitoSim(cmMeta) {
                 if (mAdp) { mAdp.isATP = true; atpBuilt++; }
                 // Consumed Pi rides out with ATP into Bath!
                 mPi.comp = "bound_atp";
-                py.stage = "succinate"; py.cd = 0.35; addSpark(lm.suclg_site, 6, 0.42);
+                py.stage = "succinate"; py.cd = 0.35; addSpark(lmLive.suclg_site, 6, 0.42);
               }
             } else if (py.stage === "succinate") {
               const oxQ = qs.find(q => !q.reduced);
               if (oxQ) { oxQ.reduced = true; oxQ.dir = -1; }
               c2e = Math.min(4, c2e + 2);
-              py.stage = "fumarate"; py.cd = 0.35; addSpark(lm.c2_succ_site, 2, 0.4);
+              py.stage = "fumarate"; py.cd = 0.35; addSpark(lmLive.c2_succ_site, 2, 0.4);
             } else if (py.stage === "fumarate") {
-              py.stage = "malate"; py.cd = 0.35; addSpark(lm.fum_site, 0, 0.36);
+              py.stage = "malate"; py.cd = 0.35; addSpark(lmLive.fum_site, 0, 0.36);
             } else if (py.stage === "malate") {
-              reduceNAD(); py.stage = "oaa"; py.cd = 0.35; tcaTurns++; addSpark(lm.mdh_site, 3, 0.4);
+              reduceNAD(); py.stage = "oaa"; py.cd = 0.35; tcaTurns++; addSpark(lmLive.mdh_site, 3, 0.4);
             } else if (py.stage === "oaa") {
               if (cfg.pyrBath > 0.5) {
                 // OAA stays ready; recycle a bath pyruvate inlet carrier once CO2 has exited
@@ -3762,12 +4039,12 @@ function createClosedMitoSim(cmMeta) {
             pi.tr = { a: [...pi.pos], b: [picP[0] - picN[0]*28, picP[1] - picN[1]*28, picP[2] - picN[2]*28], t: 0, dur: 0.55, done: () => { pi.comp = "matrix"; pi.cd = 0.30; piImported++; addSpark(picP, 6, 0.42); } };
           }
         } else if (pi.comp === "matrix") {
-          const tgt = (Math.random() < 0.7) ? lm.f1_cat_sites[0] : lm.suclg_site;
+          const tgt = (Math.random() < 0.7) ? lmLive.f1_cat_site : lmLive.suclg_site;
           drift3D(pi, h, 22, tgt, 38, 22, "matrix");
         }
       }
 
-      // 4. ETC (CI -> Q -> CIII -> Cyt c -> CIV -> O2->H2O) + Proton Pumping into Sealed IMS!
+      // 4. ETC (CI -> Q -> CIII -> Cyt c -> CIV -> O2->H2O) chasing LIVE diffusing IMM complexes!
       const pumpH = (orig, norm) => {
         if (pmf > 232.0) return;
         const mh = hs.find(x => x.comp === "matrix" && !x.tr);
@@ -3775,25 +4052,34 @@ function createClosedMitoSim(cmMeta) {
         mh.tr = { a: [orig[0] - norm[0]*24, orig[1] - norm[1]*24, orig[2] - norm[2]*24], b: [orig[0] + norm[0]*28, orig[1] + norm[1]*28, orig[2] + norm[2]*28], t: 0, dur: 0.45, done: () => { mh.comp = "ims"; } };
       };
       for (const na of nadhs) {
-        const tgt = na.reduced ? lm.c1_nadh_site : lm.idh_site;
+        const tgt = na.reduced ? lmLive.c1_nadh_site : lmLive.idh_site;
         drift3D(na, h, 22, tgt, 42, 22, "matrix");
-        if (na.reduced && Math.hypot(na.pos[0]-lm.c1_nadh_site[0], na.pos[1]-lm.c1_nadh_site[1], na.pos[2]-lm.c1_nadh_site[2]) < 54 && pmf < 232) {
+        if (na.reduced && Math.hypot(na.pos[0]-lmLive.c1_nadh_site[0], na.pos[1]-lmLive.c1_nadh_site[1], na.pos[2]-lmLive.c1_nadh_site[2]) < 58 && pmf < 232) {
           na.reduced = false; c1e = Math.min(6, c1e + 2);
-          pumpH(lm.c1_origin, lm.c1_normal); pumpH(lm.c1_origin, lm.c1_normal);
-          addSpark(lm.c1_nadh_site, 3, 0.35);
+          pumpH(lmLive.c1_origin, lmLive.c1_normal); pumpH(lmLive.c1_origin, lmLive.c1_normal);
+          addSpark(lmLive.c1_nadh_site, 3, 0.35);
         }
       }
+      // 2D lateral Ubiquinone (Q/QH2) diffusing inside the IMM bilayer chasing LIVE moving CI/CII <-> CIII!
       for (const q of qs) {
-        q.theta += q.dir * h * 0.24;
-        if (q.theta < 1.50) { q.theta = 1.50; q.dir = 1; }
-        if (q.theta > 2.28) { q.theta = 2.28; q.dir = -1; }
-        q.pos[0] = IMM[0] * Math.cos(q.theta); q.pos[1] = IMM[1] * Math.sin(q.theta);
-        if (!q.reduced && q.theta > 2.15 && (c1e > 0 || c2e > 0)) {
+        if (q.phi === undefined) q.phi = 0.0;
+        const tgtA = q.reduced ? tmActors.c3 : tmActors.c1;
+        let dTh = tgtA.theta - q.theta;
+        while (dTh > Math.PI) dTh -= Math.PI * 2;
+        while (dTh < -Math.PI) dTh += Math.PI * 2;
+        const dPh = tgtA.phi - q.phi;
+        q.theta += (Math.sign(dTh) * Math.min(0.28, Math.abs(dTh)) + (Math.random()-0.5)*0.16) * h;
+        q.phi = Math.max(-0.95, Math.min(0.95, q.phi + (dPh * 0.5 + (Math.random()-0.5)*0.12) * h));
+        const snQ = ellSurfPosNorm(IMM, q.theta, q.phi);
+        q.pos = snQ.pos;
+        const dC1 = Math.hypot(q.pos[0]-lmLive.c1_origin[0], q.pos[1]-lmLive.c1_origin[1], q.pos[2]-lmLive.c1_origin[2]);
+        const dC3 = Math.hypot(q.pos[0]-lmLive.c3_origin[0], q.pos[1]-lmLive.c3_origin[1], q.pos[2]-lmLive.c3_origin[2]);
+        if (!q.reduced && dC1 < 95 && (c1e > 0 || c2e > 0)) {
           if (c1e > 0) c1e--; else c2e--;
-          q.reduced = true; q.dir = -1;
-        } else if (q.reduced && q.theta < 1.60 && cfg.c3Block < 0.5 && pmf < 232) {
-          q.reduced = false; q.dir = 1; c3e = Math.min(6, c3e + 2);
-          pumpH(lm.c3_origin, lm.c3_normal);
+          q.reduced = true;
+        } else if (q.reduced && dC3 < 85 && cfg.c3Block < 0.5 && pmf < 232) {
+          q.reduced = false; c3e = Math.min(6, c3e + 2);
+          pumpH(lmLive.c3_origin, lmLive.c3_normal);
         }
       }
       for (const cc of cytcs) {
@@ -3803,19 +4089,19 @@ function createClosedMitoSim(cmMeta) {
           drift3D(cc, h, 20, null, 0, 20, "bath");
           continue;
         }
-        const baxP = lm.bax_omm_site, baxN = lm.bax_normal || [0.4, 0.9, 0];
+        const baxP = lmLive.bax_omm_site, baxN = lmLive.bax_normal || [0.4, 0.9, 0];
         if (mptpOpen > 0.45 && Math.hypot(cc.pos[0]-baxP[0], cc.pos[1]-baxP[1], cc.pos[2]-baxP[2]) < 78) {
           cc.tr = { a: [...cc.pos], b: [baxP[0] + baxN[0]*45, baxP[1] + baxN[1]*45, baxP[2] + baxN[2]*45], t: 0, dur: 0.65, done: () => { cc.comp = "bath"; cytcEscaped++; addSpark(baxP, 1, 0.5); } };
           continue;
         }
-        const tgt = mptpOpen > 0.45 ? baxP : (cc.reduced ? lm.c4_cytc_site : lm.c3_cytc_site);
+        const tgt = mptpOpen > 0.45 ? baxP : (cc.reduced ? lmLive.c4_cytc_site : lmLive.c3_cytc_site);
         drift3D(cc, h, 24, tgt, 48, 24, "ims");
-        if (!cc.reduced && c3e > 0 && Math.hypot(cc.pos[0]-lm.c3_cytc_site[0], cc.pos[1]-lm.c3_cytc_site[1], cc.pos[2]-lm.c3_cytc_site[2]) < 56) {
+        if (!cc.reduced && c3e > 0 && Math.hypot(cc.pos[0]-lmLive.c3_cytc_site[0], cc.pos[1]-lmLive.c3_cytc_site[1], cc.pos[2]-lmLive.c3_cytc_site[2]) < 58) {
           cc.reduced = true; c3e--;
-        } else if (cc.reduced && cfg.o2Bath > 0.5 && Math.hypot(cc.pos[0]-lm.c4_cytc_site[0], cc.pos[1]-lm.c4_cytc_site[1], cc.pos[2]-lm.c4_cytc_site[2]) < 56) {
+        } else if (cc.reduced && cfg.o2Bath > 0.5 && Math.hypot(cc.pos[0]-lmLive.c4_cytc_site[0], cc.pos[1]-lmLive.c4_cytc_site[1], cc.pos[2]-lmLive.c4_cytc_site[2]) < 58) {
           cc.reduced = false; c4e = Math.min(6, c4e + 1);
-          pumpH(lm.c4_origin, lm.c4_normal);
-          addSpark(lm.c4_o2_site, 1, 0.36);
+          pumpH(lmLive.c4_origin, lmLive.c4_normal);
+          addSpark(lmLive.c4_o2_site, 1, 0.36);
         }
       }
       for (const o2 of o2s) {
@@ -3826,18 +4112,18 @@ function createClosedMitoSim(cmMeta) {
           continue;
         }
         if (o2.comp === "bath") {
-          drift3D(o2, h, 24, cfg.o2Bath > 0.5 ? lm.c4_o2_site : null, cfg.o2Bath > 0.5 ? 36 : 0, 24, "bath");
-          if (cfg.o2Bath > 0.5 && ellR(o2.pos, OMM) < 1.12) { o2.comp = "matrix"; o2.pos = [lm.c4_origin[0] - lm.c4_normal[0]*45, lm.c4_origin[1] - lm.c4_normal[1]*45, lm.c4_origin[2]]; }
+          drift3D(o2, h, 24, cfg.o2Bath > 0.5 ? lmLive.c4_o2_site : null, cfg.o2Bath > 0.5 ? 36 : 0, 24, "bath");
+          if (cfg.o2Bath > 0.5 && ellR(o2.pos, OMM) < 1.12) { o2.comp = "matrix"; o2.pos = [lmLive.c4_origin[0] - lmLive.c4_normal[0]*45, lmLive.c4_origin[1] - lmLive.c4_normal[1]*45, lmLive.c4_origin[2]]; }
         } else {
-          drift3D(o2, h, 22, lm.c4_o2_site, 44, 22, "matrix");
-          if (c4e >= 2 && Math.hypot(o2.pos[0]-lm.c4_o2_site[0], o2.pos[1]-lm.c4_o2_site[1], o2.pos[2]-lm.c4_o2_site[2]) < 48) {
-            c4e -= 2; o2.isWater = true; addSpark(lm.c4_o2_site, 3, 0.4);
+          drift3D(o2, h, 22, lmLive.c4_o2_site, 44, 22, "matrix");
+          if (c4e >= 2 && Math.hypot(o2.pos[0]-lmLive.c4_o2_site[0], o2.pos[1]-lmLive.c4_o2_site[1], o2.pos[2]-lmLive.c4_o2_site[2]) < 52) {
+            c4e -= 2; o2.isWater = true; addSpark(lmLive.c4_o2_site, 3, 0.4);
           }
         }
       }
 
       // 5. 5ARA F0F1 ROTOR + STRICT CLOSED-Pi ATP SYNTHESIS & ANT/VDAC1 EXPORT!
-      const f0P = lm.f0f1_origin, f0N = lm.f0f1_normal || [0.7, 0.7, 0];
+      const f0P = lmLive.f0f1_origin, f0N = lmLive.f0f1_normal || [0.7, 0.7, 0];
       const mPiCount = pis.filter(x => x.comp === "matrix" && !x.tr).length;
       const mAdpCount = nucs.filter(x => x.comp === "matrix" && !x.isATP && !x.tr).length;
       const canSynth = (cfg.f0Block < 0.5 && pmf > 118.0 && mPiCount > 0 && mAdpCount > 0);
@@ -3856,7 +4142,7 @@ function createClosedMitoSim(cmMeta) {
             mPi.comp = "bound_atp"; // covalently coupled as ATP gamma-phosphate!
             atpBuilt++;
             if (ih) ih.tr = { a: [f0P[0] + f0N[0]*24, f0P[1] + f0N[1]*24, f0P[2] + f0N[2]*24], b: [f0P[0] - f0N[0]*28, f0P[1] - f0N[1]*28, f0P[2] - f0N[2]*28], t: 0, dur: 0.48, done: () => { ih.comp = "matrix"; } };
-            addSpark(lm.f1_cat_sites[0], 2, 0.45);
+            addSpark(lmLive.f1_cat_site, 2, 0.45);
           }
         }
       }
@@ -3864,19 +4150,19 @@ function createClosedMitoSim(cmMeta) {
       for (const pr of hs) {
         if (stepTr(pr, h)) continue;
         if (pr.comp === "ims") drift3D(pr, h, 28, [f0P[0] + f0N[0]*26, f0P[1] + f0N[1]*26, f0P[2] + f0N[2]*26], cfg.f0Block < 0.5 ? 26 : 6, 26, "ims");
-        else drift3D(pr, h, 28, lm.c1_origin, 18, 26, "matrix");
+        else drift3D(pr, h, 28, lmLive.c1_origin, 18, 26, "matrix");
       }
 
-      // 6. CONSERVED ATP/ADP SHUTTLE (Matrix <-> 3J9M 55S Mitoribosome & 1OKC ANT <-> IMS <-> VDAC1 <-> Bath!)
+      // 6. CONSERVED ATP/ADP SHUTTLE (Matrix <-> LIVE moving 3J9M 55S & 1OKC ANT <-> IMS <-> VDAC1 <-> Bath!)
       const antP = lm.ant_pore, antN = lm.ant_normal || [0.9, 0.4, 0];
-      const riboP = lm.ribo55s_origin || [290, -32, -10];
+      const riboP = lmLive.ribo55s_origin || [290, -32, -10];
       for (let idx = 0; idx < nucs.length; idx++) {
         const nu = nucs[idx];
         nu.cd = Math.max(0, nu.cd - h);
         if (stepTr(nu, h)) continue;
         if (nu.comp === "matrix") {
           const feed55S = nu.isATP && (idx % 6 === 0);
-          const tgt = nu.isATP ? (feed55S ? riboP : [antP[0] - antN[0]*26, antP[1] - antN[1]*26, antP[2] - antN[2]*26]) : lm.f1_cat_sites[0];
+          const tgt = nu.isATP ? (feed55S ? riboP : [antP[0] - antN[0]*26, antP[1] - antN[1]*26, antP[2] - antN[2]*26]) : lmLive.f1_cat_site;
           drift3D(nu, h, 22, tgt, 48, 24, "matrix");
           if (feed55S && nu.cd <= 0 && Math.hypot(nu.pos[0]-riboP[0], nu.pos[1]-riboP[1], nu.pos[2]-riboP[2]) < 78) {
             // Hydrolyze Matrix ATP at 3J9M Human 55S Mitoribosome -> grows MT-CO1 polypeptide (Pi returned to Matrix only if PiC is not starved)
@@ -3919,10 +4205,10 @@ function createClosedMitoSim(cmMeta) {
       }
       riboRatchet *= Math.exp(-h * 3.5);
 
-      // 7. COMPLETE ROS DETOX: O2*- -> 1N0J MnSOD -> H2O2 -> 5JCG PRDX3 (using 6QTI NNT NADPH!) -> H2O!
+      // 7. COMPLETE ROS DETOX chasing LIVE moving MnSOD (1N0J) & PRDX3 (5JCG)!
       const nntP = lm.nnt_pore, nntN = lm.nnt_normal || [0, -1, 0];
       for (const np of nadphs) {
-        const tgt = np.reduced ? lm.prdx3_site : [nntP[0] - nntN[0]*28, nntP[1] - nntN[1]*28, nntP[2] - nntN[2]*28];
+        const tgt = np.reduced ? lmLive.prdx3_site : [nntP[0] - nntN[0]*28, nntP[1] - nntN[1]*28, nntP[2] - nntN[2]*28];
         drift3D(np, h, 22, tgt, 44, 22, "matrix");
         if (!np.reduced && pmf > 90 && Math.hypot(np.pos[0]-tgt[0], np.pos[1]-tgt[1], np.pos[2]-tgt[2]) < 58) {
           // 6QTI NNT uses 1 IMS H+ -> Matrix to drive NADH -> NADPH!
@@ -3933,20 +4219,20 @@ function createClosedMitoSim(cmMeta) {
       }
       const rosRate = (cfg.c3Block > 0.5 ? 3.2 : 0.65) + (cfg.caLoad > 0.5 ? 1.1 : 0.0);
       if (cfg.o2Bath > 0.5 && ross.length < 22 && Math.random() < h * rosRate) {
-        ross.push({ state: "o2s", pos: [lm.c3_q_site[0], lm.c3_q_site[1] - 18, lm.c3_q_site[2]], vel: [0, -16, 0] });
+        ross.push({ state: "o2s", pos: [lmLive.c3_q_site[0], lmLive.c3_q_site[1] - 18, lmLive.c3_q_site[2]], vel: [0, -16, 0] });
       }
       for (let i = ross.length - 1; i >= 0; i--) {
         const ro = ross[i];
         if (ro.state === "o2s") {
-          drift3D(ro, h, 22, lm.mnsod_site, 56, 26, "matrix");
-          if (sodCd <= 0 && Math.hypot(ro.pos[0]-lm.mnsod_site[0], ro.pos[1]-lm.mnsod_site[1], ro.pos[2]-lm.mnsod_site[2]) < 56) {
-            ro.state = "h2o2"; sodCd = 0.24; addSpark(lm.mnsod_site, 0, 0.42);
+          drift3D(ro, h, 22, lmLive.mnsod_site, 56, 26, "matrix");
+          if (sodCd <= 0 && Math.hypot(ro.pos[0]-lmLive.mnsod_site[0], ro.pos[1]-lmLive.mnsod_site[1], ro.pos[2]-lmLive.mnsod_site[2]) < 58) {
+            ro.state = "h2o2"; sodCd = 0.24; addSpark(lmLive.mnsod_site, 0, 0.42);
           }
         } else if (ro.state === "h2o2") {
-          drift3D(ro, h, 22, lm.prdx3_site, 56, 26, "matrix");
-          if (prdxCd <= 0 && Math.hypot(ro.pos[0]-lm.prdx3_site[0], ro.pos[1]-lm.prdx3_site[1], ro.pos[2]-lm.prdx3_site[2]) < 58) {
+          drift3D(ro, h, 22, lmLive.prdx3_site, 56, 26, "matrix");
+          if (prdxCd <= 0 && Math.hypot(ro.pos[0]-lmLive.prdx3_site[0], ro.pos[1]-lmLive.prdx3_site[1], ro.pos[2]-lmLive.prdx3_site[2]) < 60) {
             const np = nadphs.find(x => x.reduced);
-            if (np) { np.reduced = false; ro.state = "h2o"; prdxCd = 0.25; prdxDetox++; addSpark(lm.prdx3_site, 3, 0.45); }
+            if (np) { np.reduced = false; ro.state = "h2o"; prdxCd = 0.25; prdxDetox++; addSpark(lmLive.prdx3_site, 3, 0.45); }
           }
         } else {
           const n = ellNormal(ro.pos, OMM);
@@ -3987,19 +4273,25 @@ function createClosedMitoSim(cmMeta) {
           }
         } else {
           caMat++;
-          const tgt = cfg.caLoad > 0.5 ? lm.cypd_origin : [nclxP[0]-nclxN[0]*26, nclxP[1]-nclxN[1]*26, nclxP[2]-nclxN[2]*26];
+          const tgt = cfg.caLoad > 0.5 ? lmLive.cypd_origin : [nclxP[0]-nclxN[0]*26, nclxP[1]-nclxN[1]*26, nclxP[2]-nclxN[2]*26];
           drift3D(ca, h, 22, tgt, 42, 22, "matrix");
           if (ca.cd <= 0 && Math.random() < h * (cfg.caLoad > 0.5 ? 0.08 : 0.45) && Math.hypot(ca.pos[0]-(nclxP[0]-nclxN[0]*26), ca.pos[1]-(nclxP[1]-nclxN[1]*26), ca.pos[2]-(nclxP[2]-nclxN[2]*26)) < 68) {
             ca.tr = { a: [...ca.pos], b: [nclxP[0]+nclxN[0]*26, nclxP[1]+nclxN[1]*26, nclxP[2]+nclxN[2]*26], t: 0, dur: 0.55, done: () => { ca.comp = "ims_eff"; ca.cd = 0.30; addSpark(nclxP, 3, 0.35); } };
           }
         }
       }
-      if (cfg.caLoad > 0.5 && caMat >= 4) mptpOpen = Math.min(1.0, mptpOpen + 0.45 * h);
+      // EMERGENT mPTP OPENING: requires BOTH high Matrix Ca2+ AND freely diffusing 2Z6W CypD physically docking onto live 1OKC mPTP!
+      const dCypMptp = Math.hypot(
+        matActors.cypd.pos[0] - tmActors.mptp.pos[0],
+        matActors.cypd.pos[1] - tmActors.mptp.pos[1],
+        matActors.cypd.pos[2] - tmActors.mptp.pos[2]
+      );
+      if (cfg.caLoad > 0.5 && caMat >= 4 && dCypMptp < 88.0) mptpOpen = Math.min(1.0, mptpOpen + 0.48 * h);
       else if (mptpOpen < 0.65) mptpOpen = Math.max(0.0, mptpOpen - 0.08 * h);
 
-      // 9. Flexible 52-nt WLC MT-CO1 ssRNA (4BOC POLRMT -> 3J9M Human 55S Mitoribosome)
-      const rA = lm.polrmt_rna_exit || [205, -26, -30];
-      const rB = lm.ribo55s_mrna_entry || [235, 18, -10];
+      // 9. Flexible 52-nt WLC MT-CO1 ssRNA bridging LIVE moving 4BOC POLRMT -> LIVE moving 3J9M Human 55S Mitoribosome!
+      const rA = lmLive.polrmt_rna_exit || [205, -26, -30];
+      const rB = lmLive.ribo55s_mrna_entry || [235, 18, -10];
       const bL = Math.max(3.6, (Math.hypot(rB[0]-rA[0], rB[1]-rA[1], rB[2]-rA[2]) * 1.32) / 51);
       for (let i = 1; i < mrnaBeads.length - 1; i++) {
         const b = mrnaBeads[i];
@@ -4155,7 +4447,7 @@ function createClosedMitoSim(cmMeta) {
     for (let i = 0; i < mrnaBeads.length; i++) {
       push(mrnaBeads[i].pos, 1.85, i % 4, 0);
     }
-    const exA = lm.ribo55s_exit || [290, -110, -10];
+    const exA = lmLive.ribo55s_exit || [290, -110, -10];
     const exB = lm.oxa1l_pore || [440, -135, -8];
     for (let i = 0; i < nascentChain.length; i++) {
       const u = i / Math.max(1, nascentChain.length);
@@ -4182,6 +4474,7 @@ function createClosedMitoSim(cmMeta) {
       piMatPct, nadphPct, tcaTurns, co2Exhaled, piImported, atpBuilt, prdxDetox, ribo55Aa, cytcEscaped,
       mptpOpen, riboRatchet, stageNote,
       shapeModes, deformPoint, deltaPi, memTension, undulPct, extPressure, sphericity,
+      domMats, lmLive, tmActors, matActors,
       pyrs, pis, nucs, hs,
     };
   }
@@ -7503,46 +7796,17 @@ async function boot() {
       gl.bindBuffer(gl.ARRAY_BUFFER, cmDynMesh.vbo);
       gl.bufferSubData(gl.ARRAY_BUFFER, 0, lastCMOut.buf.subarray(0, lastCMOut.count * 6));
 
-      const doms = cmMeta.domains;
-      const lm = cmMeta.landmarks;
-      m0 = mat4Translate(doms[0].origin); // Complex I (4HEA)
-      m1 = mat4Translate(doms[1].origin); // Complex II (1ZOY)
-      m2 = mat4Translate(doms[2].origin); // Complex III (1NTZ)
-      m3 = mat4Translate(doms[3].origin); // Complex IV (1OCC)
-      m4 = mat4Translate(doms[4].origin); // F0F1 Stator (5ARA)
-      // Real mechanical spin of 5ARA F0F1 rotor around its exact curved IMM surface normal!
-      m5 = mat4Mul(mat4RotAroundPivot(lm.f0f1_normal || [0.7, 0.7, 0], lastCMOut.rotorAngle, lm.f0f1_origin), mat4Translate(doms[5].origin));
-      m6 = mat4Translate(doms[6].origin); // Full 8-Step TCA + PDH (8 real PDBs!)
-      m7 = mat4Translate(doms[7].origin); // Closed 3D IMM + MPC/PiC/ANT/MCU/NCLX/NNT/OXA1L
-      m8 = mat4Translate(doms[8].origin); // Closed 3D OMM + 6x VDAC1 + Human TOM40
-      m9 = mat4Translate(doms[9].origin); // MnSOD (1N0J) + PRDX3 Dodecamer (5JCG)
-      m10 = mat4Translate(doms[10].origin); // POLRMT (4BOC) + 3x TFAM mtDNA Nucleoid (3TQ6)
+      const dm = lastCMOut.domMats;
+      const live = lastCMOut.lmLive || cmMeta.landmarks;
+      m0 = dm[0]; m1 = dm[1]; m2 = dm[2]; m3 = dm[3]; m4 = dm[4]; m5 = dm[5];
+      m6 = dm[6]; m7 = dm[7]; m8 = dm[8]; m9 = dm[9]; m10 = dm[10];
+      m11 = dm[11]; m12 = dm[12]; m13 = dm[13];
+      m55L = dm[14]; m55S = dm[15];
 
-      const mpO = Math.max(0.0, Math.min(1.0, lastCMOut.mptpOpen || 0.0));
-      const mN = lm.mptp_normal || [0.4, -0.9, 0];
-      const bN = lm.bax_normal || [0.4, 0.9, 0];
-      m11 = mat4Translate([
-        doms[11].origin[0] + mN[0] * (32.0 * mpO),
-        doms[11].origin[1] + mN[1] * (32.0 * mpO),
-        doms[11].origin[2] + mN[2] * (32.0 * mpO),
-      ]);
-      m12 = mat4TranslateScaleXZ(doms[12].origin, 0.88 + 0.36 * mpO, 0.88 + 0.36 * mpO);
-      m13 = mat4TranslateScaleXZ([
-        doms[13].origin[0] + bN[0] * (18.0 * (1.0 - mpO)),
-        doms[13].origin[1] + bN[1] * (18.0 * (1.0 - mpO)),
-        doms[13].origin[2] + bN[2] * (18.0 * (1.0 - mpO)),
-      ], 0.74 + 0.44 * mpO, 0.74 + 0.44 * mpO);
-
-      // Real Human 55S Mitoribosome (PDB 3J9M) 39S LSU + 28S SSU gentle ATP-coupled ratcheting!
-      const r55 = cmMeta.ribo55s_domains;
-      const ratAng = (lastCMOut.riboRatchet || 0) * 0.12 + 0.02 * Math.sin(tSec * 1.2);
-      m55L = mat4Translate(r55[0].origin);
-      m55S = mat4Mul(mat4RotAroundPivot([0, 1, 0], ratAng, r55[1].origin), mat4Translate(r55[1].origin));
-
-      l1Pt = lastCMOut.deformPoint([-160, -18, 0]);
-      l2Pt = lastCMOut.deformPoint([lm.f0f1_origin[0] + 45, lm.f0f1_origin[1] + 50, 0]);
-      l3Pt = lastCMOut.deformPoint([lm.ribo55s_origin[0], lm.ribo55s_origin[1] + 70, 0]);
-      l4Pt = lastCMOut.deformPoint([lm.prdx3_site[0], lm.prdx3_site[1] - 42, 0]);
+      l1Pt = lastCMOut.deformPoint(live.tca_origin || [-160, -18, 0]);
+      l2Pt = lastCMOut.deformPoint([live.f0f1_origin[0] + 35, live.f0f1_origin[1] + 45, live.f0f1_origin[2]]);
+      l3Pt = lastCMOut.deformPoint([live.ribo55s_origin[0], live.ribo55s_origin[1] + 68, live.ribo55s_origin[2]]);
+      l4Pt = lastCMOut.deformPoint([live.prdx3_site[0], live.prdx3_site[1] - 38, live.prdx3_site[2]]);
       lm1.textContent = "8-Step TCA Ring (8 PDBs)";
       lm2.textContent = "F0F1 · ANT · 6GCI PiC";
       lm3.textContent = "Human 55S Mitoribo (3J9M)";
@@ -8468,8 +8732,8 @@ async function boot() {
       }
     } else if (mouseHover.active && !dragMode && isCM && lastCMOut) {
       const vw = window.innerWidth, vh = window.innerHeight;
-      const lm = cmMeta.landmarks || {};
       const co = lastCMOut;
+      const lm = Object.assign({}, cmMeta.landmarks || {}, co.lmLive || {});
       let bestHit = null, bestPx = 40.0;
       const testC = (wp, maxR, infoFn) => {
         if (!wp) return;
