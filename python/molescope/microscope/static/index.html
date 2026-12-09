@@ -402,7 +402,9 @@
   <span>Culled <b id="cr-l3" style="color:#4ade80;">--%</b></span>
   <span style="color:#64748b;">|</span>
   <span>Draws <b id="cr-draws" style="color:#fb923c;">--</b></span>
-  <span>CPU LOD <b id="cr-cpu" style="color:#a7f3d0;">--</b> ms</span>
+  <span>CPU <b id="cr-cpu" style="color:#a7f3d0;">--</b> ms</span>
+  <span style="color:#64748b;">|</span>
+  <span id="cr-dna-read" style="color:#5eead4;font-family:ui-monospace,monospace;font-size:10.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:340px;">DNA/RNA Reader: chr:tufA 5'-AUGUCUAAAGAA... -> EF-Tu</span>
 </div>
 
 <!-- Live Phase 4 Whole-Cell Bridge Telemetry Bar (22 Real PDBs: Glycolysis + ER-MAM + Mitochondrion + 70S + Kinesin-1) -->
@@ -825,6 +827,7 @@ uniform int u_scene_kind; // 0 = ribosome, 1 = replisome, 2 = self-stitch 6-subu
 uniform float u_mem_deform;
 uniform float u_mem_sphere; // 0 = initial elongated shape -> 1 = true minimal-area spherical bubble!
 uniform vec4 u_shape_modes[8]; // 0..3 = IMM 16 Helfrich-Osmotic modes, 4..7 = OMM 16 coupled modes
+uniform vec4 u_org_deform; // xyz = inv half-extents, w = live unpinned Helfrich-Osmotic amplitude (A)
 
 flat out vec3 v_center_view;
 out vec3 v_view_pos;
@@ -1047,6 +1050,21 @@ vec3 deformOrganelle(vec3 p) {
   return outP;
 }
 
+vec3 deformMacro(vec3 p, vec4 od, float t) {
+  if (od.w <= 0.001) return p;
+  vec3 q = p * od.xyz;
+  float w1 = sin(q.x * 2.4 + t * 0.95) * cos(q.y * 1.8 - t * 0.72);
+  float w2 = cos(q.x * 1.6 - q.z * 2.1 + t * 0.82);
+  float w3 = sin(q.y * 2.3 + q.z * 1.9 - t * 1.05);
+  vec3 radial = vec3(q.x * 0.35, q.y, q.z);
+  float rLen = max(length(radial), 0.15);
+  vec3 nDir = radial / rLen;
+  vec3 disp = nDir * ((w1 * 0.52 + w2 * 0.34 + w3 * 0.24) * od.w * smoothstep(0.05, 0.95, rLen));
+  disp.y += sin(q.x * 2.1 + t * 0.76) * od.w * 0.45;
+  disp.z += cos(q.x * 1.9 - t * 0.64) * od.w * 0.38;
+  return p + disp;
+}
+
 void main() {
   int packed = int(a_charge_meta.y + 0.5);
   int dom = (packed & 7) | (((packed >> 10) & 3) << 3);
@@ -1125,6 +1143,8 @@ void main() {
 
   if (u_mem_deform > 0.5) {
     world_p = deformOrganelle(world_p);
+  } else if (u_org_deform.w > 0.001) {
+    world_p = deformMacro(world_p, u_org_deform, u_time * u_breathe);
   }
 
   float needs_cut = 0.0;
@@ -1266,6 +1286,9 @@ uniform float u_time;
 uniform float u_animate;
 uniform float u_min_px_rad;  // world-radius per Angstrom-depth floor (~0.55 px) so 2 um real atoms never pinhole!
 uniform float u_atom_rad_boost;
+uniform float u_back_cull;   // 1.0 = back-hemisphere atom cull (globular), 0.0 = off (bilayer patches & DNA/RNA helices!)
+uniform float u_motion_mode; // 0.0 = 3D Brownian, 1.0 = membrane/helix anchored shimmer, 2.0 = rotary F0F1 spin!
+uniform vec4 u_org_deform;   // xyz = inv half-extents, w = live unpinned Helfrich-Osmotic amplitude (A)
 uniform vec3 u_cam_pos;
 
 flat out vec3 v_center_view;
@@ -1281,21 +1304,37 @@ const vec2 TRI_CORNER[3] = vec2[3](
   vec2( 0.0,        2.0)
 );
 
+vec3 deformMacroInst(vec3 p, vec4 od, float t) {
+  if (od.w <= 0.001) return p;
+  vec3 q = p * od.xyz;
+  float w1 = sin(q.x * 2.4 + t * 0.95) * cos(q.y * 1.8 - t * 0.72);
+  float w2 = cos(q.x * 1.6 - q.z * 2.1 + t * 0.82);
+  float w3 = sin(q.y * 2.3 + q.z * 1.9 - t * 1.05);
+  vec3 radial = vec3(q.x * 0.35, q.y, q.z);
+  float rLen = max(length(radial), 0.15);
+  vec3 nDir = radial / rLen;
+  vec3 disp = nDir * ((w1 * 0.52 + w2 * 0.34 + w3 * 0.24) * od.w * smoothstep(0.05, 0.95, rLen));
+  disp.y += sin(q.x * 2.1 + t * 0.76) * od.w * 0.45;
+  disp.z += cos(q.x * 1.9 - t * 0.64) * od.w * 0.38;
+  return p + disp;
+}
+
 void main() {
-  int spId = clamp(int(a_inst_rot_meta.z + 0.5), 0, 6);
+  int spId = clamp(int(a_inst_rot_meta.z + 0.5), 0, 30);
   if ((u_species_mask & (1 << spId)) == 0) {
     gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
     return;
   }
 
-  // Deterministic GPU-side 310 K Brownian drift + slow tumbling (0 ms CPU cost!)
+  // Deterministic GPU-side 310 K dynamics (free Brownian, membrane-anchored fluid shimmer, or F0F1 rotary spin!)
   float ph = a_inst_rot_meta.w;
   float t = u_time * u_animate;
+  float driftAmp = (u_motion_mode > 0.5) ? 0.22 : 1.0;
   vec3 instPos = a_inst_pos_rad.xyz + vec3(
     sin(t * 0.72 + ph) * 14.0 + cos(t * 0.37 - ph * 1.7) * 8.0,
     cos(t * 0.65 + ph * 1.3) * 14.0 + sin(t * 0.41 + ph * 0.6) * 8.0,
     sin(t * 0.58 - ph * 0.9) * 14.0 + cos(t * 0.45 + ph * 1.9) * 8.0
-  ) * u_animate;
+  ) * (u_animate * driftAmp);
 
   int cornerIdx = gl_VertexID % 3;
   int atomIdx = u_atlas_offset + (gl_VertexID / 3);
@@ -1307,27 +1346,40 @@ void main() {
   vec3 albedo = lc.rgb;
   float emissive = lc.a;
 
-  float yaw = a_inst_rot_meta.x + t * 0.18 * sin(ph * 2.1);
-  float pit = a_inst_rot_meta.y + t * 0.14 * cos(ph * 1.7);
+  // Rapid rotary F0F1 spin around local +Y axis when u_motion_mode == 2.0!
+  if (u_motion_mode > 1.5 && u_animate > 0.01) {
+    float spinAng = t * 5.2 + ph;
+    float cs = cos(spinAng), ss = sin(spinAng);
+    lp = vec3(cs * lp.x + ss * lp.z, lp.y, -ss * lp.x + cs * lp.z);
+  }
+
+  float tumbleAmp = (u_motion_mode > 0.5) ? 0.0 : 1.0;
+  float yaw = a_inst_rot_meta.x + t * 0.18 * sin(ph * 2.1) * tumbleAmp;
+  float pit = a_inst_rot_meta.y + t * 0.14 * cos(ph * 1.7) * tumbleAmp;
   float cy = cos(yaw), sy = sin(yaw);
   float cp = cos(pit), sp = sin(pit);
   // Rotate template atom in 3D: pitch (X) then yaw (Y)
   vec3 p1 = vec3(lp.x, cp * lp.y - sp * lp.z, sp * lp.y + cp * lp.z);
   vec3 p2 = vec3(cy * p1.x + sy * p1.z, p1.y, -sy * p1.x + cy * p1.z);
 
-  // TRICK: Back-hemisphere per-atom culling! When outside the molecule, rear-side atoms are self-occluded (~38% culled in VS!)
-  vec3 to_cam = u_cam_pos - instPos;
-  float instD = length(to_cam);
-  float r_bnd = a_inst_pos_rad.w;
-  if (instD > r_bnd * 2.2) {
-    float frontDot = dot(p2, to_cam / instD);
-    if (frontDot < -0.22 * r_bnd) {
-      gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
-      return;
+  // Unpinned Helfrich-Osmotic membrane undulation keeps membranes, porins, F0F1, & DNA moving as one fluid organelle!
+  vec3 instDef = deformMacroInst(instPos, u_org_deform, u_time * ((u_animate > 0.01) ? 1.0 : 0.0));
+
+  // Back-hemisphere per-atom culling (only for globular complexes; disabled on planar bilayers & DNA/RNA helices!)
+  if (u_back_cull > 0.5) {
+    vec3 to_cam = u_cam_pos - instDef;
+    float instD = length(to_cam);
+    float r_bnd = a_inst_pos_rad.w;
+    if (instD > r_bnd * 2.2) {
+      float frontDot = dot(p2, to_cam / instD);
+      if (frontDot < -0.22 * r_bnd) {
+        gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+        return;
+      }
     }
   }
 
-  vec3 world_p = instPos + p2;
+  vec3 world_p = instDef + p2;
 
   float needs_cut = 0.0;
   if (u_cut_enabled == 1) {
@@ -4983,12 +5035,31 @@ function createInstancedBioEngine(gl, instProg, speciesList, tmplXYZR, tmplRGBA,
     atlasOff: iLoc("u_atlas_offset"), spMask: iLoc("u_species_mask"),
     cutPlane: iLoc("u_cut_plane"), cutPlaneView: iLoc("u_cut_plane_view"),
     cutEnabled: iLoc("u_cut_enabled"), time: iLoc("u_time"), animate: iLoc("u_animate"),
-    minPxRad: iLoc("u_min_px_rad"), atomRadBoost: iLoc("u_atom_rad_boost"), camPos: iLoc("u_cam_pos"),
+    minPxRad: iLoc("u_min_px_rad"), atomRadBoost: iLoc("u_atom_rad_boost"),
+    backCull: iLoc("u_back_cull"), motionMode: iLoc("u_motion_mode"), orgDeform: iLoc("u_org_deform"),
+    camPos: iLoc("u_cam_pos"),
   };
 
-  function draw(view, proj, eye, cutN, cutOff, cutNV, cutDV, cutOn, tSec, animate, spMask, canvasH, camDist) {
-    const minPxRad = 0.65 / Math.max(1.0, 0.5 * canvasH * proj[5]);
-    const ratio = (camDist <= 1400.0) ? 1.0 : Math.max(0.14, Math.min(1.0, Math.pow(1400.0 / camDist, 1.25)));
+  // Precompute per-species shader mode: planar bilayers & atomic DNA/RNA helices disable back-cull & stay anchored!
+  const spBackCull = new Float32Array(nSp);
+  const spMotionMode = new Float32Array(nSp);
+  const spMinRatio = new Float32Array(nSp);
+  for (let s = 0; s < nSp; s++) {
+    const sp = speciesList[s];
+    const k = (sp.key || "").toLowerCase();
+    const z = (sp.zone || "").toLowerCase();
+    const isSheetOrHelix = k.includes("bilayer") || k.includes("dna") || k.includes("rna") || z === "bilayer" || z === "mtdna_helix" || z === "mrna_helix";
+    const isMemPore = k.includes("ompf") || k.includes("vdac") || k.includes("tom") || k.includes("rnap") || k.includes("hu") || z === "wall" || z === "omm";
+    const isRotary = k.includes("f0f1") || z === "tip";
+    spBackCull[s] = isSheetOrHelix ? 0.0 : 1.0;
+    spMotionMode[s] = isRotary ? 2.0 : ((isSheetOrHelix || isMemPore) ? 1.0 : 0.0);
+    // Keep headgroups/backbones dense enough to form watertight membranes & crisp helices at overview distance!
+    spMinRatio[s] = isSheetOrHelix ? 0.16 : 0.10;
+  }
+
+  function draw(view, proj, eye, cutN, cutOff, cutNV, cutDV, cutOn, tSec, animate, spMask, canvasH, camDist, orgDeform = [0, 0, 0, 0]) {
+    const minPxRad = 0.72 / Math.max(1.0, 0.5 * canvasH * proj[5]);
+    const baseRatio = (camDist <= 1400.0) ? 1.0 : Math.min(1.0, Math.pow(1400.0 / camDist, 1.18));
 
     gl.useProgram(instProg);
     gl.uniformMatrix4fv(IU.view, false, view);
@@ -4996,13 +5067,14 @@ function createInstancedBioEngine(gl, instProg, speciesList, tmplXYZR, tmplRGBA,
     gl.uniform2f(IU.depthAB, 0.5 - 0.5 * proj[10], -0.5 * proj[14]);
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, texXYZR); gl.uniform1i(IU.atlasXYZR, 0);
     gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, texRGBA); gl.uniform1i(IU.atlasRGBA, 1);
-    gl.uniform1i(IU.spMask, 0x7F);
+    gl.uniform1i(IU.spMask, 0x7FFFFFFF);
     gl.uniform4f(IU.cutPlane, cutN[0], cutN[1], cutN[2], cutOff);
     gl.uniform4f(IU.cutPlaneView, cutNV[0], cutNV[1], cutNV[2], cutDV);
     gl.uniform1i(IU.cutEnabled, cutOn ? 1 : 0);
     gl.uniform1f(IU.time, tSec);
-    gl.uniform1f(IU.animate, animate ? 0.25 : 0.0);
+    gl.uniform1f(IU.animate, animate ? 1.0 : 0.0);
     gl.uniform1f(IU.minPxRad, minPxRad);
+    gl.uniform4f(IU.orgDeform, orgDeform[0], orgDeform[1], orgDeform[2], orgDeform[3]);
     gl.uniform3f(IU.camPos, eye[0], eye[1], eye[2]);
 
     gl.bindVertexArray(vao);
@@ -5011,14 +5083,17 @@ function createInstancedBioEngine(gl, instProg, speciesList, tmplXYZR, tmplRGBA,
     for (let s = 0; s < nSp; s++) {
       if ((spMask & (1 << s)) === 0 || spCounts[s] === 0) continue;
       const aInfo = speciesList[s].atoms;
+      const ratio = Math.max(spMinRatio[s], baseRatio);
       const drawAtoms = Math.min(aInfo.count, Math.max(36, Math.round(aInfo.count * ratio)));
       const effR = drawAtoms / Math.max(1, aInfo.count);
-      const radBoost = (effR >= 0.999) ? 1.0 : Math.min(2.2, 1.0 / Math.pow(effR, 0.42));
+      const radBoost = (effR >= 0.999) ? 1.0 : Math.min(2.6, 1.0 / Math.pow(effR, 0.45));
       const byteOff = spOffsets[s] * 32;
       gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 32, byteOff);
       gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 32, byteOff + 16);
       gl.uniform1i(IU.atlasOff, aInfo.offset);
       gl.uniform1f(IU.atomRadBoost, radBoost);
+      gl.uniform1f(IU.backCull, spBackCull[s]);
+      gl.uniform1f(IU.motionMode, spMotionMode[s]);
       gl.drawArraysInstanced(gl.TRIANGLES, 0, 3 * drawAtoms, spCounts[s]);
       drawCalls++;
       renderedAtoms += drawAtoms * spCounts[s];
@@ -5028,6 +5103,70 @@ function createInstancedBioEngine(gl, instProg, speciesList, tmplXYZR, tmplRGBA,
     return { drawCalls, renderedAtoms };
   }
   return { draw };
+}
+
+/* ===================== Live Stage B Full Mitochondrion 3D Metabolic Flux Carrier Engine ===================== */
+function createFullMitoStageBFlux(fmMeta) {
+  const anchors = fmMeta.live_flux_anchors || [];
+  const tips = anchors.filter(a => a.kind === "crista_tip");
+  const walls = anchors.filter(a => a.kind === "crista_wall");
+  const juncs = anchors.filter(a => a.kind === "micos_junction");
+  const vdacs = anchors.filter(a => a.kind === "vdac_port");
+  const dnas = anchors.filter(a => a.kind === "mtdna_center");
+
+  const N_CARRIERS = 360;
+  const buf = new Float32Array(N_CARRIERS * 6);
+  const particles = [];
+  const pick = (arr, i) => arr.length ? arr[i % arr.length].pos : [0, 0, 0];
+
+  // Build 360 looping bioenergetic carrier trajectories across the 7 cristae, F0F1 tips, VDAC1 pores, & mtDNA!
+  for (let i = 0; i < N_CARRIERS; i++) {
+    const u = i / N_CARRIERS;
+    let p0, p1, el, rad, speed;
+    if (u < 0.38) {
+      // H+ protons pumped from crista walls -> streaming into F0F1 ATP Synthase crista tips!
+      p0 = pick(walls, i * 3);
+      p1 = pick(tips, i * 2);
+      el = 3; rad = 22.0; speed = 0.28 + (i % 7) * 0.04; // cyan H+
+    } else if (u < 0.72) {
+      // Synthesized ATP streaming from F0F1 crista tips -> MICOS junctions -> OMM VDAC1 exit ports!
+      p0 = pick(tips, i * 5);
+      p1 = pick(vdacs, i * 3);
+      el = 2; rad = 28.0; speed = 0.22 + (i % 5) * 0.03; // amber-gold ATP
+    } else if (u < 0.88) {
+      // Cytochrome c shuttling along lamellar crista walls (CIII -> CIV)
+      p0 = pick(walls, i * 7);
+      p1 = pick(juncs, i * 3);
+      el = 5; rad = 26.0; speed = 0.20 + (i % 6) * 0.03; // periwinkle/violet Cyt c
+    } else {
+      // Nascent mt-mRNA / NTPs streaming from 6 circular mtDNA nucleoids into Matrix 55S mitoribosomes!
+      p0 = pick(dnas, i);
+      p1 = pick(walls, i * 11);
+      el = 0; rad = 24.0; speed = 0.16 + (i % 4) * 0.03; // emerald NTP/RNA
+    }
+    particles.push({ p0, p1, el, rad, speed, phase: (i * 0.618034) % 1.0, wobble: (i * 1.37) % 6.283 });
+  }
+
+  function step(tSec, animate, camDist = 9000.0) {
+    const t = animate ? tSec : 0.0;
+    // Scale carrier radius cleanly with zoom so 1 um overview gleams while 5 nm close-up stays true physical scale!
+    const rScale = Math.min(1.0, Math.max(0.14, camDist / 7200.0));
+    for (let i = 0; i < N_CARRIERS; i++) {
+      const pt = particles[i];
+      const s = (pt.phase + t * pt.speed) % 1.0;
+      const arch = Math.sin(s * Math.PI) * 140.0;
+      const x = pt.p0[0] + (pt.p1[0] - pt.p0[0]) * s + Math.sin(t * 1.4 + pt.wobble) * 35.0;
+      const y = pt.p0[1] + (pt.p1[1] - pt.p0[1]) * s + arch * Math.cos(pt.wobble) + Math.cos(t * 1.2 + pt.wobble) * 35.0;
+      const z = pt.p0[2] + (pt.p1[2] - pt.p0[2]) * s + arch * Math.sin(pt.wobble) * 0.45;
+      const o = i * 6;
+      buf[o + 0] = x; buf[o + 1] = y; buf[o + 2] = z;
+      buf[o + 3] = pt.rad * rScale;
+      buf[o + 4] = 0.0;
+      buf[o + 5] = (pt.el & 0xF) << 6;
+    }
+    return { buf, count: N_CARRIERS };
+  }
+  return { step, maxSpheres: N_CARRIERS };
 }
 
 /* ===================== Zero-LOD Full-Atom 6-Plane Frustum + Software Hi-Z Occlusion Engine ===================== */
@@ -5062,7 +5201,9 @@ function createMassCrowdEngine(gl, instProg, crowdMeta, xyzrData, rgbaData, poly
     spMask: iLoc("u_species_mask"), cutPlane: iLoc("u_cut_plane"),
     cutPlaneView: iLoc("u_cut_plane_view"), cutEnabled: iLoc("u_cut_enabled"),
     time: iLoc("u_time"), animate: iLoc("u_animate"),
-    minPxRad: iLoc("u_min_px_rad"), atomRadBoost: iLoc("u_atom_rad_boost"), camPos: iLoc("u_cam_pos"),
+    minPxRad: iLoc("u_min_px_rad"), atomRadBoost: iLoc("u_atom_rad_boost"),
+    backCull: iLoc("u_back_cull"), motionMode: iLoc("u_motion_mode"), orgDeform: iLoc("u_org_deform"),
+    camPos: iLoc("u_cam_pos"),
   };
   const spColorFlat = new Float32Array(7 * 3);
   const spAtomCnt = new Int32Array(7);
@@ -5424,7 +5565,7 @@ function createMassCrowdEngine(gl, instProg, crowdMeta, xyzrData, rgbaData, poly
     };
   }
 
-  function draw(view, proj, eye, cutN, cutOff, cutNV, cutDV, cutOn, tSec, animate, spMask, canvasH = 840, camDist = 15800.0) {
+  function draw(view, proj, eye, cutN, cutOff, cutNV, cutDV, cutOn, tSec, animate, spMask, canvasH = 840, camDist = 15800.0, orgDeform = [0, 0, 0, 0]) {
     updateVisibility(eye, view, proj, cutN, cutOff, cutOn, spMask, camDist);
 
     // Subtle 0.65-px minimum screen radius keeps 2 um real atoms crisp without inflating close-up vdW radii!
@@ -5450,6 +5591,9 @@ function createMassCrowdEngine(gl, instProg, crowdMeta, xyzrData, rgbaData, poly
     gl.uniform1f(IU.animate, animate ? 1.0 : 0.0);
     gl.uniform1f(IU.minPxRad, minPxRad);
     gl.uniform1f(IU.atomRadBoost, 1.0);
+    gl.uniform1f(IU.backCull, 1.0);
+    gl.uniform1f(IU.motionMode, 0.0);
+    gl.uniform4f(IU.orgDeform, orgDeform[0], orgDeform[1], orgDeform[2], orgDeform[3]);
     gl.uniform3f(IU.camPos, eye[0], eye[1], eye[2]);
 
     let drawCalls = 0;
@@ -5630,6 +5774,8 @@ async function boot() {
   const mitoMesh = makeAtomVAO(mitoAtomData);
   const ecoliStructMesh = makeAtomVAO(ecoliStructData);
   const fmStructMesh = makeAtomVAO(fmStructData);
+  const fmFluxSim = createFullMitoStageBFlux(fmMeta);
+  const fmFluxMesh = makeAtomVAO(new Float32Array(fmFluxSim.maxSpheres * 6), true);
   const repMesh = makeAtomVAO(repAtomData);
   const stitchMeshes = {
     "6N7V": makeAtomVAO(stitchAssets["6N7V"].data),
@@ -5836,6 +5982,7 @@ async function boot() {
     cutEnabled: gLoc("u_cut_enabled"), time: gLoc("u_time"),
     breathe: gLoc("u_breathe"), sceneKind: gLoc("u_scene_kind"),
     memDeform: gLoc("u_mem_deform"), memSphere: gLoc("u_mem_sphere"), shapeModes: gLoc("u_shape_modes[0]"),
+    orgDeform: gLoc("u_org_deform"),
   };
   const domFlat = new Float32Array(14 * 16);
   const PU = {
@@ -5978,13 +6125,13 @@ async function boot() {
       { id: "array", label: "27× Array", fn: () => { cam.tTarget = [0, 0, 0]; cam.tDist = 920; cam.tYaw = 0.65; cam.tPitch = 0.36; setCut(false, 0); setCopies(27); setColorMode(0); } },
     ],
     full_mito: [
-      { id: "fm_whole", label: "Full Mito (1 µm · 7 Cristae)", fn: () => { cam.tTarget = [0, 0, 0]; cam.tDist = 7400; cam.tYaw = 0.14; cam.tPitch = 0.16; state.cutAxis = "tunnel"; syncCutAxisUI(); setCut(true, 0); } },
+      { id: "fm_whole", label: "Full Mito (1 µm · 7 Cristae)", fn: () => { cam.tTarget = [0, 0, 0]; cam.tDist = 9400; cam.tYaw = 0.14; cam.tPitch = 0.16; state.cutAxis = "tunnel"; syncCutAxisUI(); setCut(true, 0); } },
       { id: "fm_cr",    label: "Cristae & F0F1 Tips (250 nm)", fn: () => { cam.tTarget = [0, -350, -80]; cam.tDist = 1950; cam.tYaw = 0.16; cam.tPitch = 0.12; state.cutAxis = "tunnel"; syncCutAxisUI(); setCut(true, 0); } },
       { id: "fm_dna",   label: "mtDNA & 55S Matrix (80 nm)", fn: () => { cam.tTarget = [-400, 480, -80]; cam.tDist = 720; cam.tYaw = 0.10; cam.tPitch = 0.08; state.cutAxis = "tunnel"; syncCutAxisUI(); setCut(true, 60); } },
-      { id: "fm_seal",  label: "Sealed OMM VDAC1 (1 µm)", fn: () => { cam.tTarget = [0, 0, 0]; cam.tDist = 8400; cam.tYaw = 0.42; cam.tPitch = 0.24; setCut(false, 0); } },
+      { id: "fm_seal",  label: "Sealed OMM VDAC1 (1 µm)", fn: () => { cam.tTarget = [0, 0, 0]; cam.tDist = 10200; cam.tYaw = 0.42; cam.tPitch = 0.24; setCut(false, 0); } },
     ],
     crowd: [
-      { id: "cr_whole", label: "Whole E. coli (2 µm)", fn: () => { cam.tTarget = [0, 0, 0]; cam.tDist = 16400; cam.tYaw = 0.14; cam.tPitch = 0.18; state.cutAxis = "tunnel"; syncCutAxisUI(); setCut(true, 0); } },
+      { id: "cr_whole", label: "Whole E. coli (2 µm)", fn: () => { cam.tTarget = [0, 0, 0]; cam.tDist = 18800; cam.tYaw = 0.14; cam.tPitch = 0.18; state.cutAxis = "tunnel"; syncCutAxisUI(); setCut(true, 0); } },
       { id: "cr_nuc",   label: "Nucleoid & Plasmids (400 nm)", fn: () => { cam.tTarget = [0, 950, -60]; cam.tDist = 3150; cam.tYaw = 0.16; cam.tPitch = 0.14; state.cutAxis = "tunnel"; syncCutAxisUI(); setCut(true, 0); } },
       { id: "cr_poly",  label: "Polysome Zone (100 nm)", fn: () => { cam.tTarget = [0, 0, -45]; cam.tDist = 860; cam.tYaw = 0.12; cam.tPitch = 0.10; state.cutAxis = "tunnel"; syncCutAxisUI(); setCut(true, 0); } },
       { id: "cr_atom",  label: "Single-Atom Dive (15 nm)", fn: () => { cam.tTarget = [0, 0, -45]; cam.tDist = 285; cam.tYaw = 0.10; cam.tPitch = 0.08; state.cutAxis = "tunnel"; syncCutAxisUI(); setCut(true, 60); } },
@@ -6011,7 +6158,7 @@ async function boot() {
       { id: 6, label: "IM F0F1 2.5% (5ARA)", color: "#f59e42" },
       { id: 7, label: "3-Shell Envelope + OmpF", color: "#24bdab" },
       { id: 8, label: "4.6 Mb Nucleoid + RNAP/HU", color: "#57f085" },
-      { id: 9, label: "28 Plasmids + mRNA + FtsZ", color: "#38ebfa" },
+      { id: 9, label: "30 Plasmids + mRNA + FtsZ", color: "#38ebfa" },
     ],
     stitch6: [
       { id: 0, label: "Subunit A", color: "#33b8c7" },
@@ -6175,7 +6322,7 @@ async function boot() {
       const info = crowdEngine.getInfo();
       const effB = (info.effectiveAtoms / 1e9).toFixed(2);
       document.getElementById("prov-sub").textContent =
-        `Stage 1 E. coli (10 Real PDBs) · 3-Shell Envelope + 4.6 Mb Nucleoid + 28 Plasmids + 684 Polysomes + ${info.totalCopies.toLocaleString()} Copies (${effB}B Atoms)`;
+        `Stage 1 E. coli (10 Real PDBs) · Dual Atomic Lipid Bilayers + 4.6 Mb Atomic B-DNA + 30 Plasmids + 684 Polysomes + ${info.totalCopies.toLocaleString()} Copies (${effB}B Atoms)`;
     } else if (isFM) {
       const effM = (fmMeta.effective_atoms / 1e6).toFixed(1);
       document.getElementById("prov-sub").textContent =
@@ -9016,7 +9163,7 @@ async function boot() {
       l4Pt = [0, -4120, -40];
       lm1.textContent = "4.6 Mb Supercoiled Nucleoid (2O97 HU + 6ALF RNAP)";
       lm2.textContent = "3-Shell Envelope (OM 2OMF OmpF · PG · IM 5ARA)";
-      lm3.textContent = "28 Circular Plasmids + 684 Polysomes (7K00)";
+      lm3.textContent = "30 Circular Plasmids + 684 Polysomes (7K00)";
       lm4.textContent = "Mid-Cell FtsZ Z-Ring & MreB";
     } else if (isFM) {
       l1Pt = [0, -760, -40];
@@ -9263,16 +9410,23 @@ async function boot() {
     gl.uniform1f(GU.memDeform, (isCM && lastCMOut) ? 1.0 : 0.0);
     gl.uniform1f(GU.memSphere, (isCM && lastCMOut) ? (lastCMOut.sphericity || 0.0) : 0.0);
     if (isCM && lastCMOut && lastCMOut.shapeModes) gl.uniform4fv(GU.shapeModes, lastCMOut.shapeModes);
+    // Unpinned Helfrich-Osmotic / Helfrich-Turgor living membrane undulation across ALL membrane simulations!
+    const orgDef = isFM
+      ? [1.0 / 5000.0, 1.0 / 2250.0, 1.0 / 2250.0, state.ratchet ? 115.0 : 0.0]
+      : (isCrowd
+          ? [1.0 / 10455.0, 1.0 / 4455.0, 1.0 / 4455.0, state.ratchet ? 135.0 : 0.0]
+          : ((isMito || isWC) ? [1.0 / 320.0, 1.0 / 180.0, 1.0 / 320.0, state.ratchet ? 5.5 : 0.0] : [0, 0, 0, 0]));
+    gl.uniform4f(GU.orgDeform, orgDef[0], orgDef[1], orgDef[2], orgDef[3]);
     gl.uniform1i(GU.sceneKind, (isMito || isWC || isCM) ? 3 : (isSt ? 2 : (isRep ? 1 : 0)));
 
     let renderedCount = 0;
     let lastFMOut = null;
     if (isCrowd) {
-      // 1. Stage 1 E. coli Microanatomy Structural Shells (3-Shell Envelope + 4.6 Mb Supercoiled Nucleoid + 28 Plasmids + 90 mRNA + FtsZ/MreB)
+      // 1. Stage 1 E. coli Peptidoglycan Cell Wall (dom 1) + Mid-Cell FtsZ Z-Ring & MreB (dom 5)
       const showEnv = (state.domainMask & (1 << 7)) !== 0;
       const showNuc = (state.domainMask & (1 << 8)) !== 0;
       const showPl  = (state.domainMask & (1 << 9)) !== 0;
-      const ecMask = (showEnv ? 0x07 : 0) | (showNuc ? 0x08 : 0) | (showPl ? 0x70 : 0);
+      const ecMask = (showEnv ? 0x02 : 0) | (showPl ? 0x20 : 0);
       if (ecMask !== 0) {
         gl.uniform1i(GU.sceneKind, 6);
         gl.uniform1i(GU.isLigand, 0);
@@ -9282,26 +9436,30 @@ async function boot() {
         gl.drawArraysInstanced(gl.TRIANGLES, 0, 3, ecoliStructMesh.count);
         renderedCount += ecoliStructMesh.count;
       }
-      // 2. Stage 1 Real-PDB Architectural Complexes (1,600 OmpF Porins + 118 RNAP Hubs + 324 HU Dimers)
-      const archMask = (showEnv ? 1 : 0) | ((showNuc || showPl) ? 2 : 0) | (showNuc ? 4 : 0);
+      // 2. Stage 1 Atomic Dual Lipid Bilayers (3=OM LPS/PL, 4=IM PE/PG/CL) + 1,400 OmpF (0) + 120 RNAP (1) + 324 HU (2) + Atomic B-DNA (5) + Atomic ssRNA (6)!
+      const archMask =
+        (showEnv ? ((1 << 0) | (1 << 3) | (1 << 4)) : 0)
+        | ((showNuc || showPl) ? ((1 << 1) | (1 << 5)) : 0)
+        | (showNuc ? (1 << 2) : 0)
+        | (showPl ? (1 << 6) : 0);
       if (archMask !== 0) {
         const archOut = ecoliArchEngine.draw(
           view, proj, eye, cutN, state.cutOffset, cutNV, cutDV,
-          state.cutEnabled, tSec, state.ratchet, archMask, canvas.height || 840, cam.dist
+          state.cutEnabled, tSec, state.ratchet, archMask, canvas.height || 840, cam.dist, orgDef
         );
         renderedCount += archOut.renderedAtoms;
       }
       // 3. 200k-500k Blue-Noise Progressive Real-Atom Cytoplasmic Proteome + 684 Beads-on-a-String 70S Polysomes!
       lastCrowdOut = crowdEngine.draw(
         view, proj, eye, cutN, state.cutOffset, cutNV, cutDV,
-        state.cutEnabled, tSec, state.ratchet, state.domainMask & 0x7F, canvas.height || 840, cam.dist
+        state.cutEnabled, tSec, state.ratchet, state.domainMask & 0x7F, canvas.height || 840, cam.dist, orgDef
       );
       window.__msCrowdOut = lastCrowdOut;
       renderedCount += lastCrowdOut.renderedSpheres;
     } else if (isFM) {
-      // Stage B Full Mature Mammalian Mitochondrion (1.0 x 0.45 um · 7 Invaginated Cristae · 6 mtDNA · 10 Real PDBs!)
+      // Stage B Full Mature Mammalian Mitochondrion (1.0 x 0.45 um · 7 Unpinned Breathing Cristae · Atomic 1OKC Bilayers + B-DNA!)
       const m = state.domainMask;
-      const fmStructMask = ((m & 1) ? 0x01 : 0) | ((m & 2) ? 0x0E : 0) | ((m & 16) ? 0x30 : 0);
+      const fmStructMask = ((m & 1) ? 0x01 : 0) | ((m & 2) ? 0x0E : 0);
       if (fmStructMask !== 0) {
         gl.uniform1i(GU.sceneKind, 7);
         gl.uniform1i(GU.isLigand, 0);
@@ -9311,16 +9469,28 @@ async function boot() {
         gl.drawArraysInstanced(gl.TRIANGLES, 0, 3, fmStructMesh.count);
         renderedCount += fmStructMesh.count;
       }
-      // Map 6 UI toggle bits -> 10 real mitochondrial PDB species (0=F0F1, 1=CI, 2=CIII, 3=CIV, 4=VDAC1, 5=TOM40, 6=55S, 7=HSP60, 8=mtEF-Tu, 9=POLRMT)
+      // Live 3D mobile H+, ATP, Cyt c, and mt-mRNA metabolic carriers flowing through the 7 cristae!
+      const fluxOut = fmFluxSim.step(tSec * state.speed, state.ratchet, cam.dist);
+      gl.bindBuffer(gl.ARRAY_BUFFER, fmFluxMesh.vbo);
+      gl.bufferSubData(gl.ARRAY_BUFFER, 0, fluxOut.buf);
+      gl.uniform1i(GU.isLigand, 2);
+      gl.uniformMatrix4fv(GU.dom0, false, I4);
+      gl.uniform3f(GU.copyOff, 0, 0, 0); gl.uniform2f(GU.copyCS, 1.0, 0.0);
+      gl.bindVertexArray(fmFluxMesh.vao);
+      gl.drawArraysInstanced(gl.TRIANGLES, 0, 3, fluxOut.count);
+      renderedCount += fluxOut.count;
+
+      // Map 6 UI toggle bits -> all 13 atomic species (0..9 real PDBs + 10=Bilayer_1OKC + 11=mtDNA_Helix + 12=mt_mRNA!)
       let fmSpMask = 0;
-      if (m & 1) fmSpMask |= (1 << 4) | (1 << 5);
+      if (m & 1) fmSpMask |= (1 << 4) | (1 << 5) | (1 << 10);
+      if (m & 2) fmSpMask |= (1 << 10);
       if (m & 4) fmSpMask |= (1 << 0);
       if (m & 8) fmSpMask |= (1 << 1) | (1 << 2) | (1 << 3);
-      if (m & 16) fmSpMask |= (1 << 9);
+      if (m & 16) fmSpMask |= (1 << 9) | (1 << 11) | (1 << 12);
       if (m & 32) fmSpMask |= (1 << 6) | (1 << 7) | (1 << 8);
       lastFMOut = fmBioEngine.draw(
         view, proj, eye, cutN, state.cutOffset, cutNV, cutDV,
-        state.cutEnabled, tSec, state.ratchet, fmSpMask, canvas.height || 840, cam.dist
+        state.cutEnabled, tSec, state.ratchet, fmSpMask, canvas.height || 840, cam.dist, orgDef
       );
       window.__msFMOut = lastFMOut;
       renderedCount += lastFMOut.renderedAtoms;
@@ -10140,8 +10310,17 @@ async function boot() {
         document.getElementById("cr-l3").textContent = `${cr.cullPct.toFixed(1)}%`;
         document.getElementById("cr-draws").textContent = `${cr.drawCalls}`;
         document.getElementById("cr-cpu").textContent = cr.lodCpuMs.toFixed(2);
-        hudStat1El.innerHTML = `In-FOV <b class="hi">${cr.visible.toLocaleString()}</b> / ${cr.totalCopies.toLocaleString()} · Draws <b>${cr.drawCalls + 4}</b>`;
-        hudStat2El.innerHTML = `Stage 1 E. coli · 28 Plasmids · 684 Polysomes · <b class="hi">${cr.cullPct.toFixed(1)}%</b> Culled`;
+        // Live DNA/RNA Genome & Plasmid Reader ticker cycling real transcribed operons & plasmids!
+        const dnaReadEl = document.getElementById("cr-dna-read");
+        if (dnaReadEl && ecoliMeta.genome) {
+          const allRecs = [...ecoliMeta.genome.plasmids.map(p => ({ tag: `${p.plasmid_id} (${p.copy_number}× ${p.origin.split(" ")[0]})`, seq: p.mrna_preview, pep: p.peptide_preview, prod: p.gene })),
+                           ...ecoliMeta.genome.operons.map(o => ({ tag: `chr:${o.gene}`, seq: o.mrna_preview, pep: o.peptide_preview, prod: o.pdb }))];
+          const rec = allRecs[Math.floor(tSec * 0.45) % allRecs.length];
+          const cShift = (Math.floor(tSec * 3.0) % 6) * 3;
+          dnaReadEl.textContent = `DNA→RNA ${rec.tag}: 5'-${rec.seq.slice(cShift, cShift + 18)}… → ${rec.pep.slice(0, 8)}… (${rec.prod})`;
+        }
+        hudStat1El.innerHTML = `In-FOV <b class="hi">${cr.visible.toLocaleString()}</b> / ${cr.totalCopies.toLocaleString()} · Draws <b>${cr.drawCalls + 8}</b>`;
+        hudStat2El.innerHTML = `Stage 1 E. coli · 30 Plasmids · 684 Polysomes · <b class="hi">${cr.cullPct.toFixed(1)}%</b> Culled`;
       } else if (isFM && lastFMOut) {
         document.getElementById("fm-draws").textContent = `${lastFMOut.drawCalls + 1}`;
         hudStat1El.innerHTML = `Stage B Full Mito <b class="hi">1.0 × 0.45 µm</b> · Draws <b>${lastFMOut.drawCalls + 1}</b>`;
