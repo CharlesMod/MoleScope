@@ -184,11 +184,12 @@ class MicroscopeAssets:
             }
         ).encode("utf-8")
 
-        # Load real Stage A Closed 3D Biochemical Mitochondrion (29 real PDBs + real 3J9M Human 55S Mitoribosome)
+        # Load real Stage A Closed 1-Ribosome-Scale Mitochondrion (34 real PDBs + 3J9M 55S + HSP60/mtEF-Tu/mtEF-G1/TRX2)
         cm = load_closed_mitochondrion()
         self.closed_mito = cm
         self.closed_mito_bytes, cm_count, cm_dom_meta = self._pack_species_list(cm.domains)
         self.closed_mito_ribo_bytes, cm_r_count, cm_r_meta = self._pack_species_list(cm.ribo55s_domains)
+        self.closed_mito_factors_bytes, cm_f_count, cm_f_meta = self._pack_species_list(cm.factor_domains)
         self.closed_mito_meta_json = json.dumps(
             {
                 "provenance": {
@@ -197,11 +198,12 @@ class MicroscopeAssets:
                     "resolution_a": cm.provenance.resolution_a,
                     "title": cm.provenance.title,
                     "full_atom_count": cm.total_source_atoms,
-                    "shell_atom_count": cm_count + cm_r_count,
+                    "shell_atom_count": cm_count + cm_r_count + cm_f_count,
                 },
                 "landmarks": cm.landmarks,
                 "domains": cm_dom_meta,
                 "ribo55s_domains": cm_r_meta,
+                "factor_domains": cm_f_meta,
                 "presets": {k: simulate_closed_mito_steady_state(k) for k in CLOSED_MITO_PERTURBATIONS},
             }
         ).encode("utf-8")
@@ -919,6 +921,8 @@ def make_handler(assets: MicroscopeAssets):
                 self._send(HTTPStatus.OK, "application/octet-stream", assets.closed_mito_bytes, cache_key="cm_bin", cacheable=True)
             elif path == "/api/closed_mito/ribo55s.bin":
                 self._send(HTTPStatus.OK, "application/octet-stream", assets.closed_mito_ribo_bytes, cache_key="cm_ribo", cacheable=True)
+            elif path == "/api/closed_mito/factors.bin":
+                self._send(HTTPStatus.OK, "application/octet-stream", assets.closed_mito_factors_bytes, cache_key="cm_fac", cacheable=True)
             elif path == "/api/rtcore/live":
                 # Run live RTX 5080 RT-Core hardware probe strictly through HiveOS card.Arbiter (`hive gpu run`)
                 hive_bin = shutil.which("hive")

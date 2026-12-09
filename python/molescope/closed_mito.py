@@ -146,11 +146,12 @@ CLOSED_MITO_PERTURBATIONS: dict[str, dict[str, Any]] = {
 
 @dataclass
 class ClosedMitochondrion:
-    """Closed 3D double-membrane biochemical mitochondrion (29 real PDBs)."""
+    """Closed 3D double-membrane biochemical mitochondrion (34 real PDBs, 1-ribosome stoichiometric unit)."""
 
     provenance: Provenance
     domains: list[SphereSpecies]
     ribo55s_domains: list[SphereSpecies]
+    factor_domains: list[SphereSpecies]
     landmarks: dict[str, Any]
     total_source_atoms: int
 
@@ -327,10 +328,10 @@ def _load_human_55s_mitoribosome() -> tuple[list[SphereSpecies], dict[str, Any],
 
 
 def load_closed_mitochondrion(force_rebuild: bool = False) -> ClosedMitochondrion:
-    """Load or build Stage A Closed 3D Biochemical Mitochondrion (29 real experimental RCSB PDBs)."""
+    """Load or build Stage A Closed 3D Biochemical Mitochondrion (34 real PDBs, 1-ribosome stoichiometry)."""
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
-    cache_npz = CACHE_DIR / "closed_mito_v3.npz"
-    cache_meta = CACHE_DIR / "closed_mito_v3.json"
+    cache_npz = CACHE_DIR / "closed_mito_v4.npz"
+    cache_meta = CACHE_DIR / "closed_mito_v4.json"
 
     if not force_rebuild and cache_npz.exists() and cache_meta.exists():
         meta = json.loads(cache_meta.read_text())
@@ -366,10 +367,26 @@ def load_closed_mitochondrion(force_rebuild: bool = False) -> ClosedMitochondrio
                     provenance=prov_cached,
                 )
             )
+        fac_doms: list[SphereSpecies] = []
+        for idx, finfo in enumerate(meta.get("factor_domains", [])):
+            xyz = data[f"f{idx}_xyz"]
+            rad = data[f"f{idx}_rad"]
+            chg = data[f"f{idx}_chg"]
+            flg = data[f"f{idx}_flg"]
+            fac_doms.append(
+                SphereSpecies(
+                    name=finfo["name"],
+                    pos_radius=np.column_stack([xyz, rad]).astype(np.float32),
+                    props=np.column_stack([chg, np.ones(len(xyz), dtype=np.float32), flg]).astype(np.float32),
+                    origin=np.asarray(finfo["origin"], dtype=np.float32),
+                    provenance=prov_cached,
+                )
+            )
         return ClosedMitochondrion(
             provenance=prov_cached,
             domains=doms,
             ribo55s_domains=ribo_doms,
+            factor_domains=fac_doms,
             landmarks=meta["landmarks"],
             total_source_atoms=int(meta["total_source_atoms"]),
         )
@@ -492,85 +509,131 @@ def load_closed_mitochondrion(force_rebuild: bool = False) -> ClosedMitochondrio
     tca_chg = np.concatenate(tca_chg_l)
     tca_flg = np.concatenate(tca_flg_l)
 
-    # ── 7. CLOSED 3D IMM ELLIPSOID + 7 REAL IMM TRANSPORTERS / PUMPS / INSERTASES ──
-    #   MPC (8YW9), PiC Phosphate Carrier (6GCI), ANT (1OKC), MCU (6C5W), NCLX (3V5U), NNT (6QTI), OXA1L (3WVF)
-    imm_prot_specs = [
-        ("mpc",   "8YW9", ["A", "B"],  680, 231, 158.0, -0.05,  0.0, 22.0, FLAG_SHELL | FLAG_POCKET),
-        ("ant",   "1OKC", ["A"],       720, 232,  26.0, -0.05,  0.0, 22.0, FLAG_SHELL | FLAG_REACTIVE),
-        ("pic",   "6GCI", ["A"],       720, 233,  12.0, -0.08,  0.0, 22.0, FLAG_SHELL | FLAG_POCKET),
-        ("mcu",   "6C5W", None,        850, 234, -142.0, -0.08, -22.0, 22.0, FLAG_SHELL | FLAG_POCKET | FLAG_REACTIVE),
-        ("nclx",  "3V5U", None,        720, 235, -122.0, -0.08,  0.0, 22.0, FLAG_SHELL | FLAG_POCKET),
-        ("nnt",   "6QTI", ["A"],      1450, 236, -86.0, -0.10, -14.0, 28.0, FLAG_SHELL | FLAG_REACTIVE),
-        ("oxa1l", "3WVF", ["A"],       980, 237, -34.0, -0.04,  0.0, 24.0, FLAG_SHELL | FLAG_POCKET),
+    # ── 7. CLOSED 3D IMM ELLIPSOID + 28 STOICHIOMETRIC IMM CARRIERS / CHANNELS / TRANSLOCASES ──
+    # Real 1-ribosome-unit stoichiometry:
+    #   12x ANT (1OKC, ~10% of IMM protein!), 4x PiC (6GCI), 2x MPC (8YW9), 2x MCU (6C5W),
+    #   2x NCLX (3V5U), 2x NNT (6QTI), 2x OXA1L (3WVF), 2x TIM23 (8SCX chains A/B/C, IMM partner of TOM40!)
+    imm_prot_templates = [
+        ("mpc",   "8YW9", ["A", "B"],  460, 231,  0.0, 20.0, FLAG_SHELL | FLAG_POCKET, [
+            (158.0, -0.05), (-166.0, -0.34),
+        ]),
+        ("ant",   "1OKC", ["A"],       420, 232,  0.0, 19.0, FLAG_SHELL | FLAG_REACTIVE, [
+            ( 26.0, -0.05), (  4.0, -0.22), ( 56.0, -0.44), (104.0, -0.46),
+            (144.0, -0.36), (-18.0, -0.32), (-52.0, -0.42), (-98.0, -0.44),
+            (-134.0, -0.38), ( 38.0, +0.46), (122.0, +0.48), (-78.0, +0.46),
+        ]),
+        ("pic",   "6GCI", ["A"],       420, 233,  0.0, 19.0, FLAG_SHELL | FLAG_POCKET, [
+            ( 12.0, -0.08), ( 78.0, -0.48), (-106.0, -0.30), (-14.0, +0.44),
+        ]),
+        ("mcu",   "6C5W", None,        580, 234, -22.0, 21.0, FLAG_SHELL | FLAG_POCKET | FLAG_REACTIVE, [
+            (-142.0, -0.08), (118.0, -0.42),
+        ]),
+        ("nclx",  "3V5U", None,        440, 235,  0.0, 20.0, FLAG_SHELL | FLAG_POCKET, [
+            (-122.0, -0.08), (150.0, +0.36),
+        ]),
+        ("nnt",   "6QTI", ["A"],       820, 236, -14.0, 26.0, FLAG_SHELL | FLAG_REACTIVE, [
+            (-86.0, -0.10), ( 88.0, +0.46),
+        ]),
+        ("oxa1l", "3WVF", ["A"],       520, 237,  0.0, 22.0, FLAG_SHELL | FLAG_POCKET, [
+            (-34.0, -0.04), (-16.0, -0.48),
+        ]),
+        ("tim23", "8SCX", ["A", "B", "C"], 640, 238, -8.0, 24.0, FLAG_SHELL | FLAG_POCKET | FLAG_REACTIVE, [
+            (132.0, -0.22), (-154.0, +0.28),
+        ]),
     ]
     imm_p_xyz, imm_p_rad, imm_p_chg, imm_p_flg = [], [], [], []
     imm_lm: dict[str, Any] = {}
-    for key, pdb_id, chs, tn, sd, deg, phi, r_off, cut_r, flg_v in imm_prot_specs:
+    for key, pdb_id, chs, tn, sd, r_off, cut_r, flg_v, placements in imm_prot_templates:
         px, pr, pc, n_raw = _load_centered_pdb(pdb_id, chs, tn, sd, upright_pca=True)
-        total_src += n_raw
-        p_rot, p_orig, p_n, _ = _orient_on_ellipsoid(px, IMM_ABC, np.deg2rad(deg), phi, radial_offset=r_off)
-        surf_pt, _, _ = _ellipsoid_point_and_normal(IMM_ABC, np.deg2rad(deg), phi)
-        imm_cutouts.append((surf_pt, cut_r))
-        imm_p_xyz.append(p_rot + p_orig)
-        imm_p_rad.append(pr)
-        imm_p_chg.append(pc)
-        imm_p_flg.append(np.full(len(px), float(flg_v), dtype=np.float32))
-        imm_lm[f"{key}_pore"] = surf_pt.round(2).tolist()
-        imm_lm[f"{key}_normal"] = p_n.round(4).tolist()
+        total_src += len(placements) * n_raw
+        plist: list[dict[str, Any]] = []
+        for idx_p, (deg, phi) in enumerate(placements):
+            p_rot, p_orig, p_n, _ = _orient_on_ellipsoid(px, IMM_ABC, np.deg2rad(deg), phi, radial_offset=r_off)
+            surf_pt, _, _ = _ellipsoid_point_and_normal(IMM_ABC, np.deg2rad(deg), phi)
+            imm_cutouts.append((surf_pt, cut_r))
+            imm_p_xyz.append(p_rot + p_orig)
+            imm_p_rad.append(pr)
+            imm_p_chg.append(pc)
+            imm_p_flg.append(np.full(len(px), float(flg_v), dtype=np.float32))
+            plist.append({"pos": surf_pt.round(2).tolist(), "normal": p_n.round(4).tolist()})
+            if idx_p == 0:
+                imm_lm[f"{key}_pore"] = surf_pt.round(2).tolist()
+                imm_lm[f"{key}_normal"] = p_n.round(4).tolist()
+        imm_lm[f"{key}s"] = plist
 
     # Mobile IMM mPTP Collar (4x 1OKC) initial surface point at theta = -62 deg (no static ghost cutout!)
     mptp_surf, mptp_n, mptp_R = _ellipsoid_point_and_normal(IMM_ABC, np.deg2rad(-62.0), -0.06)
 
+    # Authentic multi-atom-chain IMM bilayer (~80% 2-chain PC/PE + ~20% 4-chain Cardiolipin CDL from PDB 1OKC!)
     imm_bil_x, imm_bil_r, imm_bil_c, imm_bil_f = build_ellipsoid_real_bilayer(
-        IMM_ABC, comp_id="CDL", n_sites=6000, cutouts=imm_cutouts, head_charge=-0.45, head_rad=4.35, tail_rad=4.30, seed=707
+        IMM_ABC, comp_id="CDL_MIX", n_sites=5600, cutouts=imm_cutouts, head_charge=-0.45, head_rad=4.35, tail_rad=2.52, seed=707
     )
     imm_xyz = np.vstack([imm_bil_x] + imm_p_xyz)
     imm_rad = np.concatenate([imm_bil_r] + imm_p_rad)
     imm_chg = np.concatenate([imm_bil_c] + imm_p_chg)
     imm_flg = np.concatenate([imm_bil_f] + imm_p_flg)
 
-    # ── 8. CLOSED 3D OMM ELLIPSOID + 6x HUMAN VDAC1 (2JK4) + HUMAN TOM40 (7CK6) ──
-    vdac_x, vdac_r, vdac_c, n_vdac_raw = _load_centered_pdb("2JK4", None, 720, 240, upright_pca=False)
+    # ── 8. CLOSED 3D OMM ELLIPSOID + 16x HUMAN VDAC1 (2JK4) + 3x HUMAN TOM40 (7CK6) ──
+    vdac_x, vdac_r, vdac_c, n_vdac_raw = _load_centered_pdb("2JK4", None, 480, 240, upright_pca=False)
     # Orient VDAC1 barrel axis along local +Y
     _, _, vt_v = np.linalg.svd(vdac_x, full_matrices=False)
     vdac_x = vdac_x @ _orthonormal_frame(vt_v[0], vt_v[2]).T
-    total_src += 6 * n_vdac_raw
 
-    # 6 VDAC1 porins evenly distributed around the closed 3D OMM shell!
+    # 16 VDAC1 porins evenly distributed across the closed 3D OMM shell (~30% of OMM surface area!)
     vdac_angles = [
-        ("vdac_left",   156.0, -0.04),
-        ("vdac_top",     98.0, -0.04),
-        ("vdac_right",   24.0, -0.04),
-        ("vdac_bot_l", -138.0, -0.06),
-        ("vdac_bot_r",  -44.0, -0.06),
-        ("vdac_back",    82.0, -0.62),
+        ("vdac_left",    156.0, -0.04),
+        ("vdac_top",      98.0, -0.04),
+        ("vdac_right",    24.0, -0.04),
+        ("vdac_bot_l",  -138.0, -0.06),
+        ("vdac_bot_r",   -44.0, -0.06),
+        ("vdac_back_1",   82.0, -0.58),
+        ("vdac_back_2",  140.0, -0.52),
+        ("vdac_back_3",   20.0, -0.52),
+        ("vdac_back_4",  -92.0, -0.56),
+        ("vdac_back_5", -162.0, -0.44),
+        ("vdac_back_6",  -18.0, -0.44),
+        ("vdac_front_1", 118.0, +0.46),
+        ("vdac_front_2",  44.0, +0.46),
+        ("vdac_front_3", -32.0, +0.46),
+        ("vdac_front_4", -114.0, +0.46),
+        ("vdac_pole_r",   -4.0, -0.10),
     ]
+    total_src += len(vdac_angles) * n_vdac_raw
     omm_p_xyz, omm_p_rad, omm_p_chg, omm_p_flg = [], [], [], []
     vdac_lm: list[dict[str, Any]] = []
     for vname, vdeg, vphi in vdac_angles:
         v_rot, v_orig, v_n, _ = _orient_on_ellipsoid(vdac_x, OMM_ABC, np.deg2rad(vdeg), vphi)
-        omm_cutouts.append((v_orig, 23.0))
+        omm_cutouts.append((v_orig, 21.0))
         omm_p_xyz.append(v_rot + v_orig)
         omm_p_rad.append(vdac_r)
         omm_p_chg.append(vdac_c)
         omm_p_flg.append(np.full(len(vdac_x), float(FLAG_SHELL | FLAG_POCKET), dtype=np.float32))
         vdac_lm.append({"name": vname, "pos": v_orig.round(2).tolist(), "normal": v_n.round(4).tolist()})
 
-    # Human TOM40 Protein Import Translocase (PDB 7CK6) at upper-left OMM (theta = 132 deg)
-    tom_x, tom_r, tom_c, n_tom_raw = _load_centered_pdb("7CK6", None, 1250, 241, upright_pca=True)
-    total_src += n_tom_raw
-    tom_rot, tom_orig, tom_n, _ = _orient_on_ellipsoid(tom_x, OMM_ABC, np.deg2rad(132.0), -0.08)
-    omm_cutouts.append((tom_orig, 28.0))
-    omm_p_xyz.append(tom_rot + tom_orig)
-    omm_p_rad.append(tom_r)
-    omm_p_chg.append(tom_c)
-    omm_p_flg.append(np.full(len(tom_x), float(FLAG_SHELL | FLAG_REACTIVE), dtype=np.float32))
+    # 3x Human TOM40 Protein Import Translocases (PDB 7CK6) paired above IMM TIM23 gates!
+    tom_x, tom_r, tom_c, n_tom_raw = _load_centered_pdb("7CK6", None, 860, 241, upright_pca=True)
+    tom_angles = [(132.0, -0.16), (-154.0, +0.26), (54.0, -0.54)]
+    total_src += len(tom_angles) * n_tom_raw
+    tom_lm: list[dict[str, Any]] = []
+    tom_orig = np.zeros(3, dtype=np.float64)
+    tom_n = np.array([0.0, 1.0, 0.0], dtype=np.float64)
+    for ti, (tdeg, tphi) in enumerate(tom_angles):
+        t_rot, t_orig, t_n, _ = _orient_on_ellipsoid(tom_x, OMM_ABC, np.deg2rad(tdeg), tphi)
+        omm_cutouts.append((t_orig, 26.0))
+        omm_p_xyz.append(t_rot + t_orig)
+        omm_p_rad.append(tom_r)
+        omm_p_chg.append(tom_c)
+        omm_p_flg.append(np.full(len(tom_x), float(FLAG_SHELL | FLAG_REACTIVE), dtype=np.float32))
+        tom_lm.append({"pos": t_orig.round(2).tolist(), "normal": t_n.round(4).tolist()})
+        if ti == 0:
+            tom_orig, tom_n = t_orig, t_n
 
     # Mobile OMM Human BAX MOMP Pore (6x 4BD2) initial surface point at theta = 62 deg (no static ghost cutout!)
     bax_surf, bax_n, bax_R = _ellipsoid_point_and_normal(OMM_ABC, np.deg2rad(62.0), -0.05)
 
+    # Authentic multi-atom-chain OMM bilayer (real PDB 1OKC PC1: polar headgroup + TWO 4-atom hydrocarbon acyl chains!)
     omm_bil_x, omm_bil_r, omm_bil_c, omm_bil_f = build_ellipsoid_real_bilayer(
-        OMM_ABC, comp_id="PC1", n_sites=7800, cutouts=omm_cutouts, head_charge=-0.30, head_rad=4.45, tail_rad=4.35, seed=808
+        OMM_ABC, comp_id="PC1", n_sites=7600, cutouts=omm_cutouts, head_charge=-0.30, head_rad=4.45, tail_rad=2.55, seed=808
     )
     omm_xyz = np.vstack([omm_bil_x] + omm_p_xyz)
     omm_rad = np.concatenate([omm_bil_r] + omm_p_rad)
@@ -671,6 +734,18 @@ def load_closed_mitochondrion(force_rebuild: bool = False) -> ClosedMitochondrio
     for rd in ribo55_doms:
         rd.origin = ribo55_origin.astype(np.float32)
 
+    # ── 15. NEW 1-Ribosome-Scale Missing Mitochondrial Factors (4 Real RCSB PDBs, GPU-instanced in exact stoichiometry!) ──
+    #   0: Human HSP60_7-HSP10_7 Chaperonin Cage (PDB 4PJ1, chains A-G + O-U, 2x mobile in Matrix)
+    #   1: Mammalian mtEF-Tu Translation Factor (PDB 1D2E chain A, 6x mobile in Matrix)
+    #   2: Human mtEF-G1 Translocase (PDB 4MYT chain A, 2x mobile in Matrix)
+    #   3: Human Thioredoxin-2 / TRX2 (PDB 1UVZ chain A, 4x mobile redox shuttles NNT -> PRDX3)
+    hsp_chains = ["A", "B", "C", "D", "E", "F", "G", "O", "P", "Q", "R", "S", "T", "U"]
+    hsp_x, hsp_r, hsp_c, n_hsp_raw = _load_centered_pdb("4PJ1", hsp_chains, 1850, 280, upright_pca=False)
+    eftu_x, eftu_r, eftu_c, n_eftu_raw = _load_centered_pdb("1D2E", ["A"], 520, 281, upright_pca=False)
+    efg_x, efg_r, efg_c, n_efg_raw = _load_centered_pdb("4MYT", ["A"], 720, 282, upright_pca=False)
+    trx_x, trx_r, trx_c, n_trx_raw = _load_centered_pdb("1UVZ", ["A"], 280, 283, upright_pca=False)
+    total_src += 2 * n_hsp_raw + 6 * n_eftu_raw + 2 * n_efg_raw + 4 * n_trx_raw
+
     # Center soluble Matrix macromolecular domains around their true COM for free 3D Brownian diffusion & tumbling!
     tca_origin = tca_xyz.mean(axis=0)
     tca_xyz_loc = tca_xyz - tca_origin
@@ -702,10 +777,10 @@ def load_closed_mitochondrion(force_rebuild: bool = False) -> ClosedMitochondrio
     ]
 
     prov = Provenance(
-        source_id="29 Real PDBs (Closed 3D OMM/IMM + 8-Step TCA + PiC + NNT + PRDX3 + TOM40 + 3J9M 55S Mitoribosome)",
+        source_id="34 Real PDBs (1-Ribosome Closed Mito: 1:2:3:6:4 OXPHOS + 12 ANT + 16 VDAC1 + TIM23 + HSP60 + mtEF-Tu/G1 + TRX2 + Multi-Atom 1OKC Bilayers)",
         method="X-Ray & Cryo-EM (0.96–3.5 Å)",
         resolution_a=2.5,
-        title="Stage A: Closed 3D Biochemical Mitochondrion Organelle (29 Real PDBs)",
+        title="Stage A: Closed 1-Ribosome-Scale Biochemical Mitochondrion (34 Real PDBs)",
         atom_count=total_src,
     )
 
@@ -744,6 +819,105 @@ def load_closed_mitochondrion(force_rebuild: bool = False) -> ClosedMitochondrio
         npz_dict[f"r{idx}_flg"] = rflg32
         ribo_meta_list.append({"id": idx, "name": rd.name, "atom_count": int(len(rxyz32)), "origin": rd.origin.round(3).tolist()})
 
+    factor_specs = [
+        ("HSP60_HSP10_4PJ1", hsp_x,  hsp_r,  hsp_c,  np.full(len(hsp_x),  FLAG_SHELL | FLAG_POCKET,   dtype=np.float32)),
+        ("mtEF_Tu_1D2E",     eftu_x, eftu_r, eftu_c, np.full(len(eftu_x), FLAG_SHELL | FLAG_REACTIVE, dtype=np.float32)),
+        ("mtEF_G1_4MYT",     efg_x,  efg_r,  efg_c,  np.full(len(efg_x),  FLAG_SHELL | FLAG_POCKET,   dtype=np.float32)),
+        ("TRX2_1UVZ",        trx_x,  trx_r,  trx_c,  np.full(len(trx_x),  FLAG_SHELL | FLAG_REACTIVE, dtype=np.float32)),
+    ]
+    factor_doms: list[SphereSpecies] = []
+    factor_meta_list: list[dict[str, Any]] = []
+    for idx, (fname, fxyz, frad, fchg, fflg) in enumerate(factor_specs):
+        fxyz32 = np.ascontiguousarray(fxyz, dtype=np.float32)
+        frad32 = np.ascontiguousarray(frad, dtype=np.float32)
+        fchg32 = np.ascontiguousarray(fchg, dtype=np.float32)
+        fflg32 = np.ascontiguousarray(fflg, dtype=np.float32)
+        factor_doms.append(
+            SphereSpecies(
+                name=fname,
+                pos_radius=np.column_stack([fxyz32, frad32]),
+                props=np.column_stack([fchg32, np.ones(len(fxyz32), dtype=np.float32), fflg32]),
+                origin=np.zeros(3, dtype=np.float32),
+                provenance=prov,
+            )
+        )
+        npz_dict[f"f{idx}_xyz"] = fxyz32
+        npz_dict[f"f{idx}_rad"] = frad32
+        npz_dict[f"f{idx}_chg"] = fchg32
+        npz_dict[f"f{idx}_flg"] = fflg32
+        factor_meta_list.append({"id": idx, "name": fname, "atom_count": int(len(fxyz32)), "origin": [0.0, 0.0, 0.0]})
+
+    # Exact 1-ribosome-unit stoichiometric mobile actor placements (18 mobile TM + 22 mobile Matrix = 40 unpinned actors!)
+    stoich_tm_init = [
+        # 1x Complex I (4HEA)
+        {"id": "c1_0",   "kind": "c1",   "dom": 0,  "theta": round(float(np.deg2rad(132.0)), 4), "phi": -0.06, "rad": 74.0, "is_omm": False},
+        # 2x Complex II (1ZOY)
+        {"id": "c2_0",   "kind": "c2",   "dom": 1,  "theta": round(float(np.deg2rad(108.0)), 4), "phi": -0.04, "rad": 40.0, "is_omm": False},
+        {"id": "c2_1",   "kind": "c2",   "dom": 1,  "theta": round(float(np.deg2rad(-134.0)), 4),"phi": -0.28, "rad": 40.0, "is_omm": False},
+        # 3x Complex III2 (1NTZ)
+        {"id": "c3_0",   "kind": "c3",   "dom": 2,  "theta": round(float(np.deg2rad(88.0)), 4),  "phi": -0.04, "rad": 48.0, "is_omm": False},
+        {"id": "c3_1",   "kind": "c3",   "dom": 2,  "theta": round(float(np.deg2rad(-102.0)), 4),"phi": -0.32, "rad": 48.0, "is_omm": False},
+        {"id": "c3_2",   "kind": "c3",   "dom": 2,  "theta": round(float(np.deg2rad(116.0)), 4), "phi": +0.44, "rad": 48.0, "is_omm": False},
+        # 6x Complex IV (1OCC)
+        {"id": "c4_0",   "kind": "c4",   "dom": 3,  "theta": round(float(np.deg2rad(68.0)), 4),  "phi": -0.04, "rad": 44.0, "is_omm": False},
+        {"id": "c4_1",   "kind": "c4",   "dom": 3,  "theta": round(float(np.deg2rad(96.0)), 4),  "phi": -0.36, "rad": 44.0, "is_omm": False},
+        {"id": "c4_2",   "kind": "c4",   "dom": 3,  "theta": round(float(np.deg2rad(-76.0)), 4), "phi": -0.32, "rad": 44.0, "is_omm": False},
+        {"id": "c4_3",   "kind": "c4",   "dom": 3,  "theta": round(float(np.deg2rad(-152.0)), 4),"phi": -0.18, "rad": 44.0, "is_omm": False},
+        {"id": "c4_4",   "kind": "c4",   "dom": 3,  "theta": round(float(np.deg2rad(74.0)), 4),  "phi": +0.46, "rad": 44.0, "is_omm": False},
+        {"id": "c4_5",   "kind": "c4",   "dom": 3,  "theta": round(float(np.deg2rad(-48.0)), 4), "phi": +0.46, "rad": 44.0, "is_omm": False},
+        # 4x Complex V F0F1 ATP Synthase (5ARA, 2 physiological dimer-like pairs along high-curvature poles/ridges!)
+        {"id": "f0f1_0", "kind": "f0f1", "dom": 4,  "theta": round(float(np.deg2rad(46.0)), 4),  "phi": -0.04, "rad": 52.0, "is_omm": False},
+        {"id": "f0f1_1", "kind": "f0f1", "dom": 4,  "theta": round(float(np.deg2rad(32.0)), 4),  "phi": -0.34, "rad": 52.0, "is_omm": False},
+        {"id": "f0f1_2", "kind": "f0f1", "dom": 4,  "theta": round(float(np.deg2rad(-16.0)), 4), "phi": -0.18, "rad": 52.0, "is_omm": False},
+        {"id": "f0f1_3", "kind": "f0f1", "dom": 4,  "theta": round(float(np.deg2rad(164.0)), 4), "phi": -0.22, "rad": 52.0, "is_omm": False},
+        # 1x IMM mPTP Collar (4x 1OKC) & 1x OMM BAX MOMP Pore (6x 4BD2)
+        {"id": "mptp_0", "kind": "mptp", "dom": 12, "theta": round(float(np.deg2rad(-62.0)), 4), "phi": -0.06, "rad": 38.0, "is_omm": False},
+        {"id": "bax_0",  "kind": "bax",  "dom": 13, "theta": round(float(np.deg2rad(62.0)), 4),  "phi": -0.05, "rad": 42.0, "is_omm": True},
+    ]
+    stoich_mat_init = [
+        # 2x 8-Step TCA + PDH Metabolon (dom 6)
+        {"id": "tca_0",  "kind": "tca",   "src": "main",   "dom": 6,  "pos": tca_origin.round(1).tolist(), "rad": 78.0, "mob": 0.42},
+        {"id": "tca_1",  "kind": "tca",   "src": "main",   "dom": 6,  "pos": [-295.0, 26.0, -58.0],        "rad": 78.0, "mob": 0.42},
+        # 2x ROS MnSOD + PRDX3 (dom 9)
+        {"id": "ros_0",  "kind": "ros",   "src": "main",   "dom": 9,  "pos": ros_origin.round(1).tolist(), "rad": 56.0, "mob": 0.62},
+        {"id": "ros_1",  "kind": "ros",   "src": "main",   "dom": 9,  "pos": [-65.0, -96.0, -42.0],        "rad": 56.0, "mob": 0.62},
+        # 1x mtDNA Nucleoid + POLRMT (dom 10)
+        {"id": "gen_0",  "kind": "gen",   "src": "main",   "dom": 10, "pos": gen_origin.round(1).tolist(), "rad": 72.0, "mob": 0.34},
+        # 2x Human Cyclophilin D (2Z6W, dom 11)
+        {"id": "cypd_0", "kind": "cypd",  "src": "main",   "dom": 11, "pos": cyp_origin.round(1).tolist(), "rad": 24.0, "mob": 1.15},
+        {"id": "cypd_1", "kind": "cypd",  "src": "main",   "dom": 11, "pos": [155.0, -118.0, -55.0],       "rad": 24.0, "mob": 1.15},
+        # 1x Human 55S Mitoribosome (3J9M, scale anchor!)
+        {"id": "ribo_0", "kind": "ribo55","src": "ribo55", "dom": 0,  "pos": ribo55_origin.round(1).tolist(), "rad": 102.0, "mob": 0.24},
+        # 2x Human HSP60-HSP10 Chaperonin Cage (4PJ1, factor 0)
+        {"id": "hsp_0",  "kind": "hsp60", "src": "factor", "dom": 0,  "pos": [-255.0, -92.0, -28.0],       "rad": 64.0, "mob": 0.44},
+        {"id": "hsp_1",  "kind": "hsp60", "src": "factor", "dom": 0,  "pos": [42.0, 96.0, -58.0],          "rad": 64.0, "mob": 0.44},
+        # 6x Mammalian mtEF-Tu (1D2E, factor 1 — ~6x ribosome!)
+        {"id": "eftu_0", "kind": "eftu",  "src": "factor", "dom": 1,  "pos": [210.0, 48.0, -16.0],         "rad": 24.0, "mob": 0.96},
+        {"id": "eftu_1", "kind": "eftu",  "src": "factor", "dom": 1,  "pos": [345.0, 56.0, -34.0],         "rad": 24.0, "mob": 0.96},
+        {"id": "eftu_2", "kind": "eftu",  "src": "factor", "dom": 1,  "pos": [248.0, -116.0, -22.0],       "rad": 24.0, "mob": 0.96},
+        {"id": "eftu_3", "kind": "eftu",  "src": "factor", "dom": 1,  "pos": [120.0, 22.0, -68.0],         "rad": 24.0, "mob": 0.96},
+        {"id": "eftu_4", "kind": "eftu",  "src": "factor", "dom": 1,  "pos": [388.0, -72.0, -28.0],        "rad": 24.0, "mob": 0.96},
+        {"id": "eftu_5", "kind": "eftu",  "src": "factor", "dom": 1,  "pos": [-25.0, 62.0, -20.0],         "rad": 24.0, "mob": 0.96},
+        # 2x Human mtEF-G1 Translocase (4MYT, factor 2 — ~2x ribosome!)
+        {"id": "efg_0",  "kind": "efg1",  "src": "factor", "dom": 2,  "pos": [230.0, -48.0, -62.0],        "rad": 32.0, "mob": 0.78},
+        {"id": "efg_1",  "kind": "efg1",  "src": "factor", "dom": 2,  "pos": [356.0, 12.0, -64.0],         "rad": 32.0, "mob": 0.78},
+        # 4x Human Thioredoxin-2 / TRX2 (1UVZ, factor 3 — shuttles NNT NADPH -> PRDX3!)
+        {"id": "trx_0",  "kind": "trx2",  "src": "factor", "dom": 3,  "pos": [18.0, -138.0, -18.0],        "rad": 16.0, "mob": 1.32},
+        {"id": "trx_1",  "kind": "trx2",  "src": "factor", "dom": 3,  "pos": [94.0, -124.0, -36.0],        "rad": 16.0, "mob": 1.32},
+        {"id": "trx_2",  "kind": "trx2",  "src": "factor", "dom": 3,  "pos": [-46.0, -136.0, -32.0],       "rad": 16.0, "mob": 1.32},
+        {"id": "trx_3",  "kind": "trx2",  "src": "factor", "dom": 3,  "pos": [52.0, -28.0, -66.0],         "rad": 16.0, "mob": 1.32},
+    ]
+    stoichiometry = {
+        "scale_unit": "1 Human 55S Mitoribosome (3J9M) ~ 1/100th mature mammalian mitochondrion",
+        "pdb_count": 34,
+        "oxphos": {"CI": 1, "CII": 2, "CIII": 3, "CIV": 6, "F0F1": 4},
+        "imm_carriers": {"ANT": 12, "PiC": 4, "MPC": 2, "MCU": 2, "NCLX": 2, "NNT": 2, "OXA1L": 2, "TIM23": 2, "mPTP": 1},
+        "omm_pores": {"VDAC1": 16, "TOM40": 3, "BAX": 1},
+        "matrix_complexes": {"Ribo55S": 1, "mtDNA_POLRMT": 1, "TCA_8Step": 2, "HSP60_HSP10": 2, "MnSOD_PRDX3": 2, "CypD": 2, "mtEF_Tu": 6, "mtEF_G1": 2, "TRX2": 4, "mt_tRNA": 12},
+        "mobile_pools": {"Q_QH2": 42, "Cyt_c": 18, "ATP_ADP": 60, "Pi": 40, "NADH": 36, "NADPH": 18, "Mg2+": 48, "H+": 96, "Pyr_TCA": 24, "O2": 28, "Ca2+": 24},
+        "bilayer": {"IMM": "80% PC1/PE (2x5-atom chains) + 20% CDL (4x4-atom chains)", "OMM": "100% PC1/PE (2x5-atom chains)"},
+    }
+
     landmarks: dict[str, Any] = {
         "omm_abc": OMM_ABC.round(2).tolist(),
         "imm_abc": IMM_ABC.round(2).tolist(),
@@ -768,6 +942,7 @@ def load_closed_mitochondrion(force_rebuild: bool = False) -> ClosedMitochondrio
         "vdacs": vdac_lm,
         "tom40_pore": tom_orig.round(2).tolist(),
         "tom40_normal": tom_n.round(4).tolist(),
+        "tom40s": tom_lm,
         "mnsod_site": mnsod_site.round(2).tolist(),
         "prdx3_site": prdx3_site.round(2).tolist(),
         "polrmt_site": polrmt_site.round(2).tolist(),
@@ -792,6 +967,9 @@ def load_closed_mitochondrion(force_rebuild: bool = False) -> ClosedMitochondrio
             "mptp": {"theta": round(float(np.deg2rad(-62.0)), 4), "phi": -0.06, "rad": 38.0, "is_omm": False},
             "bax":  {"theta": round(float(np.deg2rad(62.0)), 4),  "phi": -0.05, "rad": 42.0, "is_omm": True},
         },
+        "stoich_tm_init": stoich_tm_init,
+        "stoich_mat_init": stoich_mat_init,
+        "stoichiometry": stoichiometry,
         "local_sites": {
             "c1_nadh": c1_nadh_loc.round(2).tolist(),
             "c1_q": c1_q_loc.round(2).tolist(),
@@ -824,6 +1002,7 @@ def load_closed_mitochondrion(force_rebuild: bool = False) -> ClosedMitochondrio
                 },
                 "domains": dom_meta,
                 "ribo55s_domains": ribo_meta_list,
+                "factor_domains": factor_meta_list,
                 "landmarks": landmarks,
                 "total_source_atoms": total_src,
             },
@@ -834,6 +1013,7 @@ def load_closed_mitochondrion(force_rebuild: bool = False) -> ClosedMitochondrio
         provenance=prov,
         domains=domains,
         ribo55s_domains=ribo55_doms,
+        factor_domains=factor_doms,
         landmarks=landmarks,
         total_source_atoms=total_src,
     )

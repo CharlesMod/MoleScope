@@ -58,7 +58,21 @@ def test_closed_mitochondrion_29_pdb_assembly():
         "tom40_pore", "mnsod_site", "prdx3_site", "polrmt_site", "nucleoid_site", "ribo55s_origin",
     ):
         assert key in cm.landmarks, f"Missing closed mitochondrion landmark: {key}"
-    assert len(cm.landmarks["vdacs"]) == 6
+    assert len(cm.landmarks["vdacs"]) == 16
+    assert len(cm.landmarks["ants"]) == 12
+    assert len(cm.landmarks["pics"]) == 4
+    assert len(cm.landmarks["tim23s"]) == 2
+    assert len(cm.landmarks["tom40s"]) == 3
+    assert len(cm.factor_domains) == 4
+    assert [f.name for f in cm.factor_domains] == [
+        "HSP60_HSP10_4PJ1",
+        "mtEF_Tu_1D2E",
+        "mtEF_G1_4MYT",
+        "TRX2_1UVZ",
+    ]
+    assert len(cm.landmarks["stoich_tm_init"]) == 18
+    assert len(cm.landmarks["stoich_mat_init"]) == 22
+    assert cm.total_source_atoms > 550_000
 
 
 def test_closed_mitochondrion_stoichiometric_perturbations():
