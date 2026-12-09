@@ -120,6 +120,7 @@ def test_webgl2_shaders_compile_cleanly():
 
     stage_pairs = [
         ("GEOM_VS", "GEOM_FS"),
+        ("INST_VS", "GEOM_FS"),
         ("POST_VS", "POST_FS"),
     ]
     for vs_name, fs_name in stage_pairs:

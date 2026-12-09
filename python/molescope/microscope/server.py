@@ -36,6 +36,7 @@ from molescope.closed_mito import (
     load_closed_mitochondrion,
     simulate_closed_mito_steady_state,
 )
+from molescope.mass_crowd import load_mass_crowd_assets
 from molescope.mitochondria import (
     MITO_PERTURBATIONS,
     load_mitochondrial_crista,
@@ -205,6 +206,19 @@ class MicroscopeAssets:
                 "ribo55s_domains": cm_r_meta,
                 "factor_domains": cm_f_meta,
                 "presets": {k: simulate_closed_mito_steady_state(k) for k in CLOSED_MITO_PERTURBATIONS},
+            }
+        ).encode("utf-8")
+
+        # Load 4-LOD real-PDB Mass Instancing Atlas (200,000-500,000+ E. coli proteome copies = 4.6B-11.6B effective atoms!)
+        mc = load_mass_crowd_assets()
+        self.crowd = mc
+        self.crowd_xyzr_bytes = mc.atlas_xyzr.tobytes()
+        self.crowd_rgba_bytes = mc.atlas_rgba.tobytes()
+        self.crowd_meta_json = json.dumps(
+            {
+                "species": mc.species_meta,
+                "cell_capsule_a": mc.cell_capsule_a,
+                "atlas_count": int(len(mc.atlas_xyzr)),
             }
         ).encode("utf-8")
 
@@ -923,6 +937,12 @@ def make_handler(assets: MicroscopeAssets):
                 self._send(HTTPStatus.OK, "application/octet-stream", assets.closed_mito_ribo_bytes, cache_key="cm_ribo", cacheable=True)
             elif path == "/api/closed_mito/factors.bin":
                 self._send(HTTPStatus.OK, "application/octet-stream", assets.closed_mito_factors_bytes, cache_key="cm_fac", cacheable=True)
+            elif path == "/api/crowd/meta":
+                self._send(HTTPStatus.OK, "application/json", assets.crowd_meta_json, cache_key="crowd_meta", cacheable=True)
+            elif path == "/api/crowd/xyzr.bin":
+                self._send(HTTPStatus.OK, "application/octet-stream", assets.crowd_xyzr_bytes, cache_key="crowd_xyzr", cacheable=True)
+            elif path == "/api/crowd/rgba.bin":
+                self._send(HTTPStatus.OK, "application/octet-stream", assets.crowd_rgba_bytes, cache_key="crowd_rgba", cacheable=True)
             elif path == "/api/rtcore/live":
                 # Run live RTX 5080 RT-Core hardware probe strictly through HiveOS card.Arbiter (`hive gpu run`)
                 hive_bin = shutil.which("hive")
