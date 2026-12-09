@@ -3366,7 +3366,7 @@ function createClosedMitoSim(cmMeta) {
   let simT = 0, pmf = 196.0, deltaPsi = 158.0, deltaPh = 0.62;
   let rotorAngle = 0, rotorOmega = 2.8, synthAccum = 0;
   let tcaTurns = 0, co2Exhaled = 0, piImported = 0, atpBuilt = 0, prdxDetox = 0, ribo55Aa = 0, cytcEscaped = 0;
-  let mptpOpen = 0, riboRatchet = 0, mrnaShift = 0, sodCd = 0, prdxCd = 0;
+  let mptpOpen = 0, riboRatchet = 0, riboRatchetVel = 0, riboRatchetTarget = 0, riboRatchetHold = 0, mrnaShift = 0, sodCd = 0, prdxCd = 0;
   let c1e = 2, c2e = 2, c3e = 2, c4e = 2;
 
   // FREE-FORM HELFRICH-OSMOTIC MEMBRANE MECHANICS (ZERO pinning spring to oval!)
@@ -3716,7 +3716,7 @@ function createClosedMitoSim(cmMeta) {
     simT = 0; pmf = 196.0; deltaPsi = 158.0; deltaPh = 0.62;
     rotorAngle = 0; rotorOmega = 2.8; synthAccum = 0;
     tcaTurns = 0; co2Exhaled = 0; piImported = 0; atpBuilt = 0; prdxDetox = 0; ribo55Aa = 0; cytcEscaped = 0;
-    mptpOpen = 0; riboRatchet = 0; mrnaShift = 0; sodCd = 0; prdxCd = 0;
+    mptpOpen = 0; riboRatchet = 0; riboRatchetVel = 0; riboRatchetTarget = 0; riboRatchetHold = 0; mrnaShift = 0; sodCd = 0; prdxCd = 0;
     c1e = 2; c2e = 2; c3e = 2; c4e = 2;
     sparks = []; co2s = []; ross = [];
     sphericity = 0.0; sphericityVel = 0.0;
@@ -3761,6 +3761,8 @@ function createClosedMitoSim(cmMeta) {
       dom: mi.dom,
       pos: [...mi.pos],
       vel: [0, 0, 0],
+      ou: [0, 0, 0],
+      wou: [0, 0, 0],
       rx: (idx * 0.5) % 6.28, ry: (idx * 0.9) % 6.28, rz: (idx * 0.3) % 6.28,
       wx: 0, wy: 0, wz: 0,
       rad: mi.rad,
@@ -3942,17 +3944,24 @@ function createClosedMitoSim(cmMeta) {
           a.psi += a.vPsi * h;
         }
 
-        // (b) 3D Free Brownian Translation & 3D Tumbling for ALL 22 Soluble Matrix Macromolecules (ZERO pinning!)
-        const dampMat = Math.exp(-h * 2.6);
+        // (b) 3D Free Brownian Translation & 3D Tumbling for ALL 22 Soluble Matrix Macromolecules (smooth OU thermal bath!)
+        const dampMat = Math.exp(-h * 2.8);
+        const ouDecay = Math.exp(-h * 3.2);
         for (const ma of matList) {
-          const fTh = 22.0 * ma.mob * sqH;
-          ma.vel[0] = ma.vel[0] * dampMat + (Math.random() - 0.5) * 2.0 * fTh;
-          ma.vel[1] = ma.vel[1] * dampMat + (Math.random() - 0.5) * 2.0 * fTh;
-          ma.vel[2] = ma.vel[2] * dampMat + (Math.random() - 0.5) * 2.0 * fTh;
-          const wTh = 0.22 * ma.mob * sqH;
-          ma.wx = ma.wx * dampMat + (Math.random() - 0.5) * 2.0 * wTh;
-          ma.wy = ma.wy * dampMat + (Math.random() - 0.5) * 2.0 * wTh;
-          ma.wz = ma.wz * dampMat + (Math.random() - 0.5) * 2.0 * wTh;
+          const fTh = 16.0 * ma.mob * sqH;
+          ma.ou[0] = ma.ou[0] * ouDecay + (Math.random() - 0.5) * 2.0 * fTh;
+          ma.ou[1] = ma.ou[1] * ouDecay + (Math.random() - 0.5) * 2.0 * fTh;
+          ma.ou[2] = ma.ou[2] * ouDecay + (Math.random() - 0.5) * 2.0 * fTh;
+          ma.vel[0] = ma.vel[0] * dampMat + ma.ou[0] * h * 4.5;
+          ma.vel[1] = ma.vel[1] * dampMat + ma.ou[1] * h * 4.5;
+          ma.vel[2] = ma.vel[2] * dampMat + ma.ou[2] * h * 4.5;
+          const wTh = 0.16 * ma.mob * sqH;
+          ma.wou[0] = ma.wou[0] * ouDecay + (Math.random() - 0.5) * 2.0 * wTh;
+          ma.wou[1] = ma.wou[1] * ouDecay + (Math.random() - 0.5) * 2.0 * wTh;
+          ma.wou[2] = ma.wou[2] * ouDecay + (Math.random() - 0.5) * 2.0 * wTh;
+          ma.wx = ma.wx * dampMat + ma.wou[0] * h * 4.5;
+          ma.wy = ma.wy * dampMat + ma.wou[1] * h * 4.5;
+          ma.wz = ma.wz * dampMat + ma.wou[2] * h * 4.5;
         }
         // Pairwise 3D steric exclusion between all 22 soluble Matrix macromolecules!
         for (let i = 0; i < matList.length; i++) {
@@ -4323,7 +4332,7 @@ function createClosedMitoSim(cmMeta) {
               const bPi = pis.find(x => x.comp === "bound_atp");
               if (bPi) { bPi.comp = "matrix"; bPi.pos = [...nu.pos]; bPi.cd = 0.4; }
             }
-            ribo55Aa++; mrnaShift += 1.0; riboRatchet = 1.0;
+            ribo55Aa++; mrnaShift += 1.0; riboRatchetTarget = 1.0; riboRatchetHold = 0.36;
             if (nascentChain.length < 28) nascentChain.push({ t: 0 });
             addSpark(riboP, 2, 0.45);
           } else if (nu.isATP && !feed55S && nu.cd <= 0 && deltaPsi > 35 && Math.hypot(nu.pos[0]-(antP[0]-antN[0]*26), nu.pos[1]-(antP[1]-antN[1]*26), nu.pos[2]-(antP[2]-antN[2]*26)) < 58) {
@@ -4357,7 +4366,24 @@ function createClosedMitoSim(cmMeta) {
           }
         }
       }
-      riboRatchet *= Math.exp(-h * 3.5);
+      // Smooth critically-damped 28S/39S intersubunit ratchet spring (zero single-frame snap/hitching!)
+      if (riboRatchetHold > 0) {
+        riboRatchetHold = Math.max(0, riboRatchetHold - h);
+        if (riboRatchetHold <= 0) riboRatchetTarget = 0.0;
+      }
+      {
+        const om = 5.5;
+        const e = Math.exp(-om * h);
+        const diff = riboRatchet - riboRatchetTarget;
+        const c2 = riboRatchetVel + om * diff;
+        riboRatchet = Math.max(0.0, Math.min(1.05, riboRatchetTarget + (diff + c2 * h) * e));
+        riboRatchetVel = (riboRatchetVel - c2 * om * h) * e;
+        if (matActors.ribo55) {
+          const ratAng = riboRatchet * 0.11 + 0.018 * Math.sin(simT * 1.2);
+          matActors.ribo55.matSSU = buildRigidMat(matActors.ribo55.pos, matActors.ribo55.rx, matActors.ribo55.ry + ratAng, matActors.ribo55.rz);
+          domMats[15] = matActors.ribo55.matSSU;
+        }
+      }
 
       // 7. COMPLETE ROS DETOX chasing LIVE moving MnSOD (1N0J) & PRDX3 (5JCG)!
       const nntP = lm.nnt_pore, nntN = lm.nnt_normal || [0, -1, 0];
