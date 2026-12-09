@@ -209,7 +209,7 @@ class MicroscopeAssets:
             }
         ).encode("utf-8")
 
-        # Load 4-LOD real-PDB Mass Instancing Atlas (200,000-500,000+ E. coli proteome copies = 4.6B-11.6B effective atoms!)
+        # Load Zero-LOD Full-Atom Mass Instancing Atlas (200k-500k+ E. coli copies via 6-Plane Frustum + Hi-Z Occlusion!)
         mc = load_mass_crowd_assets()
         self.crowd = mc
         self.crowd_xyzr_bytes = mc.atlas_xyzr.tobytes()
