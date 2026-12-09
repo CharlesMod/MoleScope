@@ -85,11 +85,41 @@ def _shade_pdb_atoms(
     return col
 
 
+def _farthest_point_order(xyz: np.ndarray, seed: int) -> np.ndarray:
+    """Deterministic greedy farthest-point (blue-noise) permutation of 3D coordinates.
+
+    Any prefix `order[:K]` uniformly spans the full 3D molecular surface and
+    preserves multi-subunit geometry (e.g. 50S/30S, HSP60/HSP10, F1/F0).
+    """
+    n = len(xyz)
+    if n <= 1:
+        return np.arange(n, dtype=np.int64)
+    pts = np.ascontiguousarray(xyz, dtype=np.float32)
+    rng = np.random.default_rng(seed)
+    order = np.empty(n, dtype=np.int64)
+    # Deterministic outer-extreme start so the first pair spans the full molecular diameter.
+    start = int(rng.integers(0, n))
+    diff = pts - pts[start]
+    first = int(np.argmax(diff[:, 0] * diff[:, 0] + diff[:, 1] * diff[:, 1] + diff[:, 2] * diff[:, 2]))
+    order[0] = first
+    diff = pts - pts[first]
+    min_d2 = diff[:, 0] * diff[:, 0] + diff[:, 1] * diff[:, 1] + diff[:, 2] * diff[:, 2]
+    min_d2[first] = -1.0
+    for k in range(1, n):
+        nxt = int(np.argmax(min_d2))
+        order[k] = nxt
+        diff = pts - pts[nxt]
+        d2 = diff[:, 0] * diff[:, 0] + diff[:, 1] * diff[:, 1] + diff[:, 2] * diff[:, 2]
+        np.minimum(min_d2, d2, out=min_d2)
+        min_d2[nxt] = -1.0
+    return order
+
+
 def load_mass_crowd_assets(force_rebuild: bool = False) -> MassCrowdAssets:
     """Load or build the zero-LOD real-PDB atomic template atlas for occlusion-culled mass instancing."""
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
-    cache_npz = CACHE_DIR / "mass_crowd_fullatom_v1.npz"
-    cache_meta = CACHE_DIR / "mass_crowd_fullatom_v1.json"
+    cache_npz = CACHE_DIR / "mass_crowd_fullatom_v2.npz"
+    cache_meta = CACHE_DIR / "mass_crowd_fullatom_v2.json"
 
     if not force_rebuild and cache_npz.exists() and cache_meta.exists():
         meta = json.loads(cache_meta.read_text())
@@ -217,6 +247,11 @@ def load_mass_crowd_assets(force_rebuild: bool = False) -> MassCrowdAssets:
         # Watertight atomic bead sizing so real-atom surfaces read crisp & solid without visual pinholes
         rad0 = np.clip(rad0 * 1.22, 1.95, 3.65).astype(np.float32)
         col0 = _shade_pdb_atoms(xyz0, c_base, c_acc, _accent_mask(pdb_id, xyz0))
+        # Progressive farthest-point blue-noise ordering so ANY prefix 0..K uniformly covers the 3D surface
+        fp_ord = _farthest_point_order(xyz0, seed=sd)
+        xyz0 = xyz0[fp_ord]
+        rad0 = rad0[fp_ord]
+        col0 = col0[fp_ord]
 
         cnt = int(len(xyz0))
         xyzr_chunks.append(np.column_stack([xyz0, rad0]).astype(np.float32))

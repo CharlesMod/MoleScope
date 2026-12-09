@@ -36,6 +36,8 @@ from molescope.closed_mito import (
     load_closed_mitochondrion,
     simulate_closed_mito_steady_state,
 )
+from molescope.ecoli_anatomy import load_ecoli_stage1_anatomy
+from molescope.full_mito_stage_b import load_full_mito_stage_b
 from molescope.mass_crowd import load_mass_crowd_assets
 from molescope.mitochondria import (
     MITO_PERTURBATIONS,
@@ -209,7 +211,7 @@ class MicroscopeAssets:
             }
         ).encode("utf-8")
 
-        # Load Zero-LOD Full-Atom Mass Instancing Atlas (200k-500k+ E. coli copies via 6-Plane Frustum + Hi-Z Occlusion!)
+        # Load Zero-LOD Full-Atom Mass Instancing Atlas (200k-500k+ E. coli copies via FOV + Blue-Noise Progressive Atoms!)
         mc = load_mass_crowd_assets()
         self.crowd = mc
         self.crowd_xyzr_bytes = mc.atlas_xyzr.tobytes()
@@ -221,6 +223,25 @@ class MicroscopeAssets:
                 "atlas_count": int(len(mc.atlas_xyzr)),
             }
         ).encode("utf-8")
+
+        # Load Stage 1 Functional E. coli Microanatomy (3-Shell Envelope + Supercoiled Nucleoid + Plasmids + Polysomes!)
+        ec = load_ecoli_stage1_anatomy()
+        self.ecoli = ec
+        self.ecoli_meta_json = json.dumps(ec.meta).encode("utf-8")
+        self.ecoli_struct_bytes = ec.structure_atoms.tobytes()
+        self.ecoli_tmpl_xyzr_bytes = ec.tmpl_xyzr.tobytes()
+        self.ecoli_tmpl_rgba_bytes = ec.tmpl_rgba.tobytes()
+        self.ecoli_arch_inst_bytes = ec.arch_instances.tobytes()
+        self.ecoli_polysomes_bytes = ec.polysome_ribos.tobytes()
+
+        # Load Stage B Full Mature Mammalian Mitochondrion (1.0 x 0.45 um · 7 Invaginated Cristae · 100x 55S · 10 PDBs!)
+        fm = load_full_mito_stage_b()
+        self.full_mito = fm
+        self.full_mito_meta_json = json.dumps(fm.meta).encode("utf-8")
+        self.full_mito_struct_bytes = fm.structure_atoms.tobytes()
+        self.full_mito_tmpl_xyzr_bytes = fm.tmpl_xyzr.tobytes()
+        self.full_mito_tmpl_rgba_bytes = fm.tmpl_rgba.tobytes()
+        self.full_mito_inst_bytes = fm.instances.tobytes()
 
         # Load real GPU RT-Core Self-Stitch trajectories & full heavy-atom subunit geometry
         traj_dir = Path(__file__).resolve().parents[3] / "data" / "trajectories"
@@ -943,6 +964,28 @@ def make_handler(assets: MicroscopeAssets):
                 self._send(HTTPStatus.OK, "application/octet-stream", assets.crowd_xyzr_bytes, cache_key="crowd_xyzr", cacheable=True)
             elif path == "/api/crowd/rgba.bin":
                 self._send(HTTPStatus.OK, "application/octet-stream", assets.crowd_rgba_bytes, cache_key="crowd_rgba", cacheable=True)
+            elif path == "/api/ecoli/meta":
+                self._send(HTTPStatus.OK, "application/json", assets.ecoli_meta_json, cache_key="ecoli_meta", cacheable=True)
+            elif path == "/api/ecoli/structure.bin":
+                self._send(HTTPStatus.OK, "application/octet-stream", assets.ecoli_struct_bytes, cache_key="ecoli_struct", cacheable=True)
+            elif path == "/api/ecoli/tmpl_xyzr.bin":
+                self._send(HTTPStatus.OK, "application/octet-stream", assets.ecoli_tmpl_xyzr_bytes, cache_key="ecoli_txyzr", cacheable=True)
+            elif path == "/api/ecoli/tmpl_rgba.bin":
+                self._send(HTTPStatus.OK, "application/octet-stream", assets.ecoli_tmpl_rgba_bytes, cache_key="ecoli_trgba", cacheable=True)
+            elif path == "/api/ecoli/arch_instances.bin":
+                self._send(HTTPStatus.OK, "application/octet-stream", assets.ecoli_arch_inst_bytes, cache_key="ecoli_arch", cacheable=True)
+            elif path == "/api/ecoli/polysomes.bin":
+                self._send(HTTPStatus.OK, "application/octet-stream", assets.ecoli_polysomes_bytes, cache_key="ecoli_poly", cacheable=True)
+            elif path == "/api/full_mito/meta":
+                self._send(HTTPStatus.OK, "application/json", assets.full_mito_meta_json, cache_key="fm_meta", cacheable=True)
+            elif path == "/api/full_mito/structure.bin":
+                self._send(HTTPStatus.OK, "application/octet-stream", assets.full_mito_struct_bytes, cache_key="fm_struct", cacheable=True)
+            elif path == "/api/full_mito/tmpl_xyzr.bin":
+                self._send(HTTPStatus.OK, "application/octet-stream", assets.full_mito_tmpl_xyzr_bytes, cache_key="fm_txyzr", cacheable=True)
+            elif path == "/api/full_mito/tmpl_rgba.bin":
+                self._send(HTTPStatus.OK, "application/octet-stream", assets.full_mito_tmpl_rgba_bytes, cache_key="fm_trgba", cacheable=True)
+            elif path == "/api/full_mito/instances.bin":
+                self._send(HTTPStatus.OK, "application/octet-stream", assets.full_mito_inst_bytes, cache_key="fm_inst", cacheable=True)
             elif path == "/api/rtcore/live":
                 # Run live RTX 5080 RT-Core hardware probe strictly through HiveOS card.Arbiter (`hive gpu run`)
                 hive_bin = shutil.which("hive")

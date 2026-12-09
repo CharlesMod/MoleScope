@@ -323,7 +323,8 @@
     <button class="sc-btn" data-scene="mito">Mitochondrion (Crista)</button>
     <button class="sc-btn" data-scene="wholecell">Whole-Cell (Phase 4)</button>
     <button class="sc-btn" data-scene="closed_mito">Closed Mito (Stage A)</button>
-    <button class="sc-btn" data-scene="crowd">Mass Crowd (200k E. coli)</button>
+    <button class="sc-btn" data-scene="full_mito">Full Mito (Stage B · 1 µm)</button>
+    <button class="sc-btn" data-scene="crowd">Whole E. coli (Stage 1)</button>
   </div>
   <div class="bookmarks" id="bookmark-bar"></div>
 </div>
@@ -374,6 +375,19 @@
   <span>F<sub>0</sub>F<sub>1</sub> <b id="cm-atp" style="color:#fb923c;">0 ATP</b></span>
   <span style="color:#64748b;">|</span>
   <span id="cm-stage" style="color:#93c5fd;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;flex:1;">Closed 3D ovoid organelle: Bath Pyr/O2/ADP/Pi -> VDAC1 -> MPC/PiC/ANT -> 8-step TCA -> ETC -> F0F1 -> 3J9M 55S!</span>
+</div>
+
+<!-- Live Stage B Full Mature Mitochondrion Telemetry Bar (1.0 x 0.45 um · 7 Invaginated Cristae · 100x 55S) -->
+<div class="agtc-bar" id="fm-bar" style="gap:9px;display:none;">
+  <span style="background:rgba(245,158,11,0.22);color:#fcd34d;border:1px solid rgba(245,158,11,0.5);padding:2px 8px;border-radius:6px;font-weight:700;">FULL MITO STAGE B</span>
+  <span>Scale <b style="color:#38bdf8;">1.0 × 0.45 µm</b></span>
+  <span>Cristae <b style="color:#fbbf24;">7 Lamellar</b></span>
+  <span>F<sub>0</sub>F<sub>1</sub> Tips <b style="color:#2dd4bf;">280</b></span>
+  <span>OXPHOS Walls <b style="color:#c084fc;">720</b></span>
+  <span>55S Ribo <b style="color:#60a5fa;">100</b></span>
+  <span>mtDNA <b style="color:#4ade80;">6× 16.6 kb</b></span>
+  <span style="color:#64748b;">|</span>
+  <span>Draws <b id="fm-draws" style="color:#fb923c;">--</b></span>
 </div>
 
 <!-- Live Mass-Instancing Proteome Crowd Telemetry Bar (100k-500k+ real PDB copies!) -->
@@ -824,7 +838,32 @@ vec3 paletteSubunit(int dom, int flags, float chg) {
   bool isReact = (flags & 2) != 0;
   bool isLipidTail = (!isPocket && !isReact && abs(chg) < 0.05);
   vec3 base;
-  if (u_scene_kind == 5) {
+  if (u_scene_kind == 7) {
+    // Stage B Full Mature Mammalian Mitochondrion (1.0 x 0.45 um, 7 Cristae, 6 mtDNA):
+    // 0=OMM steel-blue, 1=IBM slate-teal, 2=7 Cristae (olive walls / amber cardiolipin tips),
+    // 3=MICOS junctions turquoise, 4=6 circular mtDNA lime-emerald, 5=nascent mt-mRNA rose-coral
+    base = isPocket ? vec3(0.32, 0.40, 0.52) : vec3(0.24, 0.44, 0.66);
+    if (dom == 1) base = isPocket ? vec3(0.36, 0.44, 0.54) : vec3(0.28, 0.50, 0.64);
+    else if (dom == 2) base = isReact ? vec3(0.94, 0.72, 0.28) : vec3(0.50, 0.44, 0.32);
+    else if (dom == 3) base = vec3(0.20, 0.88, 0.92);
+    else if (dom == 4) base = vec3(0.36, 0.96, 0.58);
+    else if (dom == 5) base = vec3(0.98, 0.44, 0.68);
+    return base;
+  } else if (u_scene_kind == 6) {
+    // Stage 1 Functional E. coli Microanatomy (3-Shell Envelope + Supercoiled Nucleoid + Plasmids + Polysomes):
+    // 0=OM (LPS sea-emerald / PL slate), 1=Peptidoglycan wall (amber hoops / coral cross-links),
+    // 2=IM (PE/PG/CL slate-indigo / core bronze), 3=4.6 Mb Supercoiled Nucleoid chartreuse-emerald,
+    // 4=90 nascent polysome mRNA strands magenta-coral, 5=FtsZ Z-ring violet / MreB helices sky-cyan,
+    // 6=28 circular Plasmids electric-cyan / 140 free cytoplasmic RNAs warm peach-coral
+    base = isReact ? vec3(0.14, 0.74, 0.66) : (isLipidTail ? vec3(0.36, 0.34, 0.28) : vec3(0.22, 0.44, 0.58));
+    if (dom == 1) base = isPocket ? vec3(0.96, 0.52, 0.34) : vec3(0.88, 0.66, 0.28);
+    else if (dom == 2) base = isLipidTail ? vec3(0.44, 0.38, 0.30) : vec3(0.28, 0.46, 0.68);
+    else if (dom == 3) base = vec3(0.34, 0.94, 0.52);
+    else if (dom == 4) base = vec3(0.98, 0.38, 0.68);
+    else if (dom == 5) base = isReact ? vec3(0.70, 0.44, 0.98) : vec3(0.28, 0.78, 0.94);
+    else if (dom == 6) base = isReact ? vec3(0.98, 0.64, 0.36) : vec3(0.22, 0.92, 0.98);
+    return base;
+  } else if (u_scene_kind == 5) {
     // Stage A 1-Ribosome-Scale Mitochondrial Matrix Factors (4 new real RCSB PDBs):
     // 0=4PJ1 HSP60-HSP10 Chaperonin (champagne-gold), 1=1D2E mtEF-Tu (aqua-mint),
     // 2=4MYT mtEF-G1 (royal periwinkle), 3=1UVZ TRX2 (coral-rose)
@@ -1061,6 +1100,16 @@ void main() {
         p_flex.x += sin(u_time * 1.25 + dom_phase + phase.y + phase.z * 0.7) * amp;
         p_flex.y += cos(u_time * 1.08 + dom_phase * 0.7 + phase.z - phase.x * 0.6) * amp;
         p_flex.z += sin(u_time * 1.42 - dom_phase * 0.5 + phase.x + phase.y * 0.8) * amp;
+      } else if (u_scene_kind == 6 || u_scene_kind == 7) {
+        // Gentle real-time thermal breathing/drift on mobile nucleic acids (Nucleoid, Plasmids, mRNA, mtDNA!)
+        bool isMobileNA = (u_scene_kind == 6 && (dom == 3 || dom == 4 || dom == 6)) || (u_scene_kind == 7 && (dom == 4 || dom == 5));
+        if (isMobileNA) {
+          float amp = u_breathe * ((dom == 6 || dom == 4) ? 14.0 : 8.0);
+          vec3 phase = local_p * 0.0028;
+          p_flex.x += sin(u_time * 0.95 + phase.y + phase.z) * amp;
+          p_flex.y += cos(u_time * 0.85 + phase.z - phase.x) * amp;
+          p_flex.z += sin(u_time * 1.05 + phase.x + phase.y) * amp;
+        }
       } else {
         float r_core = length(local_p);
         float amp = u_breathe * (0.28 + 0.0055 * r_core);
@@ -1130,6 +1179,8 @@ void main() {
     else if (u_color_mode == 3) v_albedo = paletteCPK(el);
     else v_albedo = vec3(0.76, 0.81, 0.88);
     v_emissive = ((u_color_mode == 1) && ((flags & 2) != 0)) ? 0.55 : (((u_color_mode == 1) && ((flags & 1) != 0)) ? 0.16 : 0.0);
+    if (u_scene_kind == 6 && (dom == 4 || dom == 6 || (dom == 5 && (flags & 2) != 0))) v_emissive = max(v_emissive, 0.28);
+    if (u_scene_kind == 7 && (dom == 3 || dom == 4 || dom == 5)) v_emissive = max(v_emissive, 0.25);
   }
 
   gl_Position = u_proj * vec4(quad_v, 1.0);
@@ -1214,6 +1265,7 @@ uniform int u_cut_enabled;
 uniform float u_time;
 uniform float u_animate;
 uniform float u_min_px_rad;  // world-radius per Angstrom-depth floor (~0.55 px) so 2 um real atoms never pinhole!
+uniform float u_atom_rad_boost;
 uniform vec3 u_cam_pos;
 
 flat out vec3 v_center_view;
@@ -1294,8 +1346,8 @@ void main() {
   }
 
   float zAbs = -center_v.z;
-  // Sub-pixel radius floor (~0.55 px) keeps distant real atoms watertight without altering close-up vdW radii!
-  float rad_eff = max(rad, zAbs * u_min_px_rad);
+  // Progressive real-atom radius boost + sub-pixel floor keeps thinned distant atoms watertight without inflating close-up vdW radii!
+  float rad_eff = max(rad * u_atom_rad_boost, zAbs * u_min_px_rad);
   float dist = length(center_v);
   float sinA = clamp(rad_eff / max(dist, rad_eff + 0.01), 0.0, 0.92);
   float scale = rad_eff * inversesqrt(max(1.0 - sinA * sinA, 0.05)) * 1.04;
@@ -4873,8 +4925,113 @@ function createClosedMitoSim(cmMeta) {
   return { step, reset, setPreset, setExtPressure, deformPoint, maxSpheres: MAX_SPHERES };
 }
 
+/* ===================== Reusable Multi-Species Blue-Noise Real-Atom Instanced Renderer ===================== */
+function createInstancedBioEngine(gl, instProg, speciesList, tmplXYZR, tmplRGBA, instancesData) {
+  const ATLAS_W = 1024;
+  const atlasCount = tmplXYZR.length / 4;
+  const ATLAS_H = Math.max(1, Math.ceil(atlasCount / ATLAS_W));
+  const makeTex = (src) => {
+    const padded = new Float32Array(ATLAS_W * ATLAS_H * 4);
+    padded.set(src);
+    const t = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, ATLAS_W, ATLAS_H, 0, gl.RGBA, gl.FLOAT, padded);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    return t;
+  };
+  const texXYZR = makeTex(tmplXYZR);
+  const texRGBA = makeTex(tmplRGBA);
+
+  // Sort instances into contiguous species slices so each species renders in 1 drawArraysInstanced call!
+  const nSp = speciesList.length;
+  const nInst = instancesData.length / 8;
+  const spCounts = new Int32Array(nSp);
+  for (let i = 0; i < nInst; i++) {
+    const sid = Math.max(0, Math.min(nSp - 1, Math.round(instancesData[i * 8 + 6])));
+    spCounts[sid]++;
+  }
+  const spOffsets = new Int32Array(nSp);
+  let acc = 0;
+  for (let s = 0; s < nSp; s++) { spOffsets[s] = acc; acc += spCounts[s]; }
+  const writePtr = new Int32Array(spOffsets);
+  const sorted = new Float32Array(nInst * 8);
+  for (let i = 0; i < nInst; i++) {
+    const o = i * 8;
+    const sid = Math.max(0, Math.min(nSp - 1, Math.round(instancesData[o + 6])));
+    const d = (writePtr[sid]++) * 8;
+    for (let k = 0; k < 8; k++) sorted[d + k] = instancesData[o + k];
+    sorted[d + 6] = 0; // species mask filtering is handled cleanly per species slice on CPU!
+  }
+
+  const vbo = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+  gl.bufferData(gl.ARRAY_BUFFER, sorted, gl.STATIC_DRAW);
+  const vao = gl.createVertexArray();
+  gl.bindVertexArray(vao);
+  gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+  gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 32, 0); gl.vertexAttribDivisor(0, 1);
+  gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 32, 16); gl.vertexAttribDivisor(1, 1);
+  gl.bindVertexArray(null);
+
+  const iLoc = (n) => gl.getUniformLocation(instProg, n);
+  const IU = {
+    view: iLoc("u_view"), proj: iLoc("u_proj"), depthAB: iLoc("u_depth_ab"),
+    atlasXYZR: iLoc("u_atlas_xyzr"), atlasRGBA: iLoc("u_atlas_rgba"),
+    atlasOff: iLoc("u_atlas_offset"), spMask: iLoc("u_species_mask"),
+    cutPlane: iLoc("u_cut_plane"), cutPlaneView: iLoc("u_cut_plane_view"),
+    cutEnabled: iLoc("u_cut_enabled"), time: iLoc("u_time"), animate: iLoc("u_animate"),
+    minPxRad: iLoc("u_min_px_rad"), atomRadBoost: iLoc("u_atom_rad_boost"), camPos: iLoc("u_cam_pos"),
+  };
+
+  function draw(view, proj, eye, cutN, cutOff, cutNV, cutDV, cutOn, tSec, animate, spMask, canvasH, camDist) {
+    const minPxRad = 0.65 / Math.max(1.0, 0.5 * canvasH * proj[5]);
+    const ratio = (camDist <= 1400.0) ? 1.0 : Math.max(0.14, Math.min(1.0, Math.pow(1400.0 / camDist, 1.25)));
+
+    gl.useProgram(instProg);
+    gl.uniformMatrix4fv(IU.view, false, view);
+    gl.uniformMatrix4fv(IU.proj, false, proj);
+    gl.uniform2f(IU.depthAB, 0.5 - 0.5 * proj[10], -0.5 * proj[14]);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, texXYZR); gl.uniform1i(IU.atlasXYZR, 0);
+    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, texRGBA); gl.uniform1i(IU.atlasRGBA, 1);
+    gl.uniform1i(IU.spMask, 0x7F);
+    gl.uniform4f(IU.cutPlane, cutN[0], cutN[1], cutN[2], cutOff);
+    gl.uniform4f(IU.cutPlaneView, cutNV[0], cutNV[1], cutNV[2], cutDV);
+    gl.uniform1i(IU.cutEnabled, cutOn ? 1 : 0);
+    gl.uniform1f(IU.time, tSec);
+    gl.uniform1f(IU.animate, animate ? 0.25 : 0.0);
+    gl.uniform1f(IU.minPxRad, minPxRad);
+    gl.uniform3f(IU.camPos, eye[0], eye[1], eye[2]);
+
+    gl.bindVertexArray(vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+    let drawCalls = 0, renderedAtoms = 0;
+    for (let s = 0; s < nSp; s++) {
+      if ((spMask & (1 << s)) === 0 || spCounts[s] === 0) continue;
+      const aInfo = speciesList[s].atoms;
+      const drawAtoms = Math.min(aInfo.count, Math.max(36, Math.round(aInfo.count * ratio)));
+      const effR = drawAtoms / Math.max(1, aInfo.count);
+      const radBoost = (effR >= 0.999) ? 1.0 : Math.min(2.2, 1.0 / Math.pow(effR, 0.42));
+      const byteOff = spOffsets[s] * 32;
+      gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 32, byteOff);
+      gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 32, byteOff + 16);
+      gl.uniform1i(IU.atlasOff, aInfo.offset);
+      gl.uniform1f(IU.atomRadBoost, radBoost);
+      gl.drawArraysInstanced(gl.TRIANGLES, 0, 3 * drawAtoms, spCounts[s]);
+      drawCalls++;
+      renderedAtoms += drawAtoms * spCounts[s];
+    }
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, null);
+    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, null);
+    return { drawCalls, renderedAtoms };
+  }
+  return { draw };
+}
+
 /* ===================== Zero-LOD Full-Atom 6-Plane Frustum + Software Hi-Z Occlusion Engine ===================== */
-function createMassCrowdEngine(gl, instProg, crowdMeta, xyzrData, rgbaData) {
+function createMassCrowdEngine(gl, instProg, crowdMeta, xyzrData, rgbaData, polysomeRibos = null) {
   const species = crowdMeta.species; // 7 real RCSB PDBs (100% REAL ATOMS ONLY — ZERO LOD stand-ins!)
   const [capHalfX, capRad] = crowdMeta.cell_capsule_a || [6000.0, 4200.0];
 
@@ -4905,7 +5062,7 @@ function createMassCrowdEngine(gl, instProg, crowdMeta, xyzrData, rgbaData) {
     spMask: iLoc("u_species_mask"), cutPlane: iLoc("u_cut_plane"),
     cutPlaneView: iLoc("u_cut_plane_view"), cutEnabled: iLoc("u_cut_enabled"),
     time: iLoc("u_time"), animate: iLoc("u_animate"),
-    minPxRad: iLoc("u_min_px_rad"), camPos: iLoc("u_cam_pos"),
+    minPxRad: iLoc("u_min_px_rad"), atomRadBoost: iLoc("u_atom_rad_boost"), camPos: iLoc("u_cam_pos"),
   };
   const spColorFlat = new Float32Array(7 * 3);
   const spAtomCnt = new Int32Array(7);
@@ -5037,6 +5194,7 @@ function createMassCrowdEngine(gl, instProg, crowdMeta, xyzrData, rgbaData) {
       [  35,  85, -130, 4], // 1UVZ TRX
     ];
 
+    const nPoly = polysomeRibos ? Math.min(nCopies - heroCoords.length, Math.floor(polysomeRibos.length / 5)) : 0;
     const halfX = capHalfX, rad = capRad;
     const totalLen = 2 * halfX + 2 * rad;
 
@@ -5046,6 +5204,15 @@ function createMassCrowdEngine(gl, instProg, crowdMeta, xyzrData, rgbaData) {
         [x, y, z, spId] = heroCoords[i];
         yaw = rng() * 6.283185;
         pit = (rng() - 0.5) * 3.14159;
+      } else if (i < heroCoords.length + nPoly) {
+        // Beads-on-a-string 7K00 70S Polysomes threaded directly onto the 90 nascent mRNA strands!
+        const po = (i - heroCoords.length) * 5;
+        x = polysomeRibos[po + 0];
+        y = polysomeRibos[po + 1];
+        z = polysomeRibos[po + 2];
+        yaw = polysomeRibos[po + 3];
+        pit = polysomeRibos[po + 4];
+        spId = 1; // 7K00 70S Ribosome!
       } else {
         const u = rng();
         spId = 0;
@@ -5132,8 +5299,10 @@ function createMassCrowdEngine(gl, instProg, crowdMeta, xyzrData, rgbaData) {
   const spBuckets = Array.from({ length: 7 }, () => []);
   const visBricks = [];
 
-  function updateVisibility(eye, view, proj, cutN, cutOff, cutOn, spMask) {
-    const camKey = `${Math.round(eye[0]/8)},${Math.round(eye[1]/8)},${Math.round(eye[2]/8)},${view[2].toFixed(3)},${view[6].toFixed(3)},${view[10].toFixed(3)},${cutOn?Math.round(cutOff):"off"},${spMask}`;
+  function updateVisibility(eye, view, proj, cutN, cutOff, cutOn, spMask, camDist = 15800.0) {
+    const useHorizonCull = (camDist < 4800.0);
+    const farCut = useHorizonCull ? Math.max(3400.0, camDist * 2.15) : 1e9;
+    const camKey = `${Math.round(eye[0]/8)},${Math.round(eye[1]/8)},${Math.round(eye[2]/8)},${view[2].toFixed(3)},${view[6].toFixed(3)},${view[10].toFixed(3)},${cutOn?Math.round(cutOff):"off"},${spMask},${useHorizonCull?Math.round(farCut/40):"full"}`;
     if (camKey === lastCamKey) return;
     lastCamKey = camKey;
 
@@ -5143,13 +5312,14 @@ function createMassCrowdEngine(gl, instProg, crowdMeta, xyzrData, rgbaData) {
     visBricks.length = 0;
 
     const v2 = view[2], v6 = view[6], v10 = view[10], v14 = view[14];
+    const av2 = Math.abs(v2), av6 = Math.abs(v6), av10 = Math.abs(v10);
     const fp = frustumPlanes;
     const cn0 = cutN[0], cn1 = cutN[1], cn2 = cutN[2];
     const acn0 = Math.abs(cn0), acn1 = Math.abs(cn1), acn2 = Math.abs(cn2);
 
     let culledFrustum = 0, culledCut = 0, visCount = 0, atomsQueued = 0;
 
-    // Exact 6-Plane View-Frustum + Cutaway culling across all 1,024 spatial bricks (ZERO Hi-Z holes or budget drops!)
+    // Exact 6-Plane View-Frustum + Cutaway + Depth-Fog Horizon culling across all 1,024 spatial bricks
     for (let b = 0; b < N_BRICKS; b++) {
       const bStart = brickStart[b], bEnd = brickStart[b + 1];
       const bCnt = bEnd - bStart;
@@ -5165,6 +5335,10 @@ function createMassCrowdEngine(gl, instProg, crowdMeta, xyzrData, rgbaData) {
       const fState = aabbFrustumClassify(bb[0], bb[1], bb[2], bb[3] + 165.0, bb[4] + 165.0, bb[5] + 165.0);
       if (fState === 0) { culledFrustum += bCnt; continue; }
       const vz = v2 * bb[0] + v6 * bb[1] + v10 * bb[2] + v14;
+      if (useHorizonCull) {
+        const bRad = bb[3] * av2 + bb[4] * av6 + bb[5] * av10 + 165.0;
+        if (-vz - bRad > farCut) { culledFrustum += bCnt; continue; }
+      }
       visBricks.push({ b, z: -vz, fState, cutState });
     }
 
@@ -5250,11 +5424,16 @@ function createMassCrowdEngine(gl, instProg, crowdMeta, xyzrData, rgbaData) {
     };
   }
 
-  function draw(view, proj, eye, cutN, cutOff, cutNV, cutDV, cutOn, tSec, animate, spMask, canvasH = 840) {
-    updateVisibility(eye, view, proj, cutN, cutOff, cutOn, spMask);
+  function draw(view, proj, eye, cutN, cutOff, cutNV, cutDV, cutOn, tSec, animate, spMask, canvasH = 840, camDist = 15800.0) {
+    updateVisibility(eye, view, proj, cutN, cutOff, cutOn, spMask, camDist);
 
     // Subtle 0.65-px minimum screen radius keeps 2 um real atoms crisp without inflating close-up vdW radii!
     const minPxRad = 0.65 / Math.max(1.0, 0.5 * canvasH * proj[5]);
+
+    // Distance-adaptive progressive real-atom prefix fraction (100% atoms <= 1650 A; farthest-point blue-noise prefix beyond!)
+    const ratio = (camDist <= 1650.0)
+      ? 1.0
+      : Math.max(0.075, Math.min(1.0, Math.pow(1650.0 / camDist, 1.45)));
 
     gl.useProgram(instProg);
     gl.uniformMatrix4fv(IU.view, false, view);
@@ -5270,19 +5449,30 @@ function createMassCrowdEngine(gl, instProg, crowdMeta, xyzrData, rgbaData) {
     gl.uniform1f(IU.time, tSec);
     gl.uniform1f(IU.animate, animate ? 1.0 : 0.0);
     gl.uniform1f(IU.minPxRad, minPxRad);
+    gl.uniform1f(IU.atomRadBoost, 1.0);
     gl.uniform3f(IU.camPos, eye[0], eye[1], eye[2]);
 
     let drawCalls = 0;
+    let renderedSpheres = 0;
     if (drawBatches.length > 0) {
       gl.bindVertexArray(visVAO);
       gl.bindBuffer(gl.ARRAY_BUFFER, visVBO);
       for (const b of drawBatches) {
         const aInfo = species[b.spId].atoms;
+        const drawAtomCount = (ratio >= 0.9999)
+          ? aInfo.count
+          : Math.min(aInfo.count, Math.max(32, Math.round(aInfo.count * ratio)));
+        const effRatio = drawAtomCount / Math.max(1, aInfo.count);
+        const radBoost = (effRatio >= 0.9999)
+          ? 1.0
+          : Math.min(2.4, 1.0 / Math.pow(effRatio, 0.42));
         const byteOff = b.start * 32;
         gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 32, byteOff);
         gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 32, byteOff + 16);
         gl.uniform1i(IU.atlasOff, aInfo.offset);
-        gl.drawArraysInstanced(gl.TRIANGLES, 0, 3 * aInfo.count, b.count);
+        gl.uniform1f(IU.atomRadBoost, radBoost);
+        gl.drawArraysInstanced(gl.TRIANGLES, 0, 3 * drawAtomCount, b.count);
+        renderedSpheres += drawAtomCount * b.count;
         drawCalls++;
       }
     }
@@ -5292,10 +5482,11 @@ function createMassCrowdEngine(gl, instProg, crowdMeta, xyzrData, rgbaData) {
 
     const cullPct = totalCopies > 0 ? ((1.0 - stats.visible / totalCopies) * 100.0) : 0.0;
     return {
-      totalCopies, effectiveAtoms, renderedSpheres: stats.atomsRendered, drawCalls,
+      totalCopies, effectiveAtoms, renderedSpheres, drawCalls,
       visible: stats.visible, culledFrustum: stats.culledFrustum,
       culledCut: stats.culledCut,
       cullPct, lodCpuMs: stats.cpuMs,
+      atomRatio: ratio,
     };
   }
 
@@ -5312,8 +5503,8 @@ async function boot() {
     return;
   }
 
-  // Fetch all 7 scenes in parallel (70S Ribosome + Crista + Closed Stage A + Whole-Cell + Replisome + Self-Stitch + Mass Crowd)
-  const [riboMetaR, riboBinR, mitoMetaR, mitoBinR, cmMetaR, cmBinR, cmRiboBinR, cmFacBinR, wcMetaR, wcBinR, repMetaR, repBinR, st6MetaR, st6BinR, st1MetaR, st1BinR, crMetaR, crXyzrR, crRgbaR] = await Promise.all([
+  // Fetch all 8 scenes in parallel (70S + Crista + Closed Stage A + Full Mito Stage B + Whole-Cell + Replisome + Self-Stitch + Whole E. coli Stage 1)
+  const [riboMetaR, riboBinR, mitoMetaR, mitoBinR, cmMetaR, cmBinR, cmRiboBinR, cmFacBinR, wcMetaR, wcBinR, repMetaR, repBinR, st6MetaR, st6BinR, st1MetaR, st1BinR, crMetaR, crXyzrR, crRgbaR, ecMetaR, ecStructR, ecTXyzrR, ecTRgbaR, ecArchR, ecPolyR, fmMetaR, fmStructR, fmTXyzrR, fmTRgbaR, fmInstR] = await Promise.all([
     fetch("/api/meta"),
     fetch("/api/atoms_shell.bin"),
     fetch("/api/mito/meta"),
@@ -5333,6 +5524,17 @@ async function boot() {
     fetch("/api/crowd/meta"),
     fetch("/api/crowd/xyzr.bin"),
     fetch("/api/crowd/rgba.bin"),
+    fetch("/api/ecoli/meta"),
+    fetch("/api/ecoli/structure.bin"),
+    fetch("/api/ecoli/tmpl_xyzr.bin"),
+    fetch("/api/ecoli/tmpl_rgba.bin"),
+    fetch("/api/ecoli/arch_instances.bin"),
+    fetch("/api/ecoli/polysomes.bin"),
+    fetch("/api/full_mito/meta"),
+    fetch("/api/full_mito/structure.bin"),
+    fetch("/api/full_mito/tmpl_xyzr.bin"),
+    fetch("/api/full_mito/tmpl_rgba.bin"),
+    fetch("/api/full_mito/instances.bin"),
   ]);
   const riboMeta = await riboMetaR.json();
   const riboShellData = new Float32Array(await riboBinR.arrayBuffer());
@@ -5353,6 +5555,17 @@ async function boot() {
   const crowdMeta = await crMetaR.json();
   const crowdXYZR = new Float32Array(await crXyzrR.arrayBuffer());
   const crowdRGBA = new Float32Array(await crRgbaR.arrayBuffer());
+  const ecoliMeta = await ecMetaR.json();
+  const ecoliStructData = new Float32Array(await ecStructR.arrayBuffer());
+  const ecoliTmplXYZR = new Float32Array(await ecTXyzrR.arrayBuffer());
+  const ecoliTmplRGBA = new Float32Array(await ecTRgbaR.arrayBuffer());
+  const ecoliArchInst = new Float32Array(await ecArchR.arrayBuffer());
+  const ecoliPolysomes = new Float32Array(await ecPolyR.arrayBuffer());
+  const fmMeta = await fmMetaR.json();
+  const fmStructData = new Float32Array(await fmStructR.arrayBuffer());
+  const fmTmplXYZR = new Float32Array(await fmTXyzrR.arrayBuffer());
+  const fmTmplRGBA = new Float32Array(await fmTRgbaR.arrayBuffer());
+  const fmInstData = new Float32Array(await fmInstR.arrayBuffer());
   let riboFullData = null;
 
   // Populate Benchmark Modal
@@ -5382,7 +5595,9 @@ async function boot() {
   const geomProg = linkProgram(gl, GEOM_VS, GEOM_FS);
   const instProg = linkProgram(gl, INST_VS, GEOM_FS);
   const postProg = linkProgram(gl, POST_VS, POST_FS);
-  const crowdEngine = createMassCrowdEngine(gl, instProg, crowdMeta, crowdXYZR, crowdRGBA);
+  const crowdEngine = createMassCrowdEngine(gl, instProg, crowdMeta, crowdXYZR, crowdRGBA, ecoliPolysomes);
+  const ecoliArchEngine = createInstancedBioEngine(gl, instProg, ecoliMeta.templates, ecoliTmplXYZR, ecoliTmplRGBA, ecoliArchInst);
+  const fmBioEngine = createInstancedBioEngine(gl, instProg, fmMeta.species, fmTmplXYZR, fmTmplRGBA, fmInstData);
   window.__msCrowd = crowdEngine;
 
   // Single circumscribing equilateral triangle per sphere impostor (-25% VS invocations, -50% triangles, zero quad-seam overdraw)
@@ -5413,6 +5628,8 @@ async function boot() {
   const riboShellMesh = makeAtomVAO(riboShellData);
   let riboFullMesh = null;
   const mitoMesh = makeAtomVAO(mitoAtomData);
+  const ecoliStructMesh = makeAtomVAO(ecoliStructData);
+  const fmStructMesh = makeAtomVAO(fmStructData);
   const repMesh = makeAtomVAO(repAtomData);
   const stitchMeshes = {
     "6N7V": makeAtomVAO(stitchAssets["6N7V"].data),
@@ -5760,24 +5977,41 @@ async function boot() {
       } },
       { id: "array", label: "27× Array", fn: () => { cam.tTarget = [0, 0, 0]; cam.tDist = 920; cam.tYaw = 0.65; cam.tPitch = 0.36; setCut(false, 0); setCopies(27); setColorMode(0); } },
     ],
+    full_mito: [
+      { id: "fm_whole", label: "Full Mito (1 µm · 7 Cristae)", fn: () => { cam.tTarget = [0, 0, 0]; cam.tDist = 7400; cam.tYaw = 0.14; cam.tPitch = 0.16; state.cutAxis = "tunnel"; syncCutAxisUI(); setCut(true, 0); } },
+      { id: "fm_cr",    label: "Cristae & F0F1 Tips (250 nm)", fn: () => { cam.tTarget = [0, -350, -80]; cam.tDist = 1950; cam.tYaw = 0.16; cam.tPitch = 0.12; state.cutAxis = "tunnel"; syncCutAxisUI(); setCut(true, 0); } },
+      { id: "fm_dna",   label: "mtDNA & 55S Matrix (80 nm)", fn: () => { cam.tTarget = [-400, 480, -80]; cam.tDist = 720; cam.tYaw = 0.10; cam.tPitch = 0.08; state.cutAxis = "tunnel"; syncCutAxisUI(); setCut(true, 60); } },
+      { id: "fm_seal",  label: "Sealed OMM VDAC1 (1 µm)", fn: () => { cam.tTarget = [0, 0, 0]; cam.tDist = 8400; cam.tYaw = 0.42; cam.tPitch = 0.24; setCut(false, 0); } },
+    ],
     crowd: [
-      { id: "cr_whole", label: "Whole E. coli (2 µm)", fn: () => { cam.tTarget = [0, 0, 0]; cam.tDist = 15800; cam.tYaw = 0.14; cam.tPitch = 0.18; state.cutAxis = "tunnel"; syncCutAxisUI(); setCut(true, 0); } },
-      { id: "cr_mid",   label: "Cytoplasm Crowd (400 nm)", fn: () => { cam.tTarget = [0, 0, -40]; cam.tDist = 2850; cam.tYaw = 0.18; cam.tPitch = 0.14; state.cutAxis = "tunnel"; syncCutAxisUI(); setCut(true, 0); } },
+      { id: "cr_whole", label: "Whole E. coli (2 µm)", fn: () => { cam.tTarget = [0, 0, 0]; cam.tDist = 16400; cam.tYaw = 0.14; cam.tPitch = 0.18; state.cutAxis = "tunnel"; syncCutAxisUI(); setCut(true, 0); } },
+      { id: "cr_nuc",   label: "Nucleoid & Plasmids (400 nm)", fn: () => { cam.tTarget = [0, 950, -60]; cam.tDist = 3150; cam.tYaw = 0.16; cam.tPitch = 0.14; state.cutAxis = "tunnel"; syncCutAxisUI(); setCut(true, 0); } },
       { id: "cr_poly",  label: "Polysome Zone (100 nm)", fn: () => { cam.tTarget = [0, 0, -45]; cam.tDist = 860; cam.tYaw = 0.12; cam.tPitch = 0.10; state.cutAxis = "tunnel"; syncCutAxisUI(); setCut(true, 0); } },
       { id: "cr_atom",  label: "Single-Atom Dive (15 nm)", fn: () => { cam.tTarget = [0, 0, -45]; cam.tDist = 285; cam.tYaw = 0.10; cam.tPitch = 0.08; state.cutAxis = "tunnel"; syncCutAxisUI(); setCut(true, 60); } },
-      { id: "cr_full",  label: "Sealed Bacterium (2 µm)", fn: () => { cam.tTarget = [0, 0, 0]; cam.tDist = 17200; cam.tYaw = 0.42; cam.tPitch = 0.24; setCut(false, 0); } },
+      { id: "cr_full",  label: "Sealed OM & OmpF (2 µm)", fn: () => { cam.tTarget = [0, 0, 0]; cam.tDist = 18200; cam.tYaw = 0.42; cam.tPitch = 0.24; setCut(false, 0); } },
     ],
   };
 
   const SCENE_DOMAINS = {
+    full_mito: [
+      { id: 0, label: "OMM + 1020 VDAC1/TOM40", color: "#3d70a8" },
+      { id: 1, label: "IMM + 7 Cristae Folds", color: "#d6a648" },
+      { id: 2, label: "280 F0F1 Crista Tips", color: "#f5a83d" },
+      { id: 3, label: "720 OXPHOS Crista Walls", color: "#8f6be0" },
+      { id: 4, label: "6× mtDNA + 24 POLRMT", color: "#5cf594" },
+      { id: 5, label: "100× 55S + Matrix Factors", color: "#3894c7" },
+    ],
     crowd: [
       { id: 0, label: "EF-Tu 50% (1D2E)", color: "#33d6c7" },
-      { id: 1, label: "70S Ribo 12.5% (7K00)", color: "#3d94c7" },
+      { id: 1, label: "70S + 684 Polysomes (7K00)", color: "#3d94c7" },
       { id: 2, label: "PKM2 Glyc 12.5% (1T5A)", color: "#52d685" },
       { id: 3, label: "EF-G 10% (4MYT)", color: "#947af2" },
       { id: 4, label: "TRX 10% (1UVZ)", color: "#f27594" },
       { id: 5, label: "HSP60 2.5% (4PJ1)", color: "#f0bd57" },
-      { id: 6, label: "F0F1 2.5% (5ARA)", color: "#f59e42" },
+      { id: 6, label: "IM F0F1 2.5% (5ARA)", color: "#f59e42" },
+      { id: 7, label: "3-Shell Envelope + OmpF", color: "#24bdab" },
+      { id: 8, label: "4.6 Mb Nucleoid + RNAP/HU", color: "#57f085" },
+      { id: 9, label: "28 Plasmids + mRNA + FtsZ", color: "#38ebfa" },
     ],
     stitch6: [
       { id: 0, label: "Subunit A", color: "#33b8c7" },
@@ -5887,14 +6121,14 @@ async function boot() {
     pathEl.dataset.emax = eMax;
   }
 
-  const VALID_SCENES = new Set(["stitch", "replisome", "ribosome", "mito", "wholecell", "closed_mito", "crowd"]);
+  const VALID_SCENES = new Set(["stitch", "replisome", "ribosome", "mito", "wholecell", "closed_mito", "full_mito", "crowd"]);
 
   function applyScene(sceneName) {
     if (!VALID_SCENES.has(sceneName)) sceneName = "ribosome";
     state.scene = sceneName;
     try { localStorage.setItem("molescope.scene", sceneName); } catch (_) {}
     // In ribosome mode, hide static frozen 7K00 domain 3 by default so our live causal tRNAs & mRNA replace it cleanly!
-    state.domainMask = (sceneName === "mito" || sceneName === "closed_mito") ? 0x7FFF : (sceneName === "crowd" ? 0x7F : ((sceneName === "ribosome") ? 0x07 : 0x3F));
+    state.domainMask = (sceneName === "mito" || sceneName === "closed_mito") ? 0x7FFF : (sceneName === "crowd" ? 0x3FF : ((sceneName === "ribosome") ? 0x07 : 0x3F));
     wholeCellBridge.active = (sceneName === "wholecell");
     if ((sceneName === "mito" || sceneName === "wholecell") && mitoRiboBridge.onReset) {
       mitoRiboBridge.atpCredits = 2;
@@ -5913,12 +6147,14 @@ async function boot() {
     const isRep = sceneName === "replisome";
     const isMito = sceneName === "mito";
     const isCM = sceneName === "closed_mito";
+    const isFM = sceneName === "full_mito";
     const isWC = sceneName === "wholecell";
     const isCrowd = sceneName === "crowd";
-    const isRibo = !isSt && !isRep && !isMito && !isCM && !isWC && !isCrowd;
+    const isRibo = !isSt && !isRep && !isMito && !isCM && !isFM && !isWC && !isCrowd;
     document.getElementById("ribo-bar").style.display = isRibo ? "flex" : "none";
     document.getElementById("mito-bar").style.display = isMito ? "flex" : "none";
     document.getElementById("cm-bar").style.display = isCM ? "flex" : "none";
+    document.getElementById("fm-bar").style.display = isFM ? "flex" : "none";
     document.getElementById("wc-bar").style.display = isWC ? "flex" : "none";
     document.getElementById("crowd-bar").style.display = isCrowd ? "flex" : "none";
     document.getElementById("stitch-bar").style.display = isSt ? "flex" : "none";
@@ -5931,15 +6167,19 @@ async function boot() {
     document.getElementById("sec-rep-ctrl").style.display = isRep ? "flex" : "none";
     document.getElementById("sec-ribo-geom").style.display = isRibo ? "flex" : "none";
     document.getElementById("row-speed").style.display = "flex";
-    document.getElementById("lbl-motion").textContent = isCrowd ? "310 K GPU Thermal Crowd" : (isCM ? "Live Closed Stoichiometry" : (isWC ? "Live Whole-Cell Cascade" : (isMito ? "Live OXPHOS Coupling" : (isSt ? "310 K Thermal Breathing" : (isRep ? "Replisome Harmony" : "Live Rodnina Ratchet")))));
+    document.getElementById("lbl-motion").textContent = isCrowd ? "310 K GPU Thermal Crowd & Plasmids" : (isFM ? "310 K Organelle Thermal Dynamics" : (isCM ? "Live Closed Stoichiometry" : (isWC ? "Live Whole-Cell Cascade" : (isMito ? "Live OXPHOS Coupling" : (isSt ? "310 K Thermal Breathing" : (isRep ? "Replisome Harmony" : "Live Rodnina Ratchet"))))));
     document.getElementById("lbl-ligands").textContent = isCM ? "Bath Fuel, Pi, CO2 & Carriers" : (isWC ? "Glucose, Ca2+, ATP & Carriers" : (isMito ? "Mobile Carriers (Q, Cyt c, H+)" : (isRep ? "Free AGTC & B-DNA" : "Ambient Cytoplasm Factors")));
-    document.getElementById("lbl-ligands").parentElement.style.display = (isSt || isCrowd) ? "none" : "flex";
+    document.getElementById("lbl-ligands").parentElement.style.display = (isSt || isCrowd || isFM) ? "none" : "flex";
 
     if (isCrowd) {
       const info = crowdEngine.getInfo();
       const effB = (info.effectiveAtoms / 1e9).toFixed(2);
       document.getElementById("prov-sub").textContent =
-        `7 Real PDBs · ${info.totalCopies.toLocaleString()} Copies · ${effB}B Effective Atoms · ZERO-LOD 100% Real Atoms (FOV + Cutaway + Back-Hemisphere)`;
+        `Stage 1 E. coli (10 Real PDBs) · 3-Shell Envelope + 4.6 Mb Nucleoid + 28 Plasmids + 684 Polysomes + ${info.totalCopies.toLocaleString()} Copies (${effB}B Atoms)`;
+    } else if (isFM) {
+      const effM = (fmMeta.effective_atoms / 1e6).toFixed(1);
+      document.getElementById("prov-sub").textContent =
+        `Stage B Full Mitochondrion (1.0 × 0.45 µm) · 7 Invaginated Cristae · 280 F0F1 Tips · 720 OXPHOS · 100× 55S · 6× mtDNA (${effM}M Source Atoms)`;
     } else if (isCM) {
       document.getElementById("prov-sub").textContent =
         `34 Real PDBs · ${cmMeta.provenance.full_atom_count.toLocaleString()} source atoms · 1-Ribo Scale · 1:2:3:6:4 OXPHOS · 12 ANT · 16 VDAC1 · Multi-Atom Bilayers`;
@@ -6256,7 +6496,7 @@ async function boot() {
   canvas.addEventListener("pointerup", () => { dragMode = null; });
   canvas.addEventListener("wheel", (e) => {
     e.preventDefault();
-    const maxD = state.scene === "crowd" ? 26000 : 2200;
+    const maxD = (state.scene === "crowd" || state.scene === "full_mito") ? 26000 : 2200;
     cam.tDist = Math.max(35, Math.min(maxD, cam.tDist * Math.exp(e.deltaY * 0.0012)));
   }, { passive: false });
 
@@ -8695,8 +8935,10 @@ async function boot() {
     const isRep = state.scene === "replisome";
     const isMito = state.scene === "mito";
     const isCM = state.scene === "closed_mito";
+    const isFM = state.scene === "full_mito";
     const isWC = state.scene === "wholecell";
     const isCrowd = state.scene === "crowd";
+    const isLarge = isCrowd || isFM;
     const simRunning = isSt ? state.stitchPlaying : state.ratchet;
 
     // Smart Idle Skip: when paused and camera/UI are settled, skip all WebGL passes (0% GPU burn!)
@@ -8710,7 +8952,7 @@ async function boot() {
       cam.target[1] + cam.dist * Math.sin(cam.pitch),
       cam.target[2] + cam.dist * Math.cos(cam.pitch) * Math.cos(cam.yaw),
     ];
-    const farPlane = isCrowd ? 65000.0 : cam.far;
+    const farPlane = isLarge ? 65000.0 : cam.far;
     const view = mat4LookAt(eye, cam.target, [0, 1, 0]);
     const proj = mat4Perspective(cam.fov, w / h, cam.near, farPlane);
     const tSec = now * 0.001;
@@ -8767,9 +9009,24 @@ async function boot() {
     };
 
     if (isCrowd) {
-      // GPU-driven 310 K thermal crowd (0 ms CPU simulation overhead for 500,000 copies!)
+      // GPU-driven 310 K thermal crowd + Stage 1 E. coli Microanatomy landmarks
       l1Pt = [0, 0, -40];
-      lm1.textContent = "7K00 70S + 1D2E EF-Tu Hero Zone";
+      l2Pt = [0, 4445, -40];
+      l3Pt = [-3600, 2600, -40];
+      l4Pt = [0, -4120, -40];
+      lm1.textContent = "4.6 Mb Supercoiled Nucleoid (2O97 HU + 6ALF RNAP)";
+      lm2.textContent = "3-Shell Envelope (OM 2OMF OmpF · PG · IM 5ARA)";
+      lm3.textContent = "28 Circular Plasmids + 684 Polysomes (7K00)";
+      lm4.textContent = "Mid-Cell FtsZ Z-Ring & MreB";
+    } else if (isFM) {
+      l1Pt = [0, -760, -40];
+      l2Pt = [-1200, 500, -40];
+      l3Pt = [0, 2250, -40];
+      l4Pt = [1600, -1450, -40];
+      lm1.textContent = "Crista Tip: 280× 5ARA F0F1 Dimer Rows";
+      lm2.textContent = "6× 16.6 kb Circular mtDNA + 4BOC POLRMT";
+      lm3.textContent = "OMM: 900× 2JK4 VDAC1 + 120× 7CK6 TOM40";
+      lm4.textContent = "7 Lamellar Cristae: 720 OXPHOS + 100× 55S";
     } else if (isCM) {
       lastCMOut = cmSim.step(dt, state.speed, state.ratchet);
       window.__msCMOut = lastCMOut;
@@ -8962,7 +9219,7 @@ async function boot() {
     }
 
     // Cutaway plane in world & view space
-    let cutN = (isRep || isCM || isCrowd) ? [0, 0, 1] : tunnelCutN;
+    let cutN = (isRep || isCM || isFM || isCrowd) ? [0, 0, 1] : tunnelCutN;
     if (state.cutAxis === "machinery") cutN = machCutN;
     else if (state.cutAxis === "view") cutN = v3.norm(v3.sub(eye, cam.target));
     else if (state.cutAxis === "y") cutN = [0, 1, 0];
@@ -9009,13 +9266,64 @@ async function boot() {
     gl.uniform1i(GU.sceneKind, (isMito || isWC || isCM) ? 3 : (isSt ? 2 : (isRep ? 1 : 0)));
 
     let renderedCount = 0;
+    let lastFMOut = null;
     if (isCrowd) {
+      // 1. Stage 1 E. coli Microanatomy Structural Shells (3-Shell Envelope + 4.6 Mb Supercoiled Nucleoid + 28 Plasmids + 90 mRNA + FtsZ/MreB)
+      const showEnv = (state.domainMask & (1 << 7)) !== 0;
+      const showNuc = (state.domainMask & (1 << 8)) !== 0;
+      const showPl  = (state.domainMask & (1 << 9)) !== 0;
+      const ecMask = (showEnv ? 0x07 : 0) | (showNuc ? 0x08 : 0) | (showPl ? 0x70 : 0);
+      if (ecMask !== 0) {
+        gl.uniform1i(GU.sceneKind, 6);
+        gl.uniform1i(GU.isLigand, 0);
+        gl.uniform1i(GU.domMask, ecMask);
+        gl.uniform3f(GU.copyOff, 0, 0, 0); gl.uniform2f(GU.copyCS, 1.0, 0.0);
+        gl.bindVertexArray(ecoliStructMesh.vao);
+        gl.drawArraysInstanced(gl.TRIANGLES, 0, 3, ecoliStructMesh.count);
+        renderedCount += ecoliStructMesh.count;
+      }
+      // 2. Stage 1 Real-PDB Architectural Complexes (1,600 OmpF Porins + 118 RNAP Hubs + 324 HU Dimers)
+      const archMask = (showEnv ? 1 : 0) | ((showNuc || showPl) ? 2 : 0) | (showNuc ? 4 : 0);
+      if (archMask !== 0) {
+        const archOut = ecoliArchEngine.draw(
+          view, proj, eye, cutN, state.cutOffset, cutNV, cutDV,
+          state.cutEnabled, tSec, state.ratchet, archMask, canvas.height || 840, cam.dist
+        );
+        renderedCount += archOut.renderedAtoms;
+      }
+      // 3. 200k-500k Blue-Noise Progressive Real-Atom Cytoplasmic Proteome + 684 Beads-on-a-String 70S Polysomes!
       lastCrowdOut = crowdEngine.draw(
         view, proj, eye, cutN, state.cutOffset, cutNV, cutDV,
-        state.cutEnabled, tSec, state.ratchet, state.domainMask & 0x7F, canvas.height || 840
+        state.cutEnabled, tSec, state.ratchet, state.domainMask & 0x7F, canvas.height || 840, cam.dist
       );
       window.__msCrowdOut = lastCrowdOut;
-      renderedCount = lastCrowdOut.renderedSpheres;
+      renderedCount += lastCrowdOut.renderedSpheres;
+    } else if (isFM) {
+      // Stage B Full Mature Mammalian Mitochondrion (1.0 x 0.45 um · 7 Invaginated Cristae · 6 mtDNA · 10 Real PDBs!)
+      const m = state.domainMask;
+      const fmStructMask = ((m & 1) ? 0x01 : 0) | ((m & 2) ? 0x0E : 0) | ((m & 16) ? 0x30 : 0);
+      if (fmStructMask !== 0) {
+        gl.uniform1i(GU.sceneKind, 7);
+        gl.uniform1i(GU.isLigand, 0);
+        gl.uniform1i(GU.domMask, fmStructMask);
+        gl.uniform3f(GU.copyOff, 0, 0, 0); gl.uniform2f(GU.copyCS, 1.0, 0.0);
+        gl.bindVertexArray(fmStructMesh.vao);
+        gl.drawArraysInstanced(gl.TRIANGLES, 0, 3, fmStructMesh.count);
+        renderedCount += fmStructMesh.count;
+      }
+      // Map 6 UI toggle bits -> 10 real mitochondrial PDB species (0=F0F1, 1=CI, 2=CIII, 3=CIV, 4=VDAC1, 5=TOM40, 6=55S, 7=HSP60, 8=mtEF-Tu, 9=POLRMT)
+      let fmSpMask = 0;
+      if (m & 1) fmSpMask |= (1 << 4) | (1 << 5);
+      if (m & 4) fmSpMask |= (1 << 0);
+      if (m & 8) fmSpMask |= (1 << 1) | (1 << 2) | (1 << 3);
+      if (m & 16) fmSpMask |= (1 << 9);
+      if (m & 32) fmSpMask |= (1 << 6) | (1 << 7) | (1 << 8);
+      lastFMOut = fmBioEngine.draw(
+        view, proj, eye, cutN, state.cutOffset, cutNV, cutDV,
+        state.cutEnabled, tSec, state.ratchet, fmSpMask, canvas.height || 840, cam.dist
+      );
+      window.__msFMOut = lastFMOut;
+      renderedCount += lastFMOut.renderedAtoms;
     } else if (isCM) {
       const dMask = state.domainMask & 0x3FFF;
       gl.uniform1i(GU.sceneKind, 3);
@@ -9219,10 +9527,10 @@ async function boot() {
     gl.uniform1f(PU.projY, proj[5]);
     gl.uniform3f(PU.zParams, 2.0 * cam.near * farPlane, farPlane + cam.near, farPlane - cam.near);
     gl.uniform1f(PU.ao, state.aoStrength);
-    gl.uniform1f(PU.aoWorld, isCrowd ? Math.max(14.0, Math.min(180.0, cam.dist * 0.014)) : 14.0);
+    gl.uniform1f(PU.aoWorld, isLarge ? Math.max(14.0, Math.min(180.0, cam.dist * 0.014)) : 14.0);
     gl.uniform1i(PU.aoTaps, tier.aoTaps);
     gl.uniform1f(PU.ink, state.inkStrength);
-    gl.uniform2f(PU.fogRange, isCrowd ? Math.max(280.0, cam.dist * 0.85) : 280.0, isCrowd ? Math.max(1750.0, cam.dist * 2.8) : 1750.0);
+    gl.uniform2f(PU.fogRange, isLarge ? Math.max(280.0, cam.dist * 0.85) : 280.0, isLarge ? Math.max(1750.0, cam.dist * 2.8) : 1750.0);
 
     gl.bindVertexArray(postVAO);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -9832,8 +10140,12 @@ async function boot() {
         document.getElementById("cr-l3").textContent = `${cr.cullPct.toFixed(1)}%`;
         document.getElementById("cr-draws").textContent = `${cr.drawCalls}`;
         document.getElementById("cr-cpu").textContent = cr.lodCpuMs.toFixed(2);
-        hudStat1El.innerHTML = `In-FOV <b class="hi">${cr.visible.toLocaleString()}</b> / ${cr.totalCopies.toLocaleString()} · Draws <b>${cr.drawCalls}</b>`;
-        hudStat2El.innerHTML = `100% Real Atoms · FOV+Cut Culling <b class="hi">${cr.cullPct.toFixed(1)}%</b>`;
+        hudStat1El.innerHTML = `In-FOV <b class="hi">${cr.visible.toLocaleString()}</b> / ${cr.totalCopies.toLocaleString()} · Draws <b>${cr.drawCalls + 4}</b>`;
+        hudStat2El.innerHTML = `Stage 1 E. coli · 28 Plasmids · 684 Polysomes · <b class="hi">${cr.cullPct.toFixed(1)}%</b> Culled`;
+      } else if (isFM && lastFMOut) {
+        document.getElementById("fm-draws").textContent = `${lastFMOut.drawCalls + 1}`;
+        hudStat1El.innerHTML = `Stage B Full Mito <b class="hi">1.0 × 0.45 µm</b> · Draws <b>${lastFMOut.drawCalls + 1}</b>`;
+        hudStat2El.innerHTML = `7 Cristae · 280 F0F1 · 720 OXPHOS · <b class="hi">100× 55S</b>`;
       } else if (isCM && lastCMOut) {
         const co = lastCMOut;
         const regEl = document.getElementById("cm-regime");
