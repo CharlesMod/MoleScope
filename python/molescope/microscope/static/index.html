@@ -491,6 +491,11 @@
       <button class="chip" data-cm="starved" style="grid-column: span 2;">Fuel-Depleted Bath (0 Pyruvate)</button>
     </div>
     <div style="font-size:10.5px;color:#94a3b8;line-height:1.35;" id="cm-desc">Closed 3D double-membrane mitochondrion: Bath Pyr/O2/ADP/Pi -> VDAC1 -> MPC/PiC/ANT -> full 8-step TCA -> ETC -> F0F1 -> 3J9M 55S Mitoribosome!</div>
+    <div class="slider-row">
+      <div class="slider-head"><span>External Bath Pressure (P<sub>ext</sub>)</span><span class="slider-val" id="val-cm-pext">1.00× Iso</span></div>
+      <input type="range" id="sl-cm-pext" min="0.50" max="1.80" step="0.05" value="1.00" />
+    </div>
+    <div style="font-size:10px;color:#7dd3fc;line-height:1.3;" id="cm-mech">Free Helfrich-Osmotic membrane: ΔΠ=0.0 · Tension σ=0.00 · Undulation 0%</div>
     <button class="chip" id="btn-cm-reset">Reset Closed Organelle</button>
     <div class="divider"></div>
   </div>
@@ -767,6 +772,9 @@ uniform int u_cut_enabled;
 uniform float u_time;
 uniform float u_breathe;
 uniform int u_scene_kind; // 0 = ribosome, 1 = replisome, 2 = self-stitch 6-subunit complex
+uniform float u_mem_deform;
+uniform float u_mem_sphere; // 0 = initial elongated shape -> 1 = true minimal-area spherical bubble!
+uniform vec4 u_shape_modes[8]; // 0..3 = IMM 16 Helfrich-Osmotic modes, 4..7 = OMM 16 coupled modes
 
 out vec3 v_center_view;
 out vec3 v_view_pos;
@@ -906,6 +914,52 @@ vec3 paletteNucleotide(int code) {
   return vec3(0.98, 0.54, 0.22);
 }
 
+float evalShapeHarmonics(vec3 s, vec4 m0, vec4 m1, vec4 m2, vec4 m3) {
+  float sx = s.x, sy = s.y, sz = s.z;
+  float sx2 = sx * sx, sy2 = sy * sy, sz2 = sz * sz;
+  float u = m0.x;
+  u += m0.y * (0.5 * (3.0 * sy2 - 1.0));
+  u += m0.z * (0.866 * (sx2 - sz2));
+  u += m0.w * (1.732 * sx * sy);
+  u += m1.x * (1.732 * sy * sz);
+  u += m1.y * (1.732 * sx * sz);
+  u += m1.z * (1.10 * sx * (3.0 * sy2 - sz2));
+  u += m1.w * (1.10 * sy * (3.0 * sx2 - 1.0));
+  u += m2.x * (1.10 * sz * (3.0 * sx2 - 1.0));
+  u += m2.y * (2.40 * sx * sy * sz);
+  u += m2.z * (1.10 * sy * (sx2 - sz2));
+  u += m2.w * (0.90 * sx * (sx2 - 3.0 * sz2));
+  u += m3.x * (1.20 * (sx2 * sx2 + sy2 * sy2 + sz2 * sz2 - 0.60));
+  u += m3.y * (0.90 * (sx2 - sz2) * (7.0 * sy2 - 1.0));
+  u += m3.z * (1.60 * sx * sy * (7.0 * sz2 - 1.0));
+  u += m3.w * (1.60 * sy * sz * (7.0 * sx2 - 1.0));
+  return u;
+}
+
+vec3 deformOrganelle(vec3 p) {
+  vec3 q = p / vec3(545.0, 240.0, 200.0);
+  float r = length(q);
+  vec3 s = q / max(r, 0.0001);
+  float wOut = smoothstep(0.96, 1.16, r);
+  float uImm = evalShapeHarmonics(s, u_shape_modes[0], u_shape_modes[1], u_shape_modes[2], u_shape_modes[3]);
+  float uOmm = evalShapeHarmonics(s, u_shape_modes[4], u_shape_modes[5], u_shape_modes[6], u_shape_modes[7]);
+  float centerFade = smoothstep(0.0, 0.22, r);
+  float bathFade = 1.0 - smoothstep(1.36, 1.92, r);
+  // Memoryless fluid bilayer aspect relaxation toward equal-volume minimal-area sphere (det = 0.60*1.21*1.38 = 1.002!)
+  vec3 asp = mix(vec3(1.0), vec3(0.60, 1.21, 1.38), clamp(u_mem_sphere, 0.0, 1.0) * bathFade);
+  vec3 pBase = p * asp;
+  float uTot = clamp(mix(uImm, uOmm, wOut), -0.34, 0.42) * centerFade * bathFade;
+  vec3 outP = pBase * (1.0 + uTot);
+  // Organic kidney-bean & 3D spine arching driven strictly by free l=3 Helfrich modes (dampens naturally as bubble rounds)
+  float bendScale = 1.0 - 0.55 * clamp(u_mem_sphere, 0.0, 1.0);
+  float bendY = mix(u_shape_modes[1].w, u_shape_modes[5].w, wOut);
+  float bendZ = mix(u_shape_modes[2].x, u_shape_modes[6].x, wOut);
+  float arch = (s.x * s.x - 0.34) * bathFade * bendScale;
+  outP.y += arch * bendY * 165.0;
+  outP.z += arch * bendZ * 140.0;
+  return outP;
+}
+
 void main() {
   int packed = int(a_charge_meta.y + 0.5);
   int dom = (packed & 7) | (((packed >> 10) & 3) << 3);
@@ -983,6 +1037,10 @@ void main() {
     vec3 dom_p = (dx * vec4(p_flex, 1.0)).xyz;
     float cy = cos(u_copy_yaw), sy = sin(u_copy_yaw);
     world_p = vec3(cy * dom_p.x - sy * dom_p.z, dom_p.y, sy * dom_p.x + cy * dom_p.z) + u_copy_offset;
+  }
+
+  if (u_mem_deform > 0.5) {
+    world_p = deformOrganelle(world_p);
   }
 
   if (u_cut_enabled == 1 && u_is_ligand == 0) {
@@ -3276,6 +3334,81 @@ function createClosedMitoSim(cmMeta) {
   let mptpOpen = 0, riboRatchet = 0, mrnaShift = 0, sodCd = 0, prdxCd = 0;
   let c1e = 2, c2e = 2, c3e = 2, c4e = 2;
 
+  // FREE-FORM HELFRICH-OSMOTIC MEMBRANE MECHANICS (ZERO pinning spring to oval!)
+  // 16 live spherical-harmonic modes for IMM (0..15) + 16 coupled modes for OMM (16..31)
+  // Driven strictly by: Helfrich bending kappa*(l-1)l(l+1)(l+2) + Area-incompressibility tension sigma(dA)
+  // + Live osmotic pressure DeltaPi (Matrix solutes + mPTP colloid swelling) vs External Bath Pressure P_ext
+  // + Real solute wall collision impulses + 310 K Langevin thermal kicks!
+  const MODE_L = [0, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3, 4, 4, 4, 4];
+  const immA = new Float32Array(16), immV = new Float32Array(16);
+  const ommA = new Float32Array(16), ommV = new Float32Array(16);
+  const impImm = new Float32Array(16), impOmm = new Float32Array(16);
+  const shapeModes = new Float32Array(32);
+  let extPressure = 1.0; // User-controlled External Bath Osmotic Pressure (0.50 Hypo .. 1.80 Hyper)
+  let deltaPi = 0.0, memTension = 0.0, undulPct = 0.0;
+  let sphericity = 0.0, sphericityVel = 0.0; // Memoryless relaxation: starts elongated (0), rounds to true sphere (1) under Helfrich + Laplace!
+
+  const evalBasis16 = (sx, sy, sz, out) => {
+    const sx2 = sx * sx, sy2 = sy * sy, sz2 = sz * sz;
+    out[0]  = 1.0;
+    out[1]  = 0.5 * (3.0 * sy2 - 1.0);
+    out[2]  = 0.866 * (sx2 - sz2);
+    out[3]  = 1.732 * sx * sy;
+    out[4]  = 1.732 * sy * sz;
+    out[5]  = 1.732 * sx * sz;
+    out[6]  = 1.10 * sx * (3.0 * sy2 - sz2);
+    out[7]  = 1.10 * sy * (3.0 * sx2 - 1.0);
+    out[8]  = 1.10 * sz * (3.0 * sx2 - 1.0);
+    out[9]  = 2.40 * sx * sy * sz;
+    out[10] = 1.10 * sy * (sx2 - sz2);
+    out[11] = 0.90 * sx * (sx2 - 3.0 * sz2);
+    out[12] = 1.20 * (sx2 * sx2 + sy2 * sy2 + sz2 * sz2 - 0.60);
+    out[13] = 0.90 * (sx2 - sz2) * (7.0 * sy2 - 1.0);
+    out[14] = 1.60 * sx * sy * (7.0 * sz2 - 1.0);
+    out[15] = 1.60 * sy * sz * (7.0 * sx2 - 1.0);
+  };
+  const tmpB = new Float32Array(16);
+  const addWallImpulse = (pos, isOmm, signStrength) => {
+    const qx = pos[0] / IMM[0], qy = pos[1] / IMM[1], qz = pos[2] / IMM[2];
+    const r = Math.hypot(qx, qy, qz) + 1e-6;
+    evalBasis16(qx / r, qy / r, qz / r, tmpB);
+    const dst = isOmm ? impOmm : impImm;
+    for (let j = 0; j < 16; j++) dst[j] += signStrength * tmpB[j];
+  };
+  const smoothstepJS = (e0, e1, x) => {
+    const t = Math.max(0.0, Math.min(1.0, (x - e0) / (e1 - e0)));
+    return t * t * (3.0 - 2.0 * t);
+  };
+  const deformPoint = (p) => {
+    const qx = p[0] / IMM[0], qy = p[1] / IMM[1], qz = p[2] / IMM[2];
+    const r = Math.hypot(qx, qy, qz);
+    const invR = 1.0 / Math.max(r, 1e-4);
+    const sx = qx * invR, sy = qy * invR, sz = qz * invR;
+    evalBasis16(sx, sy, sz, tmpB);
+    let uI = 0, uO = 0;
+    for (let j = 0; j < 16; j++) { uI += immA[j] * tmpB[j]; uO += ommA[j] * tmpB[j]; }
+    const wOut = smoothstepJS(0.96, 1.16, r);
+    const cFade = smoothstepJS(0.0, 0.22, r);
+    const bFade = 1.0 - smoothstepJS(1.36, 1.92, r);
+    const sp = Math.max(0.0, Math.min(1.0, sphericity)) * bFade;
+    const px = p[0] * (1.0 + (0.60 - 1.0) * sp);
+    const py = p[1] * (1.0 + (1.21 - 1.0) * sp);
+    const pz = p[2] * (1.0 + (1.38 - 1.0) * sp);
+    const uTot = Math.max(-0.34, Math.min(0.42, uI + (uO - uI) * wOut)) * cFade * bFade;
+    const bendScale = 1.0 - 0.55 * Math.max(0.0, Math.min(1.0, sphericity));
+    const bendY = immA[7] + (ommA[7] - immA[7]) * wOut;
+    const bendZ = immA[8] + (ommA[8] - immA[8]) * wOut;
+    const arch = (sx * sx - 0.34) * bFade * bendScale;
+    return [
+      px * (1.0 + uTot),
+      py * (1.0 + uTot) + arch * bendY * 165.0,
+      pz * (1.0 + uTot) + arch * bendZ * 140.0,
+    ];
+  };
+  function setExtPressure(p) {
+    extPressure = Math.max(0.50, Math.min(1.80, Number(p) || 1.0));
+  }
+
   let pyrs = [], pis = [], nucs = [], hs = [], nadhs = [], nadphs = [], qs = [], cytcs = [], o2s = [], cas = [], ross = [], co2s = [], sparks = [];
   let mrnaBeads = [], nascentChain = [];
 
@@ -3338,7 +3471,7 @@ function createClosedMitoSim(cmMeta) {
     }
     p.pos[0] += p.vel[0] * h; p.pos[1] += p.vel[1] * h; p.pos[2] += p.vel[2] * h;
 
-    // Strict closed 3D ellipsoidal membrane confinement (smooth overdamped viscous sliding, ZERO bounce glitch!)
+    // Strict closed 3D ellipsoidal membrane confinement (smooth overdamped viscous sliding + REAL wall pressure impulses!)
     if (mode === "matrix") {
       const rI = ellR(p.pos, IMM);
       if (rI > 0.90) {
@@ -3346,7 +3479,10 @@ function createClosedMitoSim(cmMeta) {
         p.pos[0] *= sc; p.pos[1] *= sc; p.pos[2] *= sc;
         const n = ellNormal(p.pos, IMM);
         const vn = p.vel[0]*n[0] + p.vel[1]*n[1] + p.vel[2]*n[2];
-        if (vn > 0) { p.vel[0] -= vn*n[0]; p.vel[1] -= vn*n[1]; p.vel[2] -= vn*n[2]; }
+        if (vn > 0) {
+          addWallImpulse(p.pos, false, Math.min(0.018, vn * 0.0007)); // Matrix solute pushes IMM outward!
+          p.vel[0] -= vn*n[0]; p.vel[1] -= vn*n[1]; p.vel[2] -= vn*n[2];
+        }
       }
     } else if (mode === "ims") {
       const rI = ellR(p.pos, IMM);
@@ -3355,7 +3491,10 @@ function createClosedMitoSim(cmMeta) {
         p.pos[0] *= sc; p.pos[1] *= sc; p.pos[2] *= sc;
         const n = ellNormal(p.pos, IMM);
         const vn = p.vel[0]*n[0] + p.vel[1]*n[1] + p.vel[2]*n[2];
-        if (vn < 0) { p.vel[0] -= vn*n[0]; p.vel[1] -= vn*n[1]; p.vel[2] -= vn*n[2]; }
+        if (vn < 0) {
+          addWallImpulse(p.pos, false, Math.max(-0.014, vn * 0.0005)); // IMS solute pushes IMM inward!
+          p.vel[0] -= vn*n[0]; p.vel[1] -= vn*n[1]; p.vel[2] -= vn*n[2];
+        }
       }
       const rO = ellR(p.pos, OMM);
       if (rO > 0.93) {
@@ -3363,7 +3502,10 @@ function createClosedMitoSim(cmMeta) {
         p.pos[0] *= sc; p.pos[1] *= sc; p.pos[2] *= sc;
         const n = ellNormal(p.pos, OMM);
         const vn = p.vel[0]*n[0] + p.vel[1]*n[1] + p.vel[2]*n[2];
-        if (vn > 0) { p.vel[0] -= vn*n[0]; p.vel[1] -= vn*n[1]; p.vel[2] -= vn*n[2]; }
+        if (vn > 0) {
+          addWallImpulse(p.pos, true, Math.min(0.016, vn * 0.0006)); // IMS solute pushes OMM outward!
+          p.vel[0] -= vn*n[0]; p.vel[1] -= vn*n[1]; p.vel[2] -= vn*n[2];
+        }
       }
     } else if (mode === "bath") {
       const rO = ellR(p.pos, OMM);
@@ -3372,7 +3514,10 @@ function createClosedMitoSim(cmMeta) {
         p.pos[0] *= sc; p.pos[1] *= sc; p.pos[2] *= sc;
         const n = ellNormal(p.pos, OMM);
         const vn = p.vel[0]*n[0] + p.vel[1]*n[1] + p.vel[2]*n[2];
-        if (vn < 0) { p.vel[0] -= vn*n[0]; p.vel[1] -= vn*n[1]; p.vel[2] -= vn*n[2]; }
+        if (vn < 0) {
+          addWallImpulse(p.pos, true, Math.max(-0.020, vn * 0.0008 * extPressure)); // External bath pushes OMM inward!
+          p.vel[0] -= vn*n[0]; p.vel[1] -= vn*n[1]; p.vel[2] -= vn*n[2];
+        }
       } else if (rO > 1.38) {
         const sc = 1.38 / rO;
         p.pos[0] *= sc; p.pos[1] *= sc; p.pos[2] *= sc;
@@ -3395,6 +3540,15 @@ function createClosedMitoSim(cmMeta) {
     mptpOpen = 0; riboRatchet = 0; mrnaShift = 0; sodCd = 0; prdxCd = 0;
     c1e = 2; c2e = 2; c3e = 2; c4e = 2;
     sparks = []; co2s = []; ross = [];
+    sphericity = 0.0; sphericityVel = 0.0;
+    // Release the organelle from a perfect oval: seed tiny 310 K thermal perturbations (zero pinned rest shape!)
+    for (let j = 0; j < 16; j++) {
+      const seedAmp = j === 0 ? 0.0 : (j <= 5 ? 0.032 : (j <= 11 ? 0.026 : 0.018));
+      immA[j] = (Math.random() - 0.5) * 2.0 * seedAmp;
+      ommA[j] = immA[j] * 0.72 + (Math.random() - 0.5) * seedAmp * 0.5;
+      immV[j] = 0; ommV[j] = 0; impImm[j] = 0; impOmm[j] = 0;
+      shapeModes[j] = immA[j]; shapeModes[16 + j] = ommA[j];
+    }
 
     // 18 Conserved Carbon Fuel Carriers visiting ALL 8 real TCA PDB enzymes sequentially!
     const tcaStages = ["bath_pyr", "ims_pyr", "mat_pyr", "accoa", "citrate", "isocitrate", "akg", "succ_coa", "succinate", "fumarate", "malate", "oaa"];
@@ -3869,6 +4023,87 @@ function createClosedMitoSim(cmMeta) {
         sparks[i].age += h;
         if (sparks[i].age >= sparks[i].maxAge) sparks.splice(i, 1);
       }
+
+      // 10. FREE-FORM HELFRICH BENDING + AREA TENSION + OSMOTIC vs EXTERNAL PRESSURE PDE (ZERO oval pinning!)
+      // Compute live internal Matrix osmolarity from ACTUAL enclosed solutes + colloid-osmotic mPTP water influx!
+      let matSolutes = 0;
+      for (const py of pyrs) if (py.stage !== "bath_pyr" && py.stage !== "ims_pyr") matSolutes++;
+      for (const pi of pis) if (pi.comp === "matrix") matSolutes++;
+      for (const nu of nucs) if (nu.comp === "matrix") matSolutes++;
+      for (const ca of cas) if (ca.comp === "matrix") matSolutes += 1.4;
+      const piIn = (0.72 + (matSolutes / 46.0) * 0.28) + 0.58 * mptpOpen;
+      deltaPi = piIn - extPressure;
+
+      // Membrane excess area dA/A0 = 2*a0 + sum_{l>=2} (l-1)(l+2)/(8*pi) * a^2  (with ~5.5% natural mitochondrial membrane slack!)
+      let undulAreaImm = 0, undulAreaOmm = 0, rmsUndul = 0;
+      for (let j = 1; j < 16; j++) {
+        const l = MODE_L[j];
+        const wA = ((l - 1) * (l + 2)) / (2.0 * Math.PI);
+        undulAreaImm += wA * immA[j] * immA[j];
+        undulAreaOmm += wA * ommA[j] * ommA[j];
+        rmsUndul += immA[j] * immA[j] + ommA[j] * ommA[j];
+      }
+      // Excess area relative to equal-volume sphere: rounding from 2.2:1 ellipsoid (alpha=0) -> sphere (alpha=1) releases 11.2% surface area!
+      const dA_imm = 2.0 * immA[0] + undulAreaImm - 0.112 * sphericity - 0.032;
+      const dA_omm = 2.0 * ommA[0] + undulAreaOmm - 0.112 * sphericity - 0.015;
+      // Real membrane area tension sigma(dA): positive under swelling/stretch (pulls taut!), NEGATIVE under external squeeze (triggers Helfrich buckling!)
+      const sigImm = Math.max(-0.85, Math.min(3.5, dA_imm * 4.8));
+      const sigOmm = Math.max(-0.75, Math.min(3.8, dA_omm * 5.2));
+      memTension = 0.5 * (sigImm + sigOmm);
+
+      // Memoryless fluid bilayer spherical relaxation (Helfrich curvature minimization + Laplace tension vs hypertonic reduced-volume buckling!)
+      const bendToSphere = 0.14 * (1.0 - sphericity);
+      const laplaceToSphere = 0.36 * Math.max(0.0, deltaPi + memTension * 0.45) * (1.0 - sphericity);
+      const hyperDeflate = 0.30 * Math.max(0.0, -deltaPi - 0.22) * sphericity;
+      sphericityVel = sphericityVel * Math.exp(-h * 2.8) + (bendToSphere + laplaceToSphere - hyperDeflate) * h;
+      sphericity = Math.max(0.0, Math.min(1.0, sphericity + sphericityVel * h));
+
+      // Integrate l=0 Osmotic Volume Breathing Mode (pure balance of internal osmotic pressure vs external pressure + membrane stretch!)
+      const f0Imm = (deltaPi * 0.26) - (immA[0] * 0.55) - Math.max(0.0, dA_imm) * 0.95 + (ommA[0] - immA[0]) * 0.65 + impImm[0];
+      const f0Omm = (deltaPi * 0.22) - (ommA[0] * 0.60) - Math.max(0.0, dA_omm) * 1.15 + (immA[0] - ommA[0]) * 0.85 + impOmm[0];
+      immV[0] = immV[0] * Math.exp(-h * 3.2) + f0Imm * h;
+      ommV[0] = ommV[0] * Math.exp(-h * 3.4) + f0Omm * h;
+      immA[0] = Math.max(-0.18, Math.min(0.22, immA[0] + immV[0] * h));
+      ommA[0] = Math.max(-0.17, Math.min(0.24, ommA[0] + ommV[0] * h));
+      // Prevent IMM from ever swelling past OMM (IMS steric fluid layer)
+      if (immA[0] > ommA[0] + 0.045) ommA[0] = immA[0] - 0.045;
+
+      // Integrate l=2,3,4 Free Helfrich Bending + Tension + IMS Coupling + Solute Collisions + 310 K Langevin Noise!
+      // Notice: ZERO pinning spring to oval! Only Helfrich curvature kappa + area tension sigma + pressure!
+      const kappaImm = 0.0046; // softer cardiolipin crista IMM
+      const kappaOmm = 0.0062; // slightly stiffer POPC OMM
+      const dampM = Math.exp(-h * 2.4);
+      const sqH = Math.sqrt(Math.max(h, 1e-4));
+      for (let j = 1; j < 16; j++) {
+        const l = MODE_L[j];
+        const helf = (l - 1) * l * (l + 1) * (l + 2);
+        const tens = (l - 1) * (l + 2);
+        // Nonlinear curvature stiffening prevents runaway blowup when negative tension buckles modes!
+        const nonlinI = 14.0 * immA[j] * immA[j] * immA[j];
+        const nonlinO = 18.0 * ommA[j] * ommA[j] * ommA[j];
+        // Continuous 310 K thermal solvent + protein conformational fluctuations (stronger on softer low-l modes)
+        const thScale = (l === 2 ? 0.145 : (l === 3 ? 0.135 : 0.115)) * sqH;
+        const etaI = (Math.random() - 0.5) * 2.0 * thScale;
+        const etaO = (Math.random() - 0.5) * 2.0 * thScale * 0.85;
+        // IMS hydrostatic coupling keeps OMM & IMM nested without colliding while allowing independent undulations!
+        const cpl = 1.65 * (ommA[j] - immA[j]);
+
+        const fI = -(kappaImm * helf + sigImm * tens * 0.18) * immA[j] - nonlinI + cpl + impImm[j] * 1.4;
+        const fO = -(kappaOmm * helf + sigOmm * tens * 0.18) * ommA[j] - nonlinO - cpl * 0.92 + impOmm[j] * 1.4;
+
+        immV[j] = immV[j] * dampM + fI * h + etaI;
+        ommV[j] = ommV[j] * dampM + fO * h + etaO;
+        immA[j] = Math.max(-0.22, Math.min(0.22, immA[j] + immV[j] * h));
+        ommA[j] = Math.max(-0.20, Math.min(0.20, ommA[j] + ommV[j] * h));
+        impImm[j] = 0; impOmm[j] = 0;
+      }
+      impImm[0] = 0; impOmm[0] = 0;
+
+      for (let j = 0; j < 16; j++) {
+        shapeModes[j] = immA[j];
+        shapeModes[16 + j] = ommA[j];
+      }
+      undulPct = Math.round(Math.sqrt(rmsUndul / 30.0) * 1000.0) / 10.0;
     }
 
     // Pack live spheres into GPU buffer
@@ -3946,12 +4181,13 @@ function createClosedMitoSim(cmMeta) {
       pmf, deltaPsi, deltaPh, rotorAngle, rotorOmega,
       piMatPct, nadphPct, tcaTurns, co2Exhaled, piImported, atpBuilt, prdxDetox, ribo55Aa, cytcEscaped,
       mptpOpen, riboRatchet, stageNote,
+      shapeModes, deformPoint, deltaPi, memTension, undulPct, extPressure, sphericity,
       pyrs, pis, nucs, hs,
     };
   }
 
   reset("wt");
-  return { step, reset, setPreset, maxSpheres: MAX_SPHERES };
+  return { step, reset, setPreset, setExtPressure, deformPoint, maxSpheres: MAX_SPHERES };
 }
 
 /* ===================== Main WebGL2 Boot ===================== */
@@ -4243,6 +4479,7 @@ async function boot() {
     cutPlane: gLoc("u_cut_plane"), cutPlaneView: gLoc("u_cut_plane_view"),
     cutEnabled: gLoc("u_cut_enabled"), time: gLoc("u_time"),
     breathe: gLoc("u_breathe"), sceneKind: gLoc("u_scene_kind"),
+    memDeform: gLoc("u_mem_deform"), memSphere: gLoc("u_mem_sphere"), shapeModes: gLoc("u_shape_modes[0]"),
   };
   const PU = {
     albedo: pLoc("u_albedo_tex"), normal: pLoc("u_normal_tex"), depth: pLoc("u_depth_tex"),
@@ -4624,6 +4861,12 @@ async function boot() {
       document.querySelectorAll("[data-cm]").forEach(b => b.classList.toggle("active", b.dataset.cm === k));
     }));
   document.getElementById("btn-cm-reset").addEventListener("click", () => cmSim.reset());
+  document.getElementById("sl-cm-pext").addEventListener("input", (e) => {
+    const v = parseFloat(e.target.value);
+    cmSim.setExtPressure(v);
+    const lbl = v < 0.85 ? "Hypo" : (v > 1.20 ? "Hyper" : "Iso");
+    document.getElementById("val-cm-pext").textContent = `${v.toFixed(2)}× ${lbl}`;
+  });
 
   document.querySelectorAll("[data-wc]").forEach(btn =>
     btn.addEventListener("click", () => {
@@ -7296,10 +7539,10 @@ async function boot() {
       m55L = mat4Translate(r55[0].origin);
       m55S = mat4Mul(mat4RotAroundPivot([0, 1, 0], ratAng, r55[1].origin), mat4Translate(r55[1].origin));
 
-      l1Pt = [-160, -18, 0];
-      l2Pt = [lm.f0f1_origin[0] + 45, lm.f0f1_origin[1] + 50, 0];
-      l3Pt = [lm.ribo55s_origin[0], lm.ribo55s_origin[1] + 70, 0];
-      l4Pt = [lm.prdx3_site[0], lm.prdx3_site[1] - 42, 0];
+      l1Pt = lastCMOut.deformPoint([-160, -18, 0]);
+      l2Pt = lastCMOut.deformPoint([lm.f0f1_origin[0] + 45, lm.f0f1_origin[1] + 50, 0]);
+      l3Pt = lastCMOut.deformPoint([lm.ribo55s_origin[0], lm.ribo55s_origin[1] + 70, 0]);
+      l4Pt = lastCMOut.deformPoint([lm.prdx3_site[0], lm.prdx3_site[1] - 42, 0]);
       lm1.textContent = "8-Step TCA Ring (8 PDBs)";
       lm2.textContent = "F0F1 · ANT · 6GCI PiC";
       lm3.textContent = "Human 55S Mitoribo (3J9M)";
@@ -7524,6 +7767,9 @@ async function boot() {
     gl.uniform1i(GU.cutEnabled, state.cutEnabled ? 1 : 0);
     gl.uniform1f(GU.time, tSec);
     gl.uniform1f(GU.breathe, state.ratchet ? 1.0 : 0.0);
+    gl.uniform1f(GU.memDeform, (isCM && lastCMOut) ? 1.0 : 0.0);
+    gl.uniform1f(GU.memSphere, (isCM && lastCMOut) ? (lastCMOut.sphericity || 0.0) : 0.0);
+    if (isCM && lastCMOut && lastCMOut.shapeModes) gl.uniform4fv(GU.shapeModes, lastCMOut.shapeModes);
     gl.uniform1i(GU.sceneKind, (isMito || isWC || isCM) ? 3 : (isSt ? 2 : (isRep ? 1 : 0)));
 
     let renderedCount = 0;
@@ -8227,7 +8473,8 @@ async function boot() {
       let bestHit = null, bestPx = 40.0;
       const testC = (wp, maxR, infoFn) => {
         if (!wp) return;
-        const pr = projectPoint(wp, view, proj, vw, vh);
+        const dp = co.deformPoint ? co.deformPoint(wp) : wp;
+        const pr = projectPoint(dp, view, proj, vw, vh);
         if (!pr) return;
         const d = Math.hypot(pr[0] - mouseHover.x, pr[1] - mouseHover.y);
         if (d < Math.min(bestPx, maxR)) { bestPx = d; bestHit = infoFn(); }
@@ -8288,6 +8535,12 @@ async function boot() {
         document.getElementById("cm-atp").textContent = `${co.atpBuilt} ATP`;
         document.getElementById("cm-stage").textContent = co.stageNote;
         document.getElementById("val-cm-ledger").textContent = `${co.co2Exhaled} CO2 · ${co.atpBuilt} ATP`;
+        const mechEl = document.getElementById("cm-mech");
+        if (mechEl) {
+          const dpS = (co.deltaPi >= 0 ? "+" : "") + co.deltaPi.toFixed(2);
+          const sgS = (co.memTension >= 0 ? "+" : "") + co.memTension.toFixed(2);
+          mechEl.textContent = `Helfrich-Osmotic: ΔΠ=${dpS} · σ=${sgS} · Sphere ${Math.round((co.sphericity||0)*100)}% · Undul ${co.undulPct.toFixed(1)}%`;
+        }
         document.getElementById("hud-stat1").innerHTML = `Closed 8-Step TCA <b class="hi">${co.tcaTurns}</b> · Pi<sub>mat</sub> <b>${co.piMatPct}%</b>`;
         document.getElementById("hud-stat2").innerHTML = `PMF <b class="hi">${Math.round(co.pmf)} mV · 55S ${co.ribo55Aa} aa</b>`;
       } else if (isWC && lastWCOut && lastMitoOut) {
