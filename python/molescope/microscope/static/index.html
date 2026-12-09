@@ -601,7 +601,12 @@
   <div class="divider"></div>
 
   <div class="section">
-    <div class="sec-title">Microscope Optics</div>
+    <div class="sec-title"><span>Microscope Optics</span><span class="slider-val" id="val-perf">60 FPS · 1.5×</span></div>
+    <div class="pill-grid three">
+      <button class="chip" data-perf="eco">Eco 45Hz</button>
+      <button class="chip active" data-perf="balanced">Balanced</button>
+      <button class="chip" data-perf="ultra">Ultra 2×</button>
+    </div>
     <div class="toggle-row" id="row-full-lod">
       <span>Full-Atom 70S LOD (142k)</span>
       <div class="switch" id="sw-full-lod"></div>
@@ -762,7 +767,7 @@ uniform mat4 u_view;
 uniform mat4 u_proj;
 uniform mat4 u_domain_xform[14];
 uniform vec3 u_copy_offset;
-uniform float u_copy_yaw;
+uniform vec2 u_copy_cs; // precomputed (cos(yaw), sin(yaw)) on CPU
 uniform int u_color_mode;
 uniform int u_domain_mask;
 uniform int u_pocket_only;
@@ -776,11 +781,12 @@ uniform float u_mem_deform;
 uniform float u_mem_sphere; // 0 = initial elongated shape -> 1 = true minimal-area spherical bubble!
 uniform vec4 u_shape_modes[8]; // 0..3 = IMM 16 Helfrich-Osmotic modes, 4..7 = OMM 16 coupled modes
 
-out vec3 v_center_view;
+flat out vec3 v_center_view;
 out vec3 v_view_pos;
-out float v_radius;
-out vec3 v_albedo;
-out float v_emissive;
+flat out float v_r2;
+flat out vec3 v_albedo;
+flat out float v_emissive;
+flat out float v_needs_cut;
 
 vec3 paletteSubunit(int dom, int flags, float chg) {
   bool isPocket = (flags & 1) != 0;
@@ -937,26 +943,28 @@ float evalShapeHarmonics(vec3 s, vec4 m0, vec4 m1, vec4 m2, vec4 m3) {
 }
 
 vec3 deformOrganelle(vec3 p) {
-  vec3 q = p / vec3(545.0, 240.0, 200.0);
+  vec3 q = p * vec3(1.0 / 545.0, 1.0 / 240.0, 1.0 / 200.0);
   float r = length(q);
   vec3 s = q / max(r, 0.0001);
   float wOut = smoothstep(0.96, 1.16, r);
-  float uImm = evalShapeHarmonics(s, u_shape_modes[0], u_shape_modes[1], u_shape_modes[2], u_shape_modes[3]);
-  float uOmm = evalShapeHarmonics(s, u_shape_modes[4], u_shape_modes[5], u_shape_modes[6], u_shape_modes[7]);
+  // Linearly blend IMM/OMM harmonic coefficients first -> exact half-cost single evaluation!
+  vec4 m0 = mix(u_shape_modes[0], u_shape_modes[4], wOut);
+  vec4 m1 = mix(u_shape_modes[1], u_shape_modes[5], wOut);
+  vec4 m2 = mix(u_shape_modes[2], u_shape_modes[6], wOut);
+  vec4 m3 = mix(u_shape_modes[3], u_shape_modes[7], wOut);
+  float uHarm = evalShapeHarmonics(s, m0, m1, m2, m3);
   float centerFade = smoothstep(0.0, 0.22, r);
   float bathFade = 1.0 - smoothstep(1.36, 1.92, r);
+  float sph = clamp(u_mem_sphere, 0.0, 1.0);
   // Memoryless fluid bilayer aspect relaxation toward equal-volume minimal-area sphere (det = 0.60*1.21*1.38 = 1.002!)
-  vec3 asp = mix(vec3(1.0), vec3(0.60, 1.21, 1.38), clamp(u_mem_sphere, 0.0, 1.0) * bathFade);
+  vec3 asp = mix(vec3(1.0), vec3(0.60, 1.21, 1.38), sph * bathFade);
   vec3 pBase = p * asp;
-  float uTot = clamp(mix(uImm, uOmm, wOut), -0.34, 0.42) * centerFade * bathFade;
+  float uTot = clamp(uHarm, -0.34, 0.42) * centerFade * bathFade;
   vec3 outP = pBase * (1.0 + uTot);
   // Organic kidney-bean & 3D spine arching driven strictly by free l=3 Helfrich modes (dampens naturally as bubble rounds)
-  float bendScale = 1.0 - 0.55 * clamp(u_mem_sphere, 0.0, 1.0);
-  float bendY = mix(u_shape_modes[1].w, u_shape_modes[5].w, wOut);
-  float bendZ = mix(u_shape_modes[2].x, u_shape_modes[6].x, wOut);
-  float arch = (s.x * s.x - 0.34) * bathFade * bendScale;
-  outP.y += arch * bendY * 165.0;
-  outP.z += arch * bendZ * 140.0;
+  float arch = (s.x * s.x - 0.34) * bathFade * (1.0 - 0.55 * sph);
+  outP.y += arch * m1.w * 165.0;
+  outP.z += arch * m2.x * 140.0;
   return outP;
 }
 
@@ -990,21 +998,22 @@ void main() {
   } else {
     vec3 p_flex = local_p;
     if (u_breathe > 0.001) {
-      float r_core = length(local_p);
-      float dom_phase = float(dom) * 1.37;
       if (u_scene_kind == 3 || u_scene_kind == 4) {
-        // Gentle hydrated thermal membrane undulation on IMM/OMM/ER bilayers & subtle protein breathing
         bool isMem = (dom == 7 || dom == 8);
-        float amp = isMem ? (u_breathe * 0.52) : (u_breathe * (0.22 + 0.0035 * r_core));
-        vec3 phase = local_p * 0.032;
-        p_flex.y += sin(u_time * 1.45 + phase.x + phase.z * 0.8) * amp;
-        if (!isMem) {
-          p_flex.x += cos(u_time * 1.60 + dom_phase + phase.y) * amp * 0.6;
-          p_flex.z += sin(u_time * 1.50 - dom_phase + phase.x) * amp * 0.6;
+        // Closed Mito bilayers already animate via 32 live Helfrich-Osmotic modes; skip redundant trig on 121k lipids!
+        if (!(isMem && u_mem_deform > 0.5)) {
+          float amp = isMem ? (u_breathe * 0.52) : (u_breathe * (0.22 + 0.0035 * length(local_p)));
+          vec3 phase = local_p * 0.032;
+          p_flex.y += sin(u_time * 1.45 + phase.x + phase.z * 0.8) * amp;
+          if (!isMem) {
+            float dom_phase = float(dom) * 1.37;
+            p_flex.x += cos(u_time * 1.60 + dom_phase + phase.y) * amp * 0.6;
+            p_flex.z += sin(u_time * 1.50 - dom_phase + phase.x) * amp * 0.6;
+          }
         }
       } else if (u_scene_kind == 2) {
-        // Spongy, organic low-frequency elastic normal modes (radial breathing + gentle lobe bend/twist)
-        // Gives living hydrated flexibility while preserving covalent bond integrity!
+        float r_core = length(local_p);
+        float dom_phase = float(dom) * 1.37;
         float radial_breath = 1.0 + u_breathe * 0.026 * sin(u_time * 1.35 + dom_phase);
         p_flex *= radial_breath;
         float amp = u_breathe * (0.42 + 0.032 * r_core);
@@ -1013,6 +1022,7 @@ void main() {
         p_flex.y += cos(u_time * 1.08 + dom_phase * 0.7 + phase.z - phase.x * 0.6) * amp;
         p_flex.z += sin(u_time * 1.42 - dom_phase * 0.5 + phase.x + phase.y * 0.8) * amp;
       } else {
+        float r_core = length(local_p);
         float amp = u_breathe * (0.28 + 0.0055 * r_core);
         vec3 phase = local_p * 0.045;
         p_flex.x += sin(u_time * 1.9 + phase.y + phase.z * 0.7) * amp;
@@ -1020,35 +1030,22 @@ void main() {
         p_flex.z += sin(u_time * 2.1 + phase.x + phase.y * 0.8) * amp;
       }
     }
-    mat4 dx = u_domain_xform[0];
-    if (dom == 1) dx = u_domain_xform[1];
-    else if (dom == 2) dx = u_domain_xform[2];
-    else if (dom == 3) dx = u_domain_xform[3];
-    else if (dom == 4) dx = u_domain_xform[4];
-    else if (dom == 5) dx = u_domain_xform[5];
-    else if (dom == 6) dx = u_domain_xform[6];
-    else if (dom == 7) dx = u_domain_xform[7];
-    else if (dom == 8) dx = u_domain_xform[8];
-    else if (dom == 9) dx = u_domain_xform[9];
-    else if (dom == 10) dx = u_domain_xform[10];
-    else if (dom == 11) dx = u_domain_xform[11];
-    else if (dom == 12) dx = u_domain_xform[12];
-    else if (dom == 13) dx = u_domain_xform[13];
-    vec3 dom_p = (dx * vec4(p_flex, 1.0)).xyz;
-    float cy = cos(u_copy_yaw), sy = sin(u_copy_yaw);
-    world_p = vec3(cy * dom_p.x - sy * dom_p.z, dom_p.y, sy * dom_p.x + cy * dom_p.z) + u_copy_offset;
+    vec3 dom_p = (u_domain_xform[clamp(dom, 0, 13)] * vec4(p_flex, 1.0)).xyz;
+    world_p = vec3(u_copy_cs.x * dom_p.x - u_copy_cs.y * dom_p.z, dom_p.y, u_copy_cs.y * dom_p.x + u_copy_cs.x * dom_p.z) + u_copy_offset;
   }
 
   if (u_mem_deform > 0.5) {
     world_p = deformOrganelle(world_p);
   }
 
+  float needs_cut = 0.0;
   if (u_cut_enabled == 1 && u_is_ligand == 0) {
     float sd = dot(world_p, u_cut_plane.xyz) - u_cut_plane.w;
     if (sd > rad) {
       gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
       return;
     }
+    needs_cut = (sd > -rad) ? 1.0 : 0.0;
   }
 
   vec3 center_v = (u_view * vec4(world_p, 1.0)).xyz;
@@ -1059,12 +1056,21 @@ void main() {
 
   float dist = length(center_v);
   float sinA = clamp(rad / max(dist, rad + 0.01), 0.0, 0.92);
-  float scale = rad / sqrt(max(1.0 - sinA * sinA, 0.05)) * 1.15;
+  float scale = rad * inversesqrt(max(1.0 - sinA * sinA, 0.05)) * 1.04;
+
+  // View-space frustum culling before palette shading & rasterization
+  float zAbs = -center_v.z;
+  if (abs(center_v.x) * u_proj[0][0] > zAbs + scale * u_proj[0][0] * 1.15 ||
+      abs(center_v.y) * u_proj[1][1] > zAbs + scale * u_proj[1][1] * 1.15) {
+    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    return;
+  }
 
   vec3 quad_v = center_v + vec3(a_corner * scale, rad * 0.35);
   v_center_view = center_v;
   v_view_pos = quad_v;
-  v_radius = rad;
+  v_r2 = rad * rad;
+  v_needs_cut = needs_cut;
 
   if (u_is_ligand == 1) {
     bool docked = (flags & 1) != 0;
@@ -1094,16 +1100,15 @@ const GEOM_FS = `#version 300 es
 precision highp float;
 precision highp int;
 
-in vec3 v_center_view;
+flat in vec3 v_center_view;
 in vec3 v_view_pos;
-in float v_radius;
-in vec3 v_albedo;
-in float v_emissive;
+flat in float v_r2;
+flat in vec3 v_albedo;
+flat in float v_emissive;
+flat in float v_needs_cut;
 
-uniform mat4 u_proj;
+uniform vec2 u_depth_ab; // precomputed (0.5 - 0.5*proj[2][2], -0.5*proj[3][2])
 uniform vec4 u_cut_plane_view;
-uniform int u_cut_enabled;
-uniform int u_is_ligand;
 
 layout(location = 0) out vec4 out_albedo;
 layout(location = 1) out vec4 out_normal;
@@ -1113,10 +1118,9 @@ void main() {
   float b = dot(v_center_view, rd);
   vec3 closest = rd * b - v_center_view;
   float d2 = dot(closest, closest);
-  float r2 = v_radius * v_radius;
-  if (d2 > r2) discard;
+  if (d2 > v_r2) discard;
 
-  float h = sqrt(r2 - d2);
+  float h = sqrt(v_r2 - d2);
   float t_front = b - h;
   float t_back = b + h;
   if (t_back <= 0.2) discard;
@@ -1127,7 +1131,7 @@ void main() {
   vec3 albedo = v_albedo;
   float emissive = v_emissive;
 
-  if (u_cut_enabled == 1 && u_is_ligand == 0) {
+  if (v_needs_cut > 0.5) {
     float sd_front = dot(hit_p, u_cut_plane_view.xyz) - u_cut_plane_view.w;
     if (sd_front > 0.0) {
       float denom = dot(rd, u_cut_plane_view.xyz);
@@ -1143,8 +1147,7 @@ void main() {
     }
   }
 
-  vec4 clip = u_proj * vec4(hit_p, 1.0);
-  gl_FragDepth = (clip.z / clip.w) * 0.5 + 0.5;
+  gl_FragDepth = u_depth_ab.x + u_depth_ab.y / hit_p.z;
 
   out_albedo = vec4(albedo, emissive);
   out_normal = vec4(n_view * 0.5 + 0.5, is_cap);
@@ -1173,24 +1176,32 @@ uniform sampler2D u_albedo_tex;
 uniform sampler2D u_normal_tex;
 uniform sampler2D u_depth_tex;
 uniform vec2 u_resolution;
-uniform mat4 u_proj;
-uniform float u_near;
-uniform float u_far;
+uniform vec2 u_inv_resolution;
+uniform vec2 u_inv_proj_xy; // (1.0/proj[0][0], 1.0/proj[1][1])
+uniform float u_proj_y;     // proj[1][1]
+uniform vec3 u_z_params;    // (2*near*far, far+near, far-near)
 uniform float u_ao_strength;
+uniform int u_ao_taps;      // 8 (Eco), 12 (Balanced), 16 (Ultra)
 uniform float u_ink_strength;
 
-vec3 viewPosFromDepth(vec2 uv, float depth) {
-  float z_ndc = depth * 2.0 - 1.0;
-  float z_view = -(2.0 * u_near * u_far) / (u_far + u_near - z_ndc * (u_far - u_near));
-  vec2 ndc = uv * 2.0 - 1.0;
-  float x_view = -ndc.x * z_view / u_proj[0][0];
-  float y_view = -ndc.y * z_view / u_proj[1][1];
-  return vec3(x_view, y_view, z_view);
-}
+const vec2 VOGEL[16] = vec2[16](
+  vec2(+0.176777, +0.000000), vec2(-0.225772, +0.206826), vec2(+0.034558, -0.393771), vec2(+0.284571, +0.371173),
+  vec2(-0.522223, -0.092374), vec2(+0.494695, -0.314685), vec2(-0.165466, +0.615525), vec2(-0.315561, -0.607594),
+  vec2(+0.684642, +0.250030), vec2(-0.712256, +0.294009), vec2(+0.343354, -0.733729), vec2(+0.253730, +0.808932),
+  vec2(-0.764746, -0.443186), vec2(+0.897134, -0.197232), vec2(-0.547507, +0.778772), vec2(-0.126487, -0.976090)
+);
+const vec3 L1 = vec3(0.550744, 0.720974, 0.420568);
+const vec3 L2 = vec3(-0.704203, -0.251501, 0.663962);
 
 float linearDepth(float depth) {
   float z_ndc = depth * 2.0 - 1.0;
-  return (2.0 * u_near * u_far) / (u_far + u_near - z_ndc * (u_far - u_near));
+  return u_z_params.x / (u_z_params.y - z_ndc * u_z_params.z);
+}
+
+vec3 viewPosFromDepth(vec2 uv, float depth) {
+  float lin_z = linearDepth(depth);
+  vec2 ndc = uv * 2.0 - 1.0;
+  return vec3(ndc * lin_z * u_inv_proj_xy, -lin_z);
 }
 
 float ign(vec2 p) {
@@ -1199,7 +1210,7 @@ float ign(vec2 p) {
 
 void main() {
   float depth = texture(u_depth_tex, v_uv).r;
-  vec2 centered = (v_uv - 0.5) * vec2(u_resolution.x / u_resolution.y, 1.0);
+  vec2 centered = (v_uv - 0.5) * vec2(u_resolution.x * u_inv_resolution.y, 1.0);
   float r_bg = length(centered);
   vec3 bg = mix(vec3(0.055, 0.088, 0.145), vec3(0.018, 0.028, 0.052), clamp(r_bg * 1.15, 0.0, 1.0));
   if (depth >= 0.99995) {
@@ -1217,35 +1228,39 @@ void main() {
   float lin_z = -P.z;
 
   float ao = 1.0;
-  if (u_ao_strength > 0.001) {
-    float ao_radius_world = 14.0; // Angstroms - resolves helical grooves and active-site pockets
-    float px_radius = clamp((ao_radius_world * u_proj[1][1] * 0.5 * u_resolution.y) / max(lin_z, 1.0), 4.0, 44.0);
+  if (u_ao_strength > 0.001 && u_ao_taps > 0) {
+    const float ao_radius_world = 14.0;
+    const float ao_max_dist = 25.2; // 14.0 * 1.8
+    const float ao_max_dist2 = 635.04;
+    float px_radius = clamp((ao_radius_world * u_proj_y * 0.5 * u_resolution.y) / max(lin_z, 1.0), 4.0, 44.0);
+    float tap_scale = sqrt(16.0 / float(u_ao_taps));
+    vec2 rad_uv = (px_radius * tap_scale) * u_inv_resolution;
     float angle0 = ign(gl_FragCoord.xy) * 6.2831853;
+    float c0 = cos(angle0), s0 = sin(angle0);
+    mat2 rot = mat2(c0, s0, -s0, c0);
     float occ = 0.0;
-    const int TAPS = 16;
-    for (int i = 0; i < TAPS; ++i) {
-      float fi = (float(i) + 0.5) / float(TAPS);
-      float ang = angle0 + float(i) * 2.3999632;
-      float rad_px = px_radius * sqrt(fi);
-      vec2 suv = v_uv + (vec2(cos(ang), sin(ang)) * rad_px) / u_resolution;
+    for (int i = 0; i < 16; ++i) {
+      if (i >= u_ao_taps) break;
+      vec2 suv = v_uv + (rot * VOGEL[i]) * rad_uv;
       if (suv.x < 0.0 || suv.x > 1.0 || suv.y < 0.0 || suv.y > 1.0) continue;
       float sd = texture(u_depth_tex, suv).r;
       if (sd >= 0.99995) continue;
-      vec3 SP = viewPosFromDepth(suv, sd);
-      vec3 diff = SP - P;
-      float dist = length(diff);
-      if (dist > 0.05 && dist < ao_radius_world * 1.8) {
-        float dir_dot = max(dot(N, diff / dist) - 0.12, 0.0);
-        float falloff = 1.0 - smoothstep(ao_radius_world * 0.35, ao_radius_world * 1.8, dist);
+      vec3 diff = viewPosFromDepth(suv, sd) - P;
+      float d2 = dot(diff, diff);
+      if (d2 > 0.0025 && d2 < ao_max_dist2) {
+        float invD = inversesqrt(d2);
+        float dist = d2 * invD;
+        float dir_dot = max(dot(N, diff) * invD - 0.12, 0.0);
+        float falloff = 1.0 - smoothstep(4.9, ao_max_dist, dist);
         occ += dir_dot * falloff;
       }
     }
-    ao = clamp(1.0 - (occ / float(TAPS)) * 2.35 * u_ao_strength, 0.16, 1.0);
+    ao = clamp(1.0 - (occ / float(u_ao_taps)) * 2.35 * u_ao_strength, 0.16, 1.0);
   }
 
   float ink = 1.0;
   if (u_ink_strength > 0.001) {
-    vec2 tx = 1.25 / u_resolution;
+    vec2 tx = 1.25 * u_inv_resolution;
     float zL = linearDepth(texture(u_depth_tex, v_uv - vec2(tx.x, 0.0)).r);
     float zR = linearDepth(texture(u_depth_tex, v_uv + vec2(tx.x, 0.0)).r);
     float zD = linearDepth(texture(u_depth_tex, v_uv - vec2(0.0, tx.y)).r);
@@ -1256,13 +1271,17 @@ void main() {
   }
 
   vec3 V = normalize(-P);
-  vec3 L1 = normalize(vec3(0.55, 0.72, 0.42));
-  vec3 L2 = normalize(vec3(-0.70, -0.25, 0.66));
   float diff1 = max(dot(N, L1), 0.0);
   float diff2 = max(dot(N, L2), 0.0);
   vec3 H1 = normalize(L1 + V);
-  float spec = pow(max(dot(N, H1), 0.0), 42.0) * (1.0 - is_cap * 0.75);
-  float rim = pow(1.0 - max(dot(N, V), 0.0), 3.2);
+  float nh = max(dot(N, H1), 0.0);
+  float nh2 = nh * nh;
+  float nh4 = nh2 * nh2;
+  float nh8 = nh4 * nh4;
+  float nh16 = nh8 * nh8;
+  float spec = (nh16 * nh16 * nh8 * nh2) * (1.0 - is_cap * 0.75);
+  float r1 = 1.0 - max(dot(N, V), 0.0);
+  float rim = r1 * r1 * r1;
 
   vec3 hemi = mix(vec3(0.10, 0.14, 0.22), vec3(0.32, 0.38, 0.48), N.y * 0.5 + 0.5);
   vec3 lit = albedo * (hemi * 0.85 + vec3(1.02, 0.98, 0.94) * diff1 * 0.88 + vec3(0.55, 0.75, 0.98) * diff2 * 0.34);
@@ -4554,9 +4573,10 @@ async function boot() {
   const geomProg = linkProgram(gl, GEOM_VS, GEOM_FS);
   const postProg = linkProgram(gl, POST_VS, POST_FS);
 
+  // Single circumscribing equilateral triangle per sphere impostor (-25% VS invocations, -50% triangles, zero quad-seam overdraw)
   const quadVBO = gl.createBuffer();
   gl.bindBuffer(gl.ARRAY_BUFFER, quadVBO);
-  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, -1,1, 1,1]), gl.STATIC_DRAW);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1.7320508, -1.0, 1.7320508, -1.0, 0.0, 2.0]), gl.STATIC_DRAW);
 
   function makeAtomVAO(floatData, dynamic = false) {
     const vao = gl.createVertexArray();
@@ -4758,15 +4778,10 @@ async function boot() {
   const gLoc = (n) => gl.getUniformLocation(geomProg, n);
   const pLoc = (n) => gl.getUniformLocation(postProg, n);
   const GU = {
-    view: gLoc("u_view"), proj: gLoc("u_proj"),
+    view: gLoc("u_view"), proj: gLoc("u_proj"), depthAB: gLoc("u_depth_ab"),
     dom0: gLoc("u_domain_xform[0]"), dom1: gLoc("u_domain_xform[1]"),
     dom2: gLoc("u_domain_xform[2]"), dom3: gLoc("u_domain_xform[3]"),
-    dom4: gLoc("u_domain_xform[4]"), dom5: gLoc("u_domain_xform[5]"),
-    dom6: gLoc("u_domain_xform[6]"), dom7: gLoc("u_domain_xform[7]"),
-    dom8: gLoc("u_domain_xform[8]"), dom9: gLoc("u_domain_xform[9]"),
-    dom10: gLoc("u_domain_xform[10]"), dom11: gLoc("u_domain_xform[11]"),
-    dom12: gLoc("u_domain_xform[12]"), dom13: gLoc("u_domain_xform[13]"),
-    copyOff: gLoc("u_copy_offset"), copyYaw: gLoc("u_copy_yaw"),
+    copyOff: gLoc("u_copy_offset"), copyCS: gLoc("u_copy_cs"),
     colorMode: gLoc("u_color_mode"), domMask: gLoc("u_domain_mask"),
     pocketOnly: gLoc("u_pocket_only"), isLigand: gLoc("u_is_ligand"),
     cutPlane: gLoc("u_cut_plane"), cutPlaneView: gLoc("u_cut_plane_view"),
@@ -4774,11 +4789,17 @@ async function boot() {
     breathe: gLoc("u_breathe"), sceneKind: gLoc("u_scene_kind"),
     memDeform: gLoc("u_mem_deform"), memSphere: gLoc("u_mem_sphere"), shapeModes: gLoc("u_shape_modes[0]"),
   };
+  const domFlat = new Float32Array(14 * 16);
   const PU = {
     albedo: pLoc("u_albedo_tex"), normal: pLoc("u_normal_tex"), depth: pLoc("u_depth_tex"),
-    res: pLoc("u_resolution"), proj: pLoc("u_proj"),
-    near: pLoc("u_near"), far: pLoc("u_far"),
-    ao: pLoc("u_ao_strength"), ink: pLoc("u_ink_strength"),
+    res: pLoc("u_resolution"), invRes: pLoc("u_inv_resolution"),
+    invProjXY: pLoc("u_inv_proj_xy"), projY: pLoc("u_proj_y"), zParams: pLoc("u_z_params"),
+    ao: pLoc("u_ao_strength"), aoTaps: pLoc("u_ao_taps"), ink: pLoc("u_ink_strength"),
+  };
+  const PERF_TIERS = {
+    eco:      { maxDpr: 1.0, minFrameMs: 21.5, aoTaps: 8,  label: "45 FPS · 1.0×" },
+    balanced: { maxDpr: 1.5, minFrameMs: 15.2, aoTaps: 12, label: "60 FPS · 1.5×" },
+    ultra:    { maxDpr: 2.0, minFrameMs: 0.0,  aoTaps: 16, label: "Max FPS · 2.0×" },
   };
 
   /* ===================== State & Camera ===================== */
@@ -4811,9 +4832,18 @@ async function boot() {
     domainMask: 0x07,
     aoStrength: 0.85,
     inkStrength: 0.42,
+    perfMode: "balanced",
     speed: 1.5,
     encounters: 0,
   };
+  let frameDirty = true;
+  const markDirty = () => { frameDirty = true; };
+  document.addEventListener("click", markDirty, true);
+  document.addEventListener("input", markDirty, true);
+  document.addEventListener("wheel", markDirty, { passive: true });
+  window.addEventListener("resize", markDirty);
+  window.addEventListener("keydown", markDirty);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) frameDirty = true; });
 
   const cam = {
     yaw: 0.35, pitch: 0.28, dist: 195, target: [0, 0, 0],
@@ -5279,6 +5309,17 @@ async function boot() {
   document.getElementById("sw-pocket").addEventListener("click", (e) => {
     state.pocketOnly = !state.pocketOnly; e.currentTarget.classList.toggle("on", state.pocketOnly);
   });
+  document.querySelectorAll("[data-perf]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const mode = btn.dataset.perf;
+      if (!PERF_TIERS[mode]) return;
+      state.perfMode = mode;
+      document.querySelectorAll("[data-perf]").forEach(b => b.classList.toggle("active", b === btn));
+      const vp = document.getElementById("val-perf");
+      if (vp) vp.textContent = PERF_TIERS[mode].label;
+      frameDirty = true;
+    });
+  });
   document.getElementById("sl-ao").addEventListener("input", (e) => {
     state.aoStrength = Number(e.target.value);
     document.getElementById("val-ao").textContent = state.aoStrength.toFixed(2);
@@ -5321,6 +5362,7 @@ async function boot() {
   canvas.addEventListener("pointermove", (e) => {
     mouseHover.x = e.clientX; mouseHover.y = e.clientY; mouseHover.active = !dragMode;
     if (!dragMode) return;
+    frameDirty = true;
     const dx = e.clientX - lastX, dy = e.clientY - lastY;
     lastX = e.clientX; lastY = e.clientY;
     if (dragMode === "orbit") {
@@ -7703,28 +7745,79 @@ async function boot() {
   }
 
   let lastT = performance.now();
+  let lastDrawT = 0;
+  let lastHoverT = 0;
+  let lastHoverHtml = "";
   let fpsAccum = 0, fpsFrames = 0;
   let lastRepOut = null;
   let lastMitoOut = null;
   let lastCMOut = null;
   let lastWCOut = null;
+  let lastRenderedCount = 0;
+  const hudFpsEl = document.getElementById("hud-fps");
+  const hudSpheresEl = document.getElementById("hud-spheres");
+  const hudStat1El = document.getElementById("hud-stat1");
+  const hudStat2El = document.getElementById("hud-stat2");
+  const setHoverTip = (html, x, y, vw, vh) => {
+    if (html !== lastHoverHtml) {
+      hoverTip.innerHTML = html;
+      lastHoverHtml = html;
+    }
+    hoverTip.style.left = Math.min(vw - 325, x + 16) + "px";
+    hoverTip.style.top = Math.min(vh - 160, Math.max(12, y + 16)) + "px";
+    hoverTip.style.display = "block";
+  };
 
   function frame(now) {
     requestAnimationFrame(frame);
+    // 0% GPU/CPU when browser tab is backgrounded or minimized
+    if (document.hidden) { lastT = now; return; }
+
+    const tier = PERF_TIERS[state.perfMode] || PERF_TIERS.balanced;
+    if (tier.minFrameMs > 0 && lastDrawT > 0 && (now - lastDrawT) < tier.minFrameMs) return;
+    lastDrawT = now;
+
     const dt = Math.min(0.05, (now - lastT) * 0.001);
     lastT = now;
 
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const dpr = Math.min(window.devicePixelRatio || 1, tier.maxDpr);
     const w = Math.max(1, Math.floor(window.innerWidth * dpr));
     const h = Math.max(1, Math.floor(window.innerHeight * dpr));
-    if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+    const resized = (canvas.width !== w || canvas.height !== h);
+    if (resized) { canvas.width = w; canvas.height = h; frameDirty = true; }
     ensureFBO(w, h);
 
     const k = 1.0 - Math.exp(-dt * 10.0);
-    cam.yaw += (cam.tYaw - cam.yaw) * k;
-    cam.pitch += (cam.tPitch - cam.pitch) * k;
-    cam.dist += (cam.tDist - cam.dist) * k;
-    cam.target = v3.lerp(cam.target, cam.tTarget, k);
+    const camMoving = (
+      Math.abs(cam.tYaw - cam.yaw) > 1e-4 ||
+      Math.abs(cam.tPitch - cam.pitch) > 1e-4 ||
+      Math.abs(cam.tDist - cam.dist) > 1e-2 ||
+      Math.hypot(cam.tTarget[0] - cam.target[0], cam.tTarget[1] - cam.target[1], cam.tTarget[2] - cam.target[2]) > 1e-2
+    );
+    if (camMoving) {
+      cam.yaw += (cam.tYaw - cam.yaw) * k;
+      cam.pitch += (cam.tPitch - cam.pitch) * k;
+      cam.dist += (cam.tDist - cam.dist) * k;
+      cam.target = v3.lerp(cam.target, cam.tTarget, k);
+    } else {
+      cam.yaw = cam.tYaw;
+      cam.pitch = cam.tPitch;
+      cam.dist = cam.tDist;
+      cam.target[0] = cam.tTarget[0]; cam.target[1] = cam.tTarget[1]; cam.target[2] = cam.tTarget[2];
+    }
+
+    const isSt = state.scene === "stitch";
+    const isRep = state.scene === "replisome";
+    const isMito = state.scene === "mito";
+    const isCM = state.scene === "closed_mito";
+    const isWC = state.scene === "wholecell";
+    const simRunning = isSt ? state.stitchPlaying : state.ratchet;
+
+    // Smart Idle Skip: when paused and camera/UI are settled, skip all WebGL passes (0% GPU burn!)
+    if (!simRunning && !camMoving && !frameDirty && !dragMode && lastRenderedCount > 0) {
+      return;
+    }
+    frameDirty = false;
 
     const eye = [
       cam.target[0] + cam.dist * Math.cos(cam.pitch) * Math.sin(cam.yaw),
@@ -7734,11 +7827,6 @@ async function boot() {
     const view = mat4LookAt(eye, cam.target, [0, 1, 0]);
     const proj = mat4Perspective(cam.fov, w / h, cam.near, cam.far);
     const tSec = now * 0.001;
-    const isSt = state.scene === "stitch";
-    const isRep = state.scene === "replisome";
-    const isMito = state.scene === "mito";
-    const isCM = state.scene === "closed_mito";
-    const isWC = state.scene === "wholecell";
 
     // Build up to 14 domain transforms for active scene + mounted Phase 2 70S Ribosome + Human 55S + Whole-Cell layer
     const I4 = mat4Identity();
@@ -8009,20 +8097,12 @@ async function boot() {
     gl.useProgram(geomProg);
     gl.uniformMatrix4fv(GU.view, false, view);
     gl.uniformMatrix4fv(GU.proj, false, proj);
-    gl.uniformMatrix4fv(GU.dom0, false, m0);
-    gl.uniformMatrix4fv(GU.dom1, false, m1);
-    gl.uniformMatrix4fv(GU.dom2, false, m2);
-    gl.uniformMatrix4fv(GU.dom3, false, m3);
-    gl.uniformMatrix4fv(GU.dom4, false, m4);
-    gl.uniformMatrix4fv(GU.dom5, false, m5);
-    gl.uniformMatrix4fv(GU.dom6, false, m6);
-    gl.uniformMatrix4fv(GU.dom7, false, m7);
-    gl.uniformMatrix4fv(GU.dom8, false, m8);
-    gl.uniformMatrix4fv(GU.dom9, false, m9);
-    gl.uniformMatrix4fv(GU.dom10, false, m10);
-    gl.uniformMatrix4fv(GU.dom11, false, m11);
-    gl.uniformMatrix4fv(GU.dom12, false, m12);
-    gl.uniformMatrix4fv(GU.dom13, false, m13);
+    gl.uniform2f(GU.depthAB, 0.5 - 0.5 * proj[10], -0.5 * proj[14]);
+    domFlat.set(m0, 0); domFlat.set(m1, 16); domFlat.set(m2, 32); domFlat.set(m3, 48);
+    domFlat.set(m4, 64); domFlat.set(m5, 80); domFlat.set(m6, 96); domFlat.set(m7, 112);
+    domFlat.set(m8, 128); domFlat.set(m9, 144); domFlat.set(m10, 160); domFlat.set(m11, 176);
+    domFlat.set(m12, 192); domFlat.set(m13, 208);
+    gl.uniformMatrix4fv(GU.dom0, false, domFlat);
     gl.uniform1i(GU.colorMode, state.colorMode);
     gl.uniform1i(GU.domMask, state.domainMask);
     gl.uniform1i(GU.pocketOnly, state.pocketOnly ? 1 : 0);
@@ -8041,9 +8121,9 @@ async function boot() {
       gl.uniform1i(GU.sceneKind, 3);
       gl.uniform1i(GU.isLigand, 0);
       gl.uniform1i(GU.domMask, state.domainMask & 0x3FFF);
-      gl.uniform3f(GU.copyOff, 0, 0, 0); gl.uniform1f(GU.copyYaw, 0);
+      gl.uniform3f(GU.copyOff, 0, 0, 0); gl.uniform2f(GU.copyCS, 1.0, 0.0);
       gl.bindVertexArray(cmMesh.vao);
-      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, cmMesh.count);
+      gl.drawArraysInstanced(gl.TRIANGLES, 0, 3, cmMesh.count);
       renderedCount += cmMesh.count;
 
       if ((state.domainMask & (1 << 14)) !== 0) {
@@ -8053,7 +8133,7 @@ async function boot() {
         gl.uniformMatrix4fv(GU.dom0, false, m55L);
         gl.uniformMatrix4fv(GU.dom1, false, m55S);
         gl.bindVertexArray(cm55SMesh.vao);
-        gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, cm55SMesh.count);
+        gl.drawArraysInstanced(gl.TRIANGLES, 0, 3, cm55SMesh.count);
         renderedCount += cm55SMesh.count;
       }
 
@@ -8062,7 +8142,7 @@ async function boot() {
         gl.uniform1i(GU.isLigand, 2);
         gl.uniformMatrix4fv(GU.dom0, false, I4);
         gl.bindVertexArray(cmDynMesh.vao);
-        gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, lastCMOut.count);
+        gl.drawArraysInstanced(gl.TRIANGLES, 0, 3, lastCMOut.count);
         renderedCount += lastCMOut.count;
       }
     } else if (isMito || isWC) {
@@ -8073,16 +8153,16 @@ async function boot() {
         gl.uniform1i(GU.sceneKind, 3);
         gl.uniform1i(GU.isLigand, 0);
         gl.uniform1i(GU.domMask, isMito ? (state.domainMask & 0x3FFF) : 0x3FFF);
-        gl.uniform3f(GU.copyOff, 0, 0, 0); gl.uniform1f(GU.copyYaw, 0);
+        gl.uniform3f(GU.copyOff, 0, 0, 0); gl.uniform2f(GU.copyCS, 1.0, 0.0);
         gl.bindVertexArray(mitoMesh.vao);
-        gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, mitoMesh.count);
+        gl.drawArraysInstanced(gl.TRIANGLES, 0, 3, mitoMesh.count);
         renderedCount += mitoMesh.count;
 
         if (state.showLigands && lastMitoOut && lastMitoOut.count > 0) {
           gl.uniform1i(GU.isLigand, 2);
           gl.uniformMatrix4fv(GU.dom0, false, I4);
           gl.bindVertexArray(mitoDynMesh.vao);
-          gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, lastMitoOut.count);
+          gl.drawArraysInstanced(gl.TRIANGLES, 0, 3, lastMitoOut.count);
           renderedCount += lastMitoOut.count;
         }
       }
@@ -8098,14 +8178,14 @@ async function boot() {
         gl.uniformMatrix4fv(GU.dom2, false, mat4Mul(M_ribo_mount, mRibo2));
         gl.uniformMatrix4fv(GU.dom3, false, mat4Mul(M_ribo_mount, mRibo3));
         gl.bindVertexArray(activeRiboMesh.vao);
-        gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, activeRiboMesh.count);
+        gl.drawArraysInstanced(gl.TRIANGLES, 0, 3, activeRiboMesh.count);
         renderedCount += activeRiboMesh.count;
 
         if (riboCausalCount > 0) {
           gl.uniform1i(GU.isLigand, 2);
           gl.uniformMatrix4fv(GU.dom0, false, M_ribo_mount);
           gl.bindVertexArray(riboCausalMesh.vao);
-          gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, riboCausalCount);
+          gl.drawArraysInstanced(gl.TRIANGLES, 0, 3, riboCausalCount);
           renderedCount += riboCausalCount;
         }
       }
@@ -8120,36 +8200,36 @@ async function boot() {
         gl.uniformMatrix4fv(GU.dom2, false, mWC2);
         gl.uniformMatrix4fv(GU.dom3, false, mWC3);
         gl.bindVertexArray(wcMesh.vao);
-        gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, wcMesh.count);
+        gl.drawArraysInstanced(gl.TRIANGLES, 0, 3, wcMesh.count);
         renderedCount += wcMesh.count;
 
         if (state.showLigands && lastWCOut && lastWCOut.count > 0) {
           gl.uniform1i(GU.isLigand, 2);
           gl.uniformMatrix4fv(GU.dom0, false, I4);
           gl.bindVertexArray(wcDynMesh.vao);
-          gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, lastWCOut.count);
+          gl.drawArraysInstanced(gl.TRIANGLES, 0, 3, lastWCOut.count);
           renderedCount += lastWCOut.count;
         }
       }
     } else if (isSt) {
       const sm = stitchMeshes[state.stitchPdb];
       gl.uniform1i(GU.isLigand, 0);
-      gl.uniform3f(GU.copyOff, 0, 0, 0); gl.uniform1f(GU.copyYaw, 0);
+      gl.uniform3f(GU.copyOff, 0, 0, 0); gl.uniform2f(GU.copyCS, 1.0, 0.0);
       gl.bindVertexArray(sm.vao);
-      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, sm.count);
+      gl.drawArraysInstanced(gl.TRIANGLES, 0, 3, sm.count);
       renderedCount += sm.count;
     } else if (isRep) {
       gl.uniform1i(GU.isLigand, 0);
-      gl.uniform3f(GU.copyOff, 0, 0, 0); gl.uniform1f(GU.copyYaw, 0);
+      gl.uniform3f(GU.copyOff, 0, 0, 0); gl.uniform2f(GU.copyCS, 1.0, 0.0);
       gl.bindVertexArray(repMesh.vao);
-      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, repMesh.count);
+      gl.drawArraysInstanced(gl.TRIANGLES, 0, 3, repMesh.count);
       renderedCount += repMesh.count;
 
       if (state.showLigands && lastRepOut) {
         gl.uniform1i(GU.isLigand, 2);
         gl.uniformMatrix4fv(GU.dom0, false, I4);
         gl.bindVertexArray(repDynMesh.vao);
-        gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, lastRepOut.count);
+        gl.drawArraysInstanced(gl.TRIANGLES, 0, 3, lastRepOut.count);
         renderedCount += lastRepOut.count;
       }
     } else {
@@ -8159,20 +8239,21 @@ async function boot() {
       gl.bindVertexArray(activeMesh.vao);
       for (const cp of copies) {
         gl.uniform3f(GU.copyOff, cp.off[0], cp.off[1], cp.off[2]);
-        gl.uniform1f(GU.copyYaw, cp.yaw);
-        gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, activeMesh.count);
+        gl.uniform2f(GU.copyCS, Math.cos(cp.yaw), Math.sin(cp.yaw));
+        gl.drawArraysInstanced(gl.TRIANGLES, 0, 3, activeMesh.count);
       }
       renderedCount += activeMesh.count * copies.length;
 
       if (state.copies === 1 && riboCausalCount > 0) {
         gl.uniform1i(GU.isLigand, 2);
         gl.uniformMatrix4fv(GU.dom0, false, I4);
-        gl.uniform3f(GU.copyOff, 0, 0, 0); gl.uniform1f(GU.copyYaw, 0);
+        gl.uniform3f(GU.copyOff, 0, 0, 0); gl.uniform2f(GU.copyCS, 1.0, 0.0);
         gl.bindVertexArray(riboCausalMesh.vao);
-        gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, riboCausalCount);
+        gl.drawArraysInstanced(gl.TRIANGLES, 0, 3, riboCausalCount);
         renderedCount += riboCausalCount;
       }
     }
+    lastRenderedCount = renderedCount;
 
     /* --- PASS 2: Deferred QuteMol SSAO + Silhouette + Studio Lighting --- */
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -8184,9 +8265,13 @@ async function boot() {
     gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, texNormal); gl.uniform1i(PU.normal, 1);
     gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, texDepth);  gl.uniform1i(PU.depth, 2);
     gl.uniform2f(PU.res, w, h);
-    gl.uniformMatrix4fv(PU.proj, false, proj);
-    gl.uniform1f(PU.near, cam.near); gl.uniform1f(PU.far, cam.far);
-    gl.uniform1f(PU.ao, state.aoStrength); gl.uniform1f(PU.ink, state.inkStrength);
+    gl.uniform2f(PU.invRes, 1.0 / w, 1.0 / h);
+    gl.uniform2f(PU.invProjXY, 1.0 / proj[0], 1.0 / proj[5]);
+    gl.uniform1f(PU.projY, proj[5]);
+    gl.uniform3f(PU.zParams, 2.0 * cam.near * cam.far, cam.far + cam.near, cam.far - cam.near);
+    gl.uniform1f(PU.ao, state.aoStrength);
+    gl.uniform1i(PU.aoTaps, tier.aoTaps);
+    gl.uniform1f(PU.ink, state.inkStrength);
 
     gl.bindVertexArray(postVAO);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -8205,8 +8290,12 @@ async function boot() {
     placeTag(lm1, l1Pt); placeTag(lm2, l2Pt); placeTag(lm3, l3Pt); placeTag(lm4, l4Pt);
     updateScaleBar(proj, window.innerHeight);
 
-    // Interactive 3D Hover Inspector: rich biophysical helper text across ALL 24 PDBs!
-    if (mouseHover.active && !dragMode && (isMito || isWC) && lastMitoOut) {
+    // Interactive 3D Hover Inspector (throttled to ~15 Hz to avoid 60–144 Hz DOM reflow thrashing)
+    if (!mouseHover.active || dragMode) {
+      if (hoverTip.style.display !== "none") hoverTip.style.display = "none";
+    } else if ((now - lastHoverT) >= 66) {
+      lastHoverT = now;
+    if ((isMito || isWC) && lastMitoOut) {
       const vw = window.innerWidth, vh = window.innerHeight;
       const lm = mitoMeta.landmarks;
       const mo = lastMitoOut;
@@ -8489,14 +8578,13 @@ async function boot() {
         }));
       }
       if (bestHit) {
-        hoverTip.innerHTML =
+        setHoverTip(
           `<div class="ht-title">${bestHit.title}</div>` +
           `<div class="ht-attach">${bestHit.attach}</div>` +
           `<div class="ht-state">${bestHit.live}</div>` +
-          `<div class="ht-fact">${bestHit.fact}</div>`;
-        hoverTip.style.left = Math.min(vw - 325, mouseHover.x + 16) + "px";
-        hoverTip.style.top = Math.min(vh - 160, Math.max(12, mouseHover.y + 16)) + "px";
-        hoverTip.style.display = "block";
+          `<div class="ht-fact">${bestHit.fact}</div>`,
+          mouseHover.x, mouseHover.y, vw, vh
+        );
       } else {
         hoverTip.style.display = "none";
       }
@@ -8663,16 +8751,13 @@ async function boot() {
       }
 
       if (bestHit) {
-        hoverTip.innerHTML =
+        setHoverTip(
           `<div class="ht-title">${bestHit.title}</div>` +
           `<div class="ht-attach">${bestHit.attach}</div>` +
           `<div class="ht-state">${bestHit.live}</div>` +
-          `<div class="ht-fact">${bestHit.fact}</div>`;
-        const tx = Math.min(vw - 325, mouseHover.x + 16);
-        const ty = Math.min(vh - 160, Math.max(12, mouseHover.y + 16));
-        hoverTip.style.left = tx + "px";
-        hoverTip.style.top = ty + "px";
-        hoverTip.style.display = "block";
+          `<div class="ht-fact">${bestHit.fact}</div>`,
+          mouseHover.x, mouseHover.y, vw, vh
+        );
       } else {
         hoverTip.style.display = "none";
       }
@@ -8719,14 +8804,13 @@ async function boot() {
         fact: "Coats exposed lagging-strand ssDNA immediately as 6N7V unwinds it (expanding further during dGTP starvation uncoupling!), preventing secondary hairpins and recruiting Pol!",
       }));
       if (bestHit) {
-        hoverTip.innerHTML =
+        setHoverTip(
           `<div class="ht-title">${bestHit.title}</div>` +
           `<div class="ht-attach">${bestHit.attach}</div>` +
           `<div class="ht-state">${bestHit.live}</div>` +
-          `<div class="ht-fact">${bestHit.fact}</div>`;
-        hoverTip.style.left = Math.min(vw - 325, mouseHover.x + 16) + "px";
-        hoverTip.style.top = Math.min(vh - 160, Math.max(12, mouseHover.y + 16)) + "px";
-        hoverTip.style.display = "block";
+          `<div class="ht-fact">${bestHit.fact}</div>`,
+          mouseHover.x, mouseHover.y, vw, vh
+        );
       } else {
         hoverTip.style.display = "none";
       }
@@ -8761,26 +8845,26 @@ async function boot() {
       testC(lm.cypd_origin, 38, () => ({ title: "Human Cyclophilin D / PPIF (PDB 2Z6W · 0.96 Å)", attach: "Matrix mPTP regulatory trigger", live: co.mptpOpen > 0.2 ? `Live: DOCKED onto IMM 1OKC mPTP (${Math.round(co.mptpOpen*100)}% open)!` : "Live: Free in Matrix beneath sealed mPTP", fact: "Docks onto IMM 1OKC mPTP upon Ca2+ overload to open the transition pore!" }));
       testC(lm.bax_omm_site, 48, () => ({ title: "Human BAX MOMP Pore (6× PDB 4BD2 · 1.80 Å)", attach: "Closed OMM apoptotic exit pore", live: co.mptpOpen > 0.2 ? `Live: OPEN (${Math.round(co.mptpOpen*100)}%) — ${co.cytcEscaped} Cyt c escaped to Bath!` : "Live: Dormant pre-pore outside OMM", fact: "Inserts into the curved OMM shell & dilates radially during apoptosis to release Cytochrome c!" }));
       if (bestHit) {
-        hoverTip.innerHTML =
+        setHoverTip(
           `<div class="ht-title">${bestHit.title}</div>` +
           `<div class="ht-attach">${bestHit.attach}</div>` +
           `<div class="ht-state">${bestHit.live}</div>` +
-          `<div class="ht-fact">${bestHit.fact}</div>`;
-        hoverTip.style.left = Math.min(vw - 325, mouseHover.x + 16) + "px";
-        hoverTip.style.top = Math.min(vh - 160, Math.max(12, mouseHover.y + 16)) + "px";
-        hoverTip.style.display = "block";
+          `<div class="ht-fact">${bestHit.fact}</div>`,
+          mouseHover.x, mouseHover.y, vw, vh
+        );
       } else {
         hoverTip.style.display = "none";
       }
     } else if (hoverTip.style.display !== "none") {
       hoverTip.style.display = "none";
     }
+    }
 
     // Telemetry
     fpsAccum += dt; fpsFrames++;
     if (fpsAccum >= 0.2) {
-      document.getElementById("hud-fps").textContent = Math.round(fpsFrames / fpsAccum);
-      document.getElementById("hud-spheres").textContent = renderedCount.toLocaleString();
+      hudFpsEl.textContent = Math.round(fpsFrames / fpsAccum);
+      hudSpheresEl.textContent = renderedCount.toLocaleString();
       if (isCM && lastCMOut) {
         const co = lastCMOut;
         const regEl = document.getElementById("cm-regime");
